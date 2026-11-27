@@ -121,13 +121,6 @@ struct RankWorksBody: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !vm.complete, !vm.isEmpty {
-                Text(l10n.t(.rankIncompleteNotice))
-                    .font(.caption)
-                    .foregroundStyle(Theme.v3Text3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16).padding(.vertical, 6)
-            }
             if vm.isNovel {
                 NovelList(
                     novels: vm.novels,
@@ -150,6 +143,15 @@ struct RankWorksBody: View {
                     onLoadMore: { await vm.loadMore() },
                     hasMore: vm.nextUrl != nil
                 )
+            }
+        }
+        .nativeScrollBar(.top) {
+            if !vm.complete, !vm.isEmpty {
+                Text(l10n.t(.rankIncompleteNotice))
+                    .font(.caption)
+                    .foregroundStyle(Theme.v3Text3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.vertical, 6)
             }
         }
         .task { await vm.loadIfNeeded() }
@@ -182,12 +184,6 @@ struct RankTabbedFeed: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("", selection: $selection) {
-                ForEach(tabs) { Text($0.title).tag($0.id) }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 4)
-
             if let tab = tabs.first(where: { $0.id == selection }) ?? tabs.first {
                 let vm = store.vm(for: tab)
                 RankWorksBody(vm: vm)
@@ -196,6 +192,13 @@ struct RankTabbedFeed: View {
                     // same source → no-op, the body's own task does the first load.
                     .task(id: tab.source) { await vm.setSource(tab.source) }
             }
+        }
+        .nativeScrollBar(.top) {
+            Picker("", selection: $selection) {
+                ForEach(tabs) { Text($0.title).tag($0.id) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 4)
         }
     }
 }

@@ -334,13 +334,7 @@ struct DailyRecommendationsView: View {
     @State private var mute = MuteStore.shared
 
     var body: some View {
-        VStack(spacing: 0) {
-            Text(dailySummary)
-                .font(.montserratMedium(14))
-                .foregroundStyle(Theme.v3Text2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+        Group {
             IllustWaterfallList(
                 illusts: vm.illusts,
                 isLoading: vm.isLoading,
@@ -366,6 +360,14 @@ struct DailyRecommendationsView: View {
                         .padding(8)
                 }
             }
+        }
+        .nativeScrollBar(.top) {
+            Text(dailySummary)
+                .font(.montserratMedium(14))
+                .foregroundStyle(Theme.v3Text2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
         }
         .navigationTitle(l10n.t(.dailyRecommendations))
         .navigationBarTitleDisplayMode(.inline)

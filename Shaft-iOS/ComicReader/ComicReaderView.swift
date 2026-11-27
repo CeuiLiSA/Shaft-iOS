@@ -75,6 +75,17 @@ private struct ComicReaderScreen: View {
         _vm = State(wrappedValue: ComicReaderViewModel(illustId: illustId, illust: initialIllust))
     }
 
+    @State private var scrollEdges = NativeScrollEdgeBinding()
+
+    private var usesNativeScrollEdges: Bool {
+        if #available(iOS 26, *) { return settings.readingMode == .webtoon }
+        return false
+    }
+
+    private var chromeInk: Color {
+        usesNativeScrollEdges && !settings.backgroundDark ? .black : .white
+    }
+
     private var immersiveHidden: Bool { settings.immersive && !chromeVisible }
     private var pixivURL: URL { URL(string: "https://www.pixiv.net/artworks/\(illustId)")! }
 
@@ -160,6 +171,7 @@ private struct ComicReaderScreen: View {
             } else {
                 ComicWebtoonContainer(
                     pages: vm.pages,
+                    scrollEdges: scrollEdges,
                     urlFor: { vm.url(for: $0) },
                     previewFor: { vm.previewUrl(for: $0) },
                     loadOriginal: settings.loadOriginal,
@@ -258,14 +270,14 @@ private struct ComicReaderScreen: View {
             barButton("xmark") { dismiss() }
             Text(vm.title)
                 .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(chromeInk)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 4)
             ShareLink(item: pixivURL) {
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: 18))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(chromeInk)
                     .frame(width: 44, height: 44)
             }
             barButton("ellipsis") { showOverflow = true }
@@ -273,14 +285,14 @@ private struct ComicReaderScreen: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .padding(.top, topSafeInset)
-        .background(Color.black.opacity(0.8))
+        .modifier(ReaderChromeEdge(edge: .top, binding: usesNativeScrollEdges ? scrollEdges : nil))
     }
 
     private var bottomBar: some View {
         VStack(spacing: 2) {
             HStack(spacing: 8) {
                 Text("\(vm.currentPage + 1)")
-                    .font(.system(size: 12)).foregroundStyle(.white)
+                    .font(.system(size: 12)).foregroundStyle(chromeInk)
                     .frame(minWidth: 44)
                 Slider(
                     value: Binding(
@@ -292,9 +304,9 @@ private struct ComicReaderScreen: View {
                     ),
                     in: 0...Double(max(vm.pages.count - 1, 1))
                 )
-                .tint(.white)
+                .tint(chromeInk)
                 Text("\(vm.pages.count)")
-                    .font(.system(size: 12)).foregroundStyle(.white)
+                    .font(.system(size: 12)).foregroundStyle(chromeInk)
                     .frame(minWidth: 44)
             }
             HStack(spacing: 0) {
@@ -311,14 +323,14 @@ private struct ComicReaderScreen: View {
         .padding(.top, 6)
         .padding(.bottom, 6)
         .padding(.bottom, bottomSafeInset)
-        .background(Color.black.opacity(0.8))
+        .modifier(ReaderChromeEdge(edge: .bottom, binding: usesNativeScrollEdges ? scrollEdges : nil))
     }
 
     private func barButton(_ systemName: String, weight: Font.Weight = .semibold, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: 18, weight: weight))
-                .foregroundStyle(.white)
+                .foregroundStyle(chromeInk)
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
         .frame(maxWidth: .infinity)

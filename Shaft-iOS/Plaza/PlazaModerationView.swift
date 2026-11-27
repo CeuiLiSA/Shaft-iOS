@@ -82,9 +82,9 @@ struct PlazaReportView: View {
             }.padding(16).frame(maxWidth: 720).frame(maxWidth: .infinity)
                 .disabled(busy)
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .nativeScrollBar(.top) {
             PlazaToolbar(back: { if !busy { dismiss() } }) {
-                PlazaText(value: copy.text("report_title"), size: 18, color: .white)
+                PlazaText(value: copy.text("report_title"), size: 18, color: PlazaPalette.toolbarContent)
             } trailing: { EmptyView() }
         }.background(Theme.v3Bg).interactiveDismissDisabled(busy)
             .onChange(of: selection) { _, items in
@@ -141,8 +141,8 @@ struct PlazaBlocksView: View {
                 }
             }.padding(16).frame(maxWidth: 720).frame(maxWidth: .infinity)
         }.refreshable { await load() }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                PlazaToolbar(back: { dismiss() }) { PlazaText(value: copy.text("blocked_users"), size: 18, color: .white) } trailing: { EmptyView() }
+            .nativeScrollBar(.top) {
+                PlazaToolbar(back: { dismiss() }) { PlazaText(value: copy.text("blocked_users"), size: 18, color: PlazaPalette.toolbarContent) } trailing: { EmptyView() }
             }.task { await load() }.plazaErrorAlert(store: store, copy: copy).plazaScreen()
     }
     private func load() async {

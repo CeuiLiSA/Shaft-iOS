@@ -36,15 +36,15 @@ struct PlazaComposeView: View {
                 .frame(maxWidth: 720).frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .nativeScrollBar(.top) {
             PlazaToolbar(back: close, backID: "plaza-compose-back") {
-                PlazaText(value: copy.text("compose_title"), size: 18, color: .white)
+                PlazaText(value: copy.text("compose_title"), size: 18, color: PlazaPalette.toolbarContent)
             } trailing: {
                 Button {
                     if PlazaPolicy.accepted(uid: store.uid) { publish() } else { policy = true }
                 } label: {
-                    if model.sending { ProgressView().tint(.white).frame(width: 56, height: 48) }
-                    else { PlazaText(value: copy.text("send_post"), size: 14, weight: 600, color: .white).padding(.horizontal, 12).frame(minHeight: 48) }
+                    if model.sending { ProgressView().tint(PlazaPalette.toolbarContent).frame(width: 56, height: 48) }
+                    else { PlazaText(value: copy.text("send_post"), size: 14, weight: 600, color: PlazaPalette.toolbarContent).padding(.horizontal, 12).frame(minHeight: 48) }
                 }.disabled(!model.canSend || store.busy).opacity(model.canSend ? 1 : 0.5)
                     .accessibilityIdentifier("plaza-publish")
             }

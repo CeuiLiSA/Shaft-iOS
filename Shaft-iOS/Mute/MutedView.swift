@@ -9,30 +9,7 @@ struct MutedView: View {
     enum Section: Hashable, CaseIterable { case users, tags }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("", selection: $section) {
-                Text(l10n.t(.muteUsers)).tag(Section.users)
-                Text(l10n.t(.muteTags)).tag(Section.tags)
-            }
-            .pickerStyle(.segmented)
-            .padding(8)
-
-            if section == .tags {
-                HStack {
-                    TextField(l10n.t(.muteAddTag), text: $newTag)
-                        .textFieldStyle(.roundedBorder)
-                    Button {
-                        let trimmed = newTag.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !trimmed.isEmpty else { return }
-                        if !store.mutedTags.contains(trimmed) { store.toggleTag(trimmed) }
-                        newTag = ""
-                    } label: {
-                        Image(systemName: "plus.circle.fill").font(.title2)
-                    }
-                }
-                .padding(.horizontal, 12).padding(.bottom, 8)
-            }
-
+        Group {
             List {
                 if section == .users {
                     if store.mutedUserIDs.isEmpty {
@@ -71,6 +48,32 @@ struct MutedView: View {
                 }
             }
             .listStyle(.plain)
+        }
+        .nativeScrollBar(.top) {
+            VStack(spacing: 0) {
+                Picker("", selection: $section) {
+                    Text(l10n.t(.muteUsers)).tag(Section.users)
+                    Text(l10n.t(.muteTags)).tag(Section.tags)
+                }
+                .pickerStyle(.segmented)
+                .padding(8)
+
+                if section == .tags {
+                    HStack {
+                        TextField(l10n.t(.muteAddTag), text: $newTag)
+                            .textFieldStyle(.roundedBorder)
+                        Button {
+                            let trimmed = newTag.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !trimmed.isEmpty else { return }
+                            if !store.mutedTags.contains(trimmed) { store.toggleTag(trimmed) }
+                            newTag = ""
+                        } label: {
+                            Image(systemName: "plus.circle.fill").font(.title2)
+                        }
+                    }
+                    .padding(.horizontal, 12).padding(.bottom, 8)
+                }
+            }
         }
         .navigationTitle(l10n.t(.mutedTitle))
         .navigationBarTitleDisplayMode(.inline)

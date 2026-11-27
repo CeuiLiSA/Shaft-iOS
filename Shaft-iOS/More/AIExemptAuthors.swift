@@ -62,7 +62,6 @@ struct AIExemptAuthorsView: View {
                 }
             }
             .tint(Theme.brand).scrollContentBackground(.hidden).background(Theme.v3Bg)
-            .toolbarBackground(Theme.v3Bg, for: .navigationBar).toolbarBackground(.visible, for: .navigationBar)
             .navigationTitle(l10n.t(.aiBlockExemptAuthors)).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(l10n.t(.actionDone)) { dismiss() } } }
         }

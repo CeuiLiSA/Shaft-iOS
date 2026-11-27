@@ -166,6 +166,7 @@ scripts/                                               资源 / 文案同步与�
 - **新文件要注册进工程**：工程文件由人工维护，新增的 Swift 文件需要登记到 `project.pbxproj`，可参考 `scripts/register-*.py`。
 - **文案**：在 `LocalizedKey` 加 case，并在 `LocalizedStrings` 七种语言里都补上；优先从 Android 资源同步（参考 `scripts/sync-*-strings.py`）。
 - **视觉**：以 Android V3 设计规范为准。验收要覆盖深浅主题、320pt 窄屏、长文案和系统大字体，触控区域不小于 44pt。
+- **滚动边缘**使用 [NativeScrollEdges.swift](Shaft-iOS/Common/NativeScrollEdges.swift) 统一指定系统 `.soft`。系统导航栏沿用 SwiftUI 导航栈，自定义栏通过 `safeAreaBar` 让内容滚到栏后。直接持有 UIKit 滚动视图的页面用公开的 Scroll Edge API 绑定实际滚动视图。首项和末项的避让由安全区与滚动内容边距承担。iOS 18 使用原生安全区布局。 [Apple 滚动视图规范](https://developer.apple.com/design/human-interface-guidelines/scroll-views)
 - **提交信息**：`feat(scope): 中文描述`，与上游保持一致。
 
 ## 专题文档

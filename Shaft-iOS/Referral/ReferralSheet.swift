@@ -23,6 +23,7 @@ struct ReferralSheet: View {
     @State private var error: String?
     @State private var submitting = false
     @State private var contentHeight: CGFloat = 600
+    @State private var topBarHeight: CGFloat = 58
     @State private var share: ShareItem?
     @State private var toast: String?
     @FocusState private var field: String?
@@ -50,22 +51,30 @@ struct ReferralSheet: View {
                 ScrollViewReader { scroll in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
-                            Capsule().fill(c.line).frame(width: 34, height: 4).frame(maxWidth: .infinity)
-                                .accessibilityHidden(true).id("sheet-top")
-                                .padding(.vertical, 0)
-                                .gesture(DragGesture().onEnded { if $0.translation.height > 80 { close() } })
-                            ReferralIconButton(glyph: .close, label: copy.text("close"), palette: c) { close() }
-                                .frame(maxWidth: .infinity, alignment: .trailing).disabled(submitting)
+                            Color.clear.frame(height: 0).id("sheet-top")
                             contents
                         }
-                        .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 24 + (wide ? 0 : geometry.safeAreaInsets.bottom))
+                        .padding(.horizontal, 24).padding(.bottom, 24 + (wide ? 0 : geometry.safeAreaInsets.bottom))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(GeometryReader { value in Color.clear.preference(key: ReferralSheetHeight.self, value: value.size.height) })
                     }
                     .scrollIndicators(.hidden).scrollDismissesKeyboard(.interactively)
+                    .nativeScrollBar(.top) {
+                        VStack(spacing: 0) {
+                            Capsule().fill(c.line).frame(width: 34, height: 4).frame(maxWidth: .infinity)
+                                .accessibilityHidden(true)
+                                .gesture(DragGesture().onEnded { if $0.translation.height > 80 { close() } })
+                            ReferralIconButton(glyph: .close, label: copy.text("close"), palette: c) { close() }
+                                .frame(maxWidth: .infinity, alignment: .trailing).disabled(submitting)
+                        }
+                        .padding(.horizontal, 24)
+                        .padding(.top, 10)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topBarHeight = $0 }
+                    }
                     .onChange(of: kind) { _, _ in scroll.scrollTo("sheet-top", anchor: .top); headingFocused = true }
                 }
-                .frame(width: wide ? 480 : geometry.size.width, height: min(contentHeight, max(180, geometry.size.height - 24)))
+                .frame(width: wide ? 480 : geometry.size.width,
+                       height: min(contentHeight + topBarHeight, max(180, geometry.size.height - 24)))
                 .background(c.surface)
                 .clipShape(UnevenRoundedRectangle(topLeadingRadius: 30, bottomLeadingRadius: wide ? 30 : 0,
                                                 bottomTrailingRadius: wide ? 30 : 0, topTrailingRadius: 30, style: .circular))

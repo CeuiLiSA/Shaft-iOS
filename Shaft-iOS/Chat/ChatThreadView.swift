@@ -835,16 +835,8 @@ private final class ChatThreadViewModel {
 ///
 /// ## Why the list is flipped
 ///
-/// Android uses `LinearLayoutManager(reverseLayout = true, stackFromEnd = true)`:
-/// index 0 is the newest row and it sits at the bottom, so appending a message
-/// never disturbs the scroll offset and prepending a page of history can't make
-/// the content jump. The iOS equivalent is the classic inverted-scroll-view
-/// trick — flip the `ScrollView` and flip each row back. Both transforms cancel
-/// for touches too, so the drag direction stays natural.
-///
-/// That's also why message actions use a long press + sheet rather than
-/// `.contextMenu`: a context menu would snapshot the flipped row for its preview.
-/// It happens to match upstream exactly, which presents a `MessageActionsSheet`.
+/// The message list reads oldest to newest. SwiftUI anchors short threads at
+/// the bottom and holds the visible message when another history page arrives.
 struct ChatThreadView: View {
     let peerUid: Int64?
     let peerTitle: String?
@@ -857,6 +849,7 @@ struct ChatThreadView: View {
     @State private var keyboardHeight: CGFloat = 0
     @State private var listWidth: CGFloat = 0
     @State private var isAtBottom = true
+    @State private var visibleMessageID: String?
     @State private var newMsgCount = 0
     @State private var scrollToBottomOnNextUpdate = false
     /// Bumped by the pill; watched inside the `ScrollViewReader`, which is the
@@ -880,33 +873,12 @@ struct ChatThreadView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            connectionBanner
-            messageArea
-            inputBar
-            if showEmojiPanel {
-                StickerPicker(inline: true, position: stickerPosition) { sticker in
-                    guard isStickerSendEnabled else { return }
-                    Task {
-                        scrollToBottomOnNextUpdate = true
-                        if !(await vm.sendText(StickerCopy(tag: l10n.activeTag).text("message"), stickerId: sticker.id)) {
-                            vm.showToast(vm.sendFailedText)
-                        }
-                    }
-                }
-                .frame(height: panelHeight)
-                .background(ChatComposerStyle.composerSurface)
-            }
-        }
-        .background(Theme.v3Bg)
-        // The composer surface also runs under the home indicator.
-        .background(alignment: .bottom) { ChatComposerStyle.composerSurface.frame(height: 1).ignoresSafeArea(edges: .bottom) }
-        .navigationTitle(navigationTitle)
-        .navigationBarTitleDisplayMode(.inline)
-        // Opaque bar: the flipped list scrolls beneath it with the edge effect
-        // off (see `messageScrollView`), so the bar must cover it itself.
-        .toolbarBackground(Theme.v3Bg, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
+        messageArea
+            .nativeScrollBar(.top) { connectionBanner }
+            .nativeScrollBar(.bottom) { composer }
+            .background(Theme.v3Bg.ignoresSafeArea())
+            .navigationTitle(navigationTitle)
+            .navigationBarTitleDisplayMode(.inline)
         .overlay(alignment: .bottom) { toastOverlay }
         .task {
             vm.configureL10n({ l10n.t($0) }, languageTag: l10n.activeTag)
@@ -1034,8 +1006,9 @@ struct ChatThreadView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
-        .background(Theme.v3MenuBg)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.v3Border1).frame(height: 0.5) }
+        .background {
+            if #unavailable(iOS 26) { Theme.v3MenuBg }
+        }
     }
 
     // MARK: Message list
@@ -1056,22 +1029,15 @@ struct ChatThreadView: View {
     }
 
     private var messageList: some View {
-        // The safe-area inset that would normally land on this scroll view's top
-        // edge (the navigation bar) — zero whenever `connectionBanner` sits above.
-        GeometryReader { geo in
-            messageScrollView(topInset: geo.safeAreaInsets.top)
-        }
-    }
-
-    private func messageScrollView(topInset: CGFloat) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
-                // `chat_fragment_demo_list.xml`: recycler paddingTop/Bottom = 8dp.
-                // Flipped, so the visual bottom padding is this stack's top one.
                 LazyVStack(spacing: 0) {
-                    Color.clear.frame(height: 8)
-                        .background(FlippedScrollEdgeEffectKiller())
-                    ForEach(reversedRows) { row in
+                    Color.clear
+                        .frame(height: 1)
+                        .onAppear { topSentinelVisible = true; vm.loadOlder() }
+                        .onDisappear { topSentinelVisible = false }
+                    pagingFooter
+                    ForEach(vm.messages) { row in
                         ChatBubbleRow(
                             row: row,
                             selfUid: vm.selfUid,
@@ -1085,38 +1051,19 @@ struct ChatThreadView: View {
                             }
                         )
                         .id(row.id)
-                        .scaleEffect(x: 1, y: -1, anchor: .center)
                     }
-                    pagingFooter
-                        .scaleEffect(x: 1, y: -1, anchor: .center)
-                    // Prefetch sentinel — the lazy stack materialises it slightly
-                    // before it scrolls in, which is the equivalent of Android's
-                    // `PREFETCH_THRESHOLD = 5`.
-                    Color.clear
-                        .frame(height: 1)
-                        .onAppear { topSentinelVisible = true; vm.loadOlder() }
-                        .onDisappear { topSentinelVisible = false }
                 }
+                .scrollTargetLayout()
+                .padding(.vertical, 8)
             }
+            .scrollPosition(id: $visibleMessageID, anchor: .top)
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.bottom, for: .alignment)
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
-            // Flipped, so the automatic safe-area inset for the navigation bar
-            // would surface at the *visual bottom* (a phantom gap under the newest
-            // row) while the oldest visible row slid under the bar. Opt out and
-            // re-add the same inset at the scroll-space bottom, which after the
-            // flip is exactly the strip beneath the bar.
-            .ignoresSafeArea(.container, edges: .top)
-            .contentMargins(.bottom, topInset, for: .scrollContent)
-            // iOS 26's Liquid Glass scroll-edge blur is computed in scroll space
-            // too, so on a flipped list it blurred the whole viewport and left the
-            // strip under the bar crisp. The bar gets an opaque background instead.
-            .flippedListEdgeEffectDisabled()
-            .scaleEffect(x: 1, y: -1, anchor: .center)
-            .onScrollGeometryChange(for: CGFloat.self) {
-                // Flipped space: offset 0 is the newest message.
-                $0.contentOffset.y + $0.contentInsets.top
-            } action: { _, distanceFromNewest in
-                let atBottom = distanceFromNewest <= 24
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentSize.height + geometry.contentInsets.bottom - geometry.visibleRect.maxY <= 24
+            } action: { _, atBottom in
                 guard atBottom != isAtBottom else { return }
                 isAtBottom = atBottom
                 if atBottom {
@@ -1127,11 +1074,11 @@ struct ChatThreadView: View {
             .onChange(of: vm.newestKey) { oldKey, newKey in
                 guard let newKey else { return }
                 let isNewIncoming = oldKey != nil
-                if isAtBottom || scrollToBottomOnNextUpdate {
+                if !isNewIncoming || isAtBottom || scrollToBottomOnNextUpdate {
                     scrollToBottomOnNextUpdate = false
                     resetNewMsgPill()
                     withAnimation(.easeOut(duration: 0.24)) {
-                        proxy.scrollTo(newKey, anchor: .top)
+                        proxy.scrollTo(newKey, anchor: .bottom)
                     }
                 } else if isNewIncoming {
                     // Reading history — surface the pill instead of yanking the
@@ -1142,7 +1089,7 @@ struct ChatThreadView: View {
             .onChange(of: scrollToBottomRequest) { _, _ in
                 guard let newestKey = vm.newestKey else { return }
                 withAnimation(.easeOut(duration: 0.24)) {
-                    proxy.scrollTo(newestKey, anchor: .top)
+                    proxy.scrollTo(newestKey, anchor: .bottom)
                 }
             }
             // Android's `paginateIfNeeded` runs again after every list update;
@@ -1152,11 +1099,6 @@ struct ChatThreadView: View {
                 vm.loadOlder()
             }
         }
-    }
-
-    /// Newest first — the flipped scroll view renders index 0 at the bottom.
-    private var reversedRows: [ChatRowModel] {
-        vm.messages.reversed()
     }
 
     // MARK: State layout (`chat_view_state_*.xml`)
@@ -1283,6 +1225,28 @@ struct ChatThreadView: View {
 
     // MARK: Input bar
 
+    private var composer: some View {
+        VStack(spacing: 0) {
+            inputBar
+            if showEmojiPanel {
+                StickerPicker(inline: true, position: stickerPosition) { sticker in
+                    guard isStickerSendEnabled else { return }
+                    Task {
+                        scrollToBottomOnNextUpdate = true
+                        if !(await vm.sendText(StickerCopy(tag: l10n.activeTag).text("message"), stickerId: sticker.id)) {
+                            vm.showToast(vm.sendFailedText)
+                        }
+                    }
+                }
+                .frame(height: panelHeight)
+                .background(ChatComposerStyle.composerSurface)
+            }
+        }
+        .background {
+            if #unavailable(iOS 26) { ChatComposerStyle.composerSurface.ignoresSafeArea(edges: .bottom) }
+        }
+    }
+
     /// `chat_view_composer.xml` + `ChatComposerStyle` (2026-09-24): the bar and
     /// the inline sticker panel share the theme-derived `cardFill` surface with
     /// a top `cardHairline`. The field is one tonal step above it (theme tint
@@ -1335,8 +1299,6 @@ struct ChatThreadView: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 10)
-        .background(ChatComposerStyle.composerSurface)
-        .overlay(alignment: .top) { Theme.v3CardHairline.frame(height: 0.5) }
     }
 
     /// Admin closed the public room: lock the composer outright so a message the
@@ -1970,45 +1932,5 @@ private enum ChatTime {
 
     private static func relative(days: Int) -> String {
         relativeFormatter.localizedString(from: DateComponents(day: days)).localizedCapitalized
-    }
-}
-
-private extension View {
-    /// Turns off the iOS 26 scroll-edge effect on every edge; a no-op on iOS 18.
-    @ViewBuilder
-    func flippedListEdgeEffectDisabled() -> some View {
-        if #available(iOS 26, *) {
-            scrollEdgeEffectStyle(nil, for: .all)
-        } else {
-            self
-        }
-    }
-}
-
-/// iOS 26 attaches a `UIScrollEdgeEffect` to the hosting `UIScrollView` for the
-/// navigation bar. Its blur mask is computed in the scroll view's own
-/// coordinate space, so on our flipped list it covers the whole viewport instead
-/// of the strip under the bar. The SwiftUI `scrollEdgeEffectStyle(nil)` modifier
-/// doesn't reach that UIKit object, so this probe walks up to the enclosing
-/// scroll view and hides the effects directly. No-op on iOS 18.
-private struct FlippedScrollEdgeEffectKiller: UIViewRepresentable {
-    func makeUIView(context: Context) -> Probe { Probe() }
-    func updateUIView(_ view: Probe, context: Context) { view.apply() }
-
-    final class Probe: UIView {
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            apply()
-        }
-        func apply() {
-            guard #available(iOS 26, *) else { return }
-            var v: UIView? = superview
-            while let cur = v, !(cur is UIScrollView) { v = cur.superview }
-            guard let scroll = v as? UIScrollView else { return }
-            scroll.topEdgeEffect.isHidden = true
-            scroll.bottomEdgeEffect.isHidden = true
-            scroll.leftEdgeEffect.isHidden = true
-            scroll.rightEdgeEffect.isHidden = true
-        }
     }
 }

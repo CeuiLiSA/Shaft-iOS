@@ -67,20 +67,18 @@ struct ImageFilterView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        GeometryReader { geo in
+            content(size: geo.size)
+                .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .nativeScrollBar(.top) {
             PlazaToolbar(back: close, backID: "image-filter-back") {
                 Text(l10n.t(.imageFilter))
                     .font(.system(size: 18))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(PlazaPalette.toolbarContent)
                     .lineLimit(1)
                     .padding(.trailing, 16)
             } trailing: { EmptyView() }
-            .shadow(color: .black.opacity(0.24), radius: 3, y: 2)
-            .zIndex(1)
-            GeometryReader { geo in
-                content(size: geo.size)
-                    .frame(width: geo.size.width, height: geo.size.height)
-            }
         }
         .background(Theme.v3Bg)
         .toolbar(.hidden, for: .navigationBar, .tabBar)

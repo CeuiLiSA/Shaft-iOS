@@ -98,11 +98,14 @@ struct UserTagSearchSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            searchField
-            content
-        }
+        VStack(spacing: 0) { content }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .nativeScrollBar(.top) {
+                VStack(spacing: 0) {
+                    header
+                    searchField
+                }
+            }
         .background(Theme.v3Bg)
         .presentationDetents([.fraction(0.92)])
         .presentationDragIndicator(.visible)

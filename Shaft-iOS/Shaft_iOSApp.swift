@@ -14,17 +14,22 @@ struct Shaft_iOSApp: App {
 
     var body: some Scene {
         WindowGroup {
-            #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("--referral-preview") {
-                ReferralPreviewScreen()
-            } else if ProcessInfo.processInfo.arguments.contains("--discover-social-preview") {
-                DiscoverSocialPreview()
-            } else if ProcessInfo.processInfo.arguments.contains("--image-filter-preview") {
-                ImageFilterPreview()
-            } else { RootView() }
-            #else
-            RootView()
-            #endif
+            Group {
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("--referral-preview") {
+                    ReferralPreviewScreen()
+                } else if ProcessInfo.processInfo.arguments.contains("--discover-social-preview") {
+                    DiscoverSocialPreview()
+                } else if ProcessInfo.processInfo.arguments.contains("--image-filter-preview") {
+                    ImageFilterPreview()
+                } else if ProcessInfo.processInfo.arguments.contains("--scroll-edge-preview") {
+                    ScrollEdgePreview()
+                } else { RootView() }
+                #else
+                RootView()
+                #endif
+            }
+            .nativeScrollEdges()
         }
         .onChange(of: phase, initial: true) { _, value in
             AppLockController.shared.update(value)

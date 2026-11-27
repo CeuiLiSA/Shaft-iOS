@@ -290,21 +290,16 @@ struct IllustDetailView: View {
         return IllustPages.pages(for: illust).count > collapsePagesThreshold
     }
 
-    /// Hide the action pill on scroll-down, reveal on scroll-up (Shaft V3
-    /// behavior). `offset` is the content's top relative to the scroll view — it
-    /// decreases as the user scrolls down. The anchor only advances past an 8pt
-    /// threshold so slow scrolls still accumulate to a direction.
-    private func handleScroll(_ offset: CGFloat) {
-        setToolbarTitle(visible: offset < -240)
-        if offset > -10 { setActionBar(visible: true); scrollAnchor.lastOffset = offset; return }
-        let delta = offset - scrollAnchor.lastOffset
-        if delta <= -8 { setActionBar(visible: false); scrollAnchor.lastOffset = offset }
-        else if delta >= 8 { setActionBar(visible: true); scrollAnchor.lastOffset = offset }
-    }
-
-    private func setActionBar(visible: Bool) {
-        guard actionBarVisible != visible else { return }
-        withAnimation(.easeOut(duration: 0.2)) { actionBarVisible = visible }
+    /// Scroll distance starts at zero. Accumulate small drags so slow changes
+    /// in direction still reveal or hide the action pill.
+    private func handleScroll(distance: CGFloat) {
+        setToolbarTitle(visible: distance > 240)
+        let delta = distance - scrollAnchor.lastOffset
+        if distance <= 10 || abs(delta) >= 8 {
+            scrollAnchor.lastOffset = distance
+            let visible = distance <= 10 || delta < 0
+            if actionBarVisible != visible { actionBarVisible = visible }
+        }
     }
 
     /// Upstream `toolbar_title` (Montserrat Bold 18): invisible while the hero
@@ -354,20 +349,6 @@ struct IllustDetailView: View {
         return rows
     }
 
-    /// Floating top bar that replaces the hidden navigation bar (see body): back
-    /// and overflow controls as glass capsules over the edge-to-edge hero, with
-    /// the title fading in (centered) once the hero scrolls away.
-    ///
-    /// iOS 26+: attached with `safeAreaBar`, so the scroll view draws the system
-    /// soft scroll-edge effect beneath it (see `DetailTopBarHost`). Earlier
-    /// systems have no scroll-edge effect; there it keeps the bar-material band.
-    private var detailTopBar: some View {
-        detailTopBarRow
-            .background(alignment: .top) {
-                if #unavailable(iOS 26) { legacyTopBarBackground }
-            }
-    }
-
     private var detailTopBarRow: some View {
         ZStack {
             Text(vm.illust?.title ?? "")
@@ -381,6 +362,8 @@ struct IllustDetailView: View {
                     DetailGlassCircle(system: "chevron.backward")
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(l10n.t(.chatActionBack))
+                .accessibilityIdentifier("detail-back")
                 Spacer()
                 // Upstream `nav_more` opens a centered `V3MenuDialog`, not a
                 // system menu — see the overlay on `body`.
@@ -393,23 +376,6 @@ struct IllustDetailView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topBarHeight = $0 }
-    }
-
-    /// Pre-iOS 26 stand-in for the scroll-edge effect: absent on entry while the
-    /// hero is immersive, then a bar-material band with a hairline separator
-    /// fades in together with the title once the page scrolls past the hero.
-    private var legacyTopBarBackground: some View {
-        Rectangle()
-            .fill(.bar)
-            .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(Color(uiColor: .separator))
-                    .frame(height: 1 / UIScreen.main.scale)
-            }
-            .ignoresSafeArea(edges: .top)
-            .opacity(toolbarTitleVisible ? 1 : 0)
-            .animation(.easeOut(duration: 0.2), value: toolbarTitleVisible)
-            .allowsHitTesting(false)
     }
 
     var body: some View {
@@ -484,23 +450,14 @@ struct IllustDetailView: View {
 
     private func tabletInfoColumn<S: Shape>(illust: Illust, panel: S) -> some View {
         ScrollViewReader { scrollProxy in
-            ZStack(alignment: .bottom) {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        infoSections(for: illust)
-                    }
-                    .padding(.top, 8)
-                }.scrollEdgeFeedback()
-                BottomActionBar(
-                    vm: vm,
-                    onShowBookmarkSheet: { showBookmarkSheet = true },
-                    onJumpToComments: {
-                        withAnimation(.easeInOut(duration: 0.25)) {
-                            scrollProxy.scrollTo(Self.commentsSectionID, anchor: .top)
-                        }
-                    }
-                )
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    infoSections(for: illust)
+                }
+                .padding(.top, 8)
             }
+            .scrollEdgeFeedback()
+            .nativeScrollBar(.bottom) { detailActionBar(scrollProxy) }
         }
         // The panel runs edge to edge (under the status bar / home indicator);
         // the scroll content keeps its own safe-area inset.
@@ -511,78 +468,55 @@ struct IllustDetailView: View {
 
     private var phoneBody: some View {
         ScrollViewReader { scrollProxy in
-            ZStack(alignment: .bottom) {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        // Top anchor — the floating "收起" pill snaps here on
-                        // collapse (parity with `scrollToPositionWithOffset(0, 0)`)
-                        // so the user isn't stranded in the space the removed
-                        // pages leave behind.
-                        Color.clear.frame(height: 0).id(Self.pagesTopID)
-                        if let illust = vm.illust {
-                            content(for: illust)
-                        } else if vm.isLoading {
-                            ProgressView().frame(maxWidth: .infinity).padding(.top, 120)
-                        } else if let err = vm.errorMessage {
-                            InlineError(message: err) { Task { await vm.load() } }
-                                .padding()
-                        }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    // Top anchor — the floating "收起" pill snaps here on
+                    // collapse (parity with `scrollToPositionWithOffset(0, 0)`)
+                    // so the user isn't stranded in the space the removed
+                    // pages leave behind.
+                    Color.clear.frame(height: 0).id(Self.pagesTopID)
+                    if let illust = vm.illust {
+                        content(for: illust)
+                    } else if vm.isLoading {
+                        ProgressView().frame(maxWidth: .infinity).padding(.top, 120)
+                    } else if let err = vm.errorMessage {
+                        InlineError(message: err) { Task { await vm.load() } }
+                            .padding()
                     }
-                    .background(GeometryReader { proxy in
-                        // .global, not a named scroll space: named-space frames
-                        // come back stuck at 0 on iOS 26. Content top == screen
-                        // top (top safe area ignored), so global minY is the
-                        // scroll offset.
-                        Color.clear.preference(
-                            key: ScrollOffsetPreferenceKey.self,
-                            value: proxy.frame(in: .global).minY
-                        )
-                    })
                 }
-                .scrollEdgeFeedback()
-                .onPreferenceChange(ScrollOffsetPreferenceKey.self) { offset in
-                    handleScroll(offset)
-                }
-                .ignoresSafeArea(.container, edges: .top)
-                .modifier(DetailTopBarHost(pastHero: toolbarTitleVisible) { detailTopBarRow })
-                BottomActionBar(
-                    vm: vm,
-                    onShowBookmarkSheet: { showBookmarkSheet = true },
-                    onJumpToComments: {
-                        withAnimation(.easeInOut(duration: 0.25)) {
-                            scrollProxy.scrollTo(Self.commentsSectionID, anchor: .top)
-                        }
-                    }
-                )
-                .offset(y: actionBarVisible ? 0 : 180)
-                .opacity(actionBarVisible ? 1 : 0)
             }
-            // iOS 26 Liquid Glass paints a scroll-edge material on the navigation bar
-            // that no toolbar-background modifier can clear, leaving a dark band over
-            // the edge-to-edge hero. The bar is hidden entirely and its controls are
-            // re-drawn as floating glass capsules (see detailTopBar) instead.
+            .scrollEdgeFeedback()
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                let start = -geometry.contentInsets.top
+                let end = geometry.contentSize.height - geometry.containerSize.height + geometry.contentInsets.bottom
+                return max(0, min(geometry.contentOffset.y, end) - start)
+            } action: { _, distance in
+                handleScroll(distance: distance)
+            }
+            .ignoresSafeArea(.container, edges: .top)
+            .nativeHeroTopBar { detailTopBarRow }
+            // Keep the bar's measured inset during a drag or a reversal.
+            // Only the controls and the system's edge protection change.
+            .nativeScrollBar(.bottom, showsEdgeEffect: actionBarVisible) {
+                detailActionBar(scrollProxy)
+                    .offset(y: actionBarVisible ? 0 : 12)
+                    .opacity(actionBarVisible ? 1 : 0)
+                    .allowsHitTesting(actionBarVisible)
+                    .accessibilityHidden(!actionBarVisible)
+                    .animation(.easeOut(duration: 0.2), value: actionBarVisible)
+            }
             .toolbar(.hidden, for: .navigationBar)
-            // The toolbar row, plus the floating "收起" pill hanging below its
-            // trailing edge while a collapsible multi-page work is expanded
-            // (parity with `fragment_artwork_v3.xml` collapse_pill, gravity top|end).
-            .overlay(alignment: .top) {
-                VStack(alignment: .trailing, spacing: 8) {
-                    if #available(iOS 26, *) {
-                        // The bar itself rides in the scroll view's safeAreaBar.
-                        Color.clear.frame(height: topBarHeight).allowsHitTesting(false)
-                    } else {
-                        detailTopBar
-                    }
-                    if pagesAreCollapsible && pagesExpanded {
-                        FloatingCollapsePill {
-                            withAnimation(.easeInOut(duration: 0.25)) {
-                                scrollProxy.scrollTo(Self.pagesTopID, anchor: .top)
-                                pagesExpanded = false
-                            }
+            .overlay(alignment: .topTrailing) {
+                if pagesAreCollapsible && pagesExpanded {
+                    FloatingCollapsePill {
+                        withAnimation(.easeInOut(duration: 0.25)) {
+                            scrollProxy.scrollTo(Self.pagesTopID, anchor: .top)
+                            pagesExpanded = false
                         }
-                        .padding(.trailing, 12)
-                        .transition(.opacity)
                     }
+                    .padding(.top, topBarHeight + 8)
+                    .padding(.trailing, 12)
+                    .transition(.opacity)
                 }
             }
             // `abandoned_frame` is declared last in the Android FrameLayout, so
@@ -605,6 +539,18 @@ struct IllustDetailView: View {
                 }
             }
         }
+    }
+
+    private func detailActionBar(_ scrollProxy: ScrollViewProxy) -> some View {
+        BottomActionBar(
+            vm: vm,
+            onShowBookmarkSheet: { showBookmarkSheet = true },
+            onJumpToComments: {
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    scrollProxy.scrollTo(Self.commentsSectionID, anchor: .top)
+                }
+            }
+        )
     }
 
     /// Loading, presentations and dialogs shared by the phone and tablet layouts.
@@ -800,7 +746,7 @@ struct IllustDetailView: View {
 
         V3RelatedSection(vm: vm, illustId: illustId)
 
-        Color.clear.frame(height: 96) // clearance for the floating action pill
+        Color.clear.frame(height: 16)
     }
 }
 
@@ -2159,13 +2105,6 @@ private final class ScrollAnchor {
     var lastOffset: CGFloat = 0
 }
 
-/// Tracks the detail scroll view's content top so the action pill can hide on
-/// scroll-down / show on scroll-up.
-private struct ScrollOffsetPreferenceKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {}
-}
-
 /// `view_v3_fab_bar.xml` + `V3FabBarController` — the floating download /
 /// bookmark (/ jump-to-comments) capsule shared with the second-level image
 /// page. 48dp tall, 6dp side padding, 60×40 buttons, 1×24 dividers with 2dp
@@ -2449,36 +2388,8 @@ struct FlowLayout: Layout {
     }
 }
 
-/// iOS 26+ top bar hosting for the detail page: the bar rides in a
-/// `safeAreaBar`, so the scroll view draws the system soft scroll-edge effect —
-/// a progressive blur — beneath it instead of a hand-drawn material band.
-///
-/// - The style is `.soft` explicitly: built with the iOS 27 SDK, `automatic`
-///   resolves to the hard, nearly opaque edge for `safeAreaBar`.
-/// - The effect stays hidden until the page scrolls past the hero, so the
-///   edge-to-edge artwork keeps its immersive top on entry.
-private struct DetailTopBarHost<Bar: View>: ViewModifier {
-    let pastHero: Bool
-    @ViewBuilder let bar: () -> Bar
-
-    func body(content: Content) -> some View {
-        if #available(iOS 26, *) {
-            content
-                .scrollEdgeEffectStyle(.soft, for: .top)
-                .scrollEdgeEffectHidden(!pastHero, for: .top)
-                .safeAreaBar(edge: .top, content: bar)
-        } else {
-            content
-        }
-    }
-}
-
 // MARK: - Floating detail-page nav control
 
-/// Circular translucent capsule for the floating back / overflow buttons the V3
-/// detail pages draw in place of the hidden navigation bar (hidden because iOS 26
-/// Liquid Glass paints an unclearable scroll-edge material on it). Mirrors the
-/// look of the system bar buttons it replaces.
 struct DetailGlassCircle: View {
     let system: String
     var body: some View {

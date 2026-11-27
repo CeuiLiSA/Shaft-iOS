@@ -69,27 +69,27 @@ struct LatestWorksView: View {
     enum Section: Hashable, CaseIterable { case illust, novel }
 
     var body: some View {
-        VStack(spacing: 0) {
+        TabView(selection: $section) {
+            IllustWaterfallList(
+                illusts: vm.illusts, isLoading: vm.isLoading,
+                errorMessage: vm.errorMessage,
+                onRefresh: { await vm.load() },
+                onLoadMore: { await vm.loadMoreIllusts() },
+                hasMore: vm.illustNext != nil
+            ).tag(Section.illust)
+            NovelList(
+                novels: vm.novels,
+                isLoading: vm.isLoading,
+                onLoadMore: { await vm.loadMoreNovels() },
+                hasMore: vm.novelNext != nil
+            ).tag(Section.novel)
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .nativeScrollBar(.top) {
             PagerTabBar(
                 titles: Section.allCases.map { ($0, label(for: $0)) },
                 selection: $section
             )
-            TabView(selection: $section) {
-                IllustWaterfallList(
-                    illusts: vm.illusts, isLoading: vm.isLoading,
-                    errorMessage: vm.errorMessage,
-                    onRefresh: { await vm.load() },
-                    onLoadMore: { await vm.loadMoreIllusts() },
-                    hasMore: vm.illustNext != nil
-                ).tag(Section.illust)
-                NovelList(
-                    novels: vm.novels,
-                    isLoading: vm.isLoading,
-                    onLoadMore: { await vm.loadMoreNovels() },
-                    hasMore: vm.novelNext != nil
-                ).tag(Section.novel)
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
         }
         .navigationTitle(l10n.t(.latestWorksTitle))
         .navigationBarTitleDisplayMode(.inline)

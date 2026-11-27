@@ -43,8 +43,6 @@ struct ReaderChapterListSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SheetHeader(title: l10n.t(.nrChaptersTitle),
-                        count: String(format: l10n.t(.nrChaptersCountFmt), outline.count))
             ScrollViewReader { proxy in
                 List(outline) { entry in
                     let isCurrent = entry == currentEntry
@@ -65,6 +63,10 @@ struct ReaderChapterListSheet: View {
                 }
             }
         }
+        .nativeScrollBar(.top) {
+            SheetHeader(title: l10n.t(.nrChaptersTitle),
+                        count: String(format: l10n.t(.nrChaptersCountFmt), outline.count))
+        }
         .presentationDetents([.fraction(0.7)])
     }
 }
@@ -83,8 +85,6 @@ struct ReaderBookmarksSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SheetHeader(title: l10n.t(.nrBookmarksTitle),
-                        count: String(format: l10n.t(.nrBookmarksCountFmt), bookmarks.count))
             if bookmarks.isEmpty {
                 Spacer()
                 Text(l10n.t(.nrBookmarksEmpty))
@@ -116,6 +116,10 @@ struct ReaderBookmarksSheet: View {
                 .listStyle(.plain)
             }
         }
+        .nativeScrollBar(.top) {
+            SheetHeader(title: l10n.t(.nrBookmarksTitle),
+                        count: String(format: l10n.t(.nrBookmarksCountFmt), bookmarks.count))
+        }
         .presentationDetents([.fraction(0.7)])
         .confirmationDialog(l10n.t(.nrBookmarkDeleteConfirm), isPresented: Binding(
             get: { pendingDelete != nil },
@@ -144,8 +148,6 @@ struct ReaderAnnotationsSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SheetHeader(title: l10n.t(.nrAnnotationsTitle),
-                        count: String(format: l10n.t(.nrBookmarksCountFmt), annotations.count))
             if annotations.isEmpty {
                 Spacer()
                 Text(l10n.t(.nrAnnotationsEmpty))
@@ -187,6 +189,10 @@ struct ReaderAnnotationsSheet: View {
                 .listStyle(.plain)
             }
         }
+        .nativeScrollBar(.top) {
+            SheetHeader(title: l10n.t(.nrAnnotationsTitle),
+                        count: String(format: l10n.t(.nrBookmarksCountFmt), annotations.count))
+        }
         .presentationDetents([.fraction(0.7)])
         .confirmationDialog("", isPresented: Binding(
             get: { actionTarget != nil },
@@ -220,8 +226,6 @@ struct ReaderSearchHitsSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SheetHeader(title: l10n.t(.nrSearchHitsTitle),
-                        count: String(format: l10n.t(.nrSearchHitsCountFmt), hits.count))
             ScrollViewReader { proxy in
                 List(hits.indices, id: \.self) { i in
                     Button {
@@ -245,6 +249,10 @@ struct ReaderSearchHitsSheet: View {
                 .listStyle(.plain)
                 .onAppear { proxy.scrollTo(currentIndex, anchor: .center) }
             }
+        }
+        .nativeScrollBar(.top) {
+            SheetHeader(title: l10n.t(.nrSearchHitsTitle),
+                        count: String(format: l10n.t(.nrSearchHitsCountFmt), hits.count))
         }
         .presentationDetents([.fraction(0.7)])
     }
@@ -279,8 +287,6 @@ struct ReaderSeriesSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SheetHeader(title: seriesTitle ?? l10n.t(.nrSeriesTitle),
-                        count: String(format: l10n.t(.nrSeriesCountFmt), novels.count))
             if isLoading && novels.isEmpty {
                 Spacer()
                 ProgressView(l10n.t(.nrSeriesLoading))
@@ -334,6 +340,10 @@ struct ReaderSeriesSheet: View {
                     .onAppear { proxy.scrollTo(currentNovelId, anchor: .center) }
                 }
             }
+        }
+        .nativeScrollBar(.top) {
+            SheetHeader(title: seriesTitle ?? l10n.t(.nrSeriesTitle),
+                        count: String(format: l10n.t(.nrSeriesCountFmt), novels.count))
         }
         .presentationDetents([.fraction(0.7)])
     }
@@ -424,7 +434,6 @@ struct ReaderExportSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SheetHeader(title: l10n.t(.nrExportTitle), count: "")
             List(ReaderExportFormat.allCases, id: \.self) { format in
                 Button {
                     onChoose(format)
@@ -445,6 +454,9 @@ struct ReaderExportSheet: View {
                 .listRowBackground(Color.clear)
             }
             .listStyle(.plain)
+        }
+        .nativeScrollBar(.top) {
+            SheetHeader(title: l10n.t(.nrExportTitle), count: "")
         }
         .presentationDetents([.fraction(0.45)])
     }

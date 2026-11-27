@@ -66,18 +66,19 @@ struct SeriesRankView: View {
     @Environment(OnboardingStore.self) private var l10n
 
     var body: some View {
-        VStack(spacing: 0) {
+        Group {
+            switch kind {
+            case .manga: SeriesRankTab(vm: mangaVM)
+            case .novel: SeriesRankTab(vm: novelVM)
+            }
+        }
+        .nativeScrollBar(.top) {
             Picker("", selection: $kind) {
                 Text(l10n.t(.profileManga)).tag(Kind.manga)
                 Text(l10n.t(.profileNovels)).tag(Kind.novel)
             }
             .pickerStyle(.segmented)
             .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 4)
-
-            switch kind {
-            case .manga: SeriesRankTab(vm: mangaVM)
-            case .novel: SeriesRankTab(vm: novelVM)
-            }
         }
         .navigationTitle(l10n.t(.seriesRankTitle))
         .navigationBarTitleDisplayMode(.inline)

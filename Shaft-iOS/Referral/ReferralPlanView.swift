@@ -37,18 +37,25 @@ struct ReferralPlanView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if s.showsContent {
-                            topBar
                             content(wide: wide, width: min(1180, geometry.size.width), scroll: scroll)
                                 .padding(.horizontal, wide ? 36 : 20).padding(.top, 18)
                         } else {
-                            VStack(alignment: .leading, spacing: 24) { topBar; placeholder }
-                                .padding(.horizontal, 20).padding(.vertical, 18)
+                            placeholder
+                                .padding(.horizontal, 20)
+                                .padding(.top, 42)
+                                .padding(.bottom, 18)
                         }
                     }
                     .frame(maxWidth: 1180).frame(maxWidth: .infinity)
                     .padding(.bottom, 24)
+                    .accessibilityIdentifier("referral-page")
                 }
                 .scrollIndicators(.hidden)
+                .nativeScrollBar(.top) {
+                    topBar
+                        .frame(maxWidth: 1180)
+                        .frame(maxWidth: .infinity)
+                }
                 .background(c.bg.ignoresSafeArea())
                 .accessibilityHidden(sheet != nil)
                 .overlay {
@@ -75,7 +82,6 @@ struct ReferralPlanView: View {
         .onChange(of: model.snapshot.code) { _, _ in suggestBinding() }
         .onChange(of: sheet?.id) { _, value in if value == nil { suggestBinding() } }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: sheet?.id)
-        .accessibilityIdentifier("referral-page")
     }
 
     private func text(_ key: String, _ size: CGFloat = 14, _ weight: Int = 400, _ color: Color? = nil, args: [String] = []) -> ReferralText {

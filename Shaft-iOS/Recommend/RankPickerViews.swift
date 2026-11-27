@@ -39,8 +39,10 @@ struct RankSelectorBar: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
-            .frame(height: 40)
-            .background(Theme.brand)
+            .frame(minHeight: 40)
+            .background(Theme.brand, in: .capsule)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
         }
         .buttonStyle(.plain)
     }
@@ -56,13 +58,7 @@ struct RankPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text(title).font(.system(size: 16, weight: .semibold))
-                Spacer()
-            }
-            .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 8)
-
+        Group {
             ScrollViewReader { proxy in
                 List(options) { opt in
                     let selected = opt.key == selectedKey
@@ -100,6 +96,13 @@ struct RankPickerSheet: View {
                     }
                 }
             }
+        }
+        .nativeScrollBar(.top) {
+            HStack {
+                Text(title).font(.system(size: 16, weight: .semibold))
+                Spacer()
+            }
+            .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 8)
         }
         .presentationDetents([.fraction(0.88)])
         .presentationDragIndicator(.visible)
@@ -192,13 +195,6 @@ struct RankPickerPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            RankSelectorBar(text: vm.selectorText ?? (vm.loadFailed ? loadFailedText : "")) {
-                if vm.options.isEmpty {
-                    Task { await vm.retryOptions() }
-                } else {
-                    showPicker = true
-                }
-            }
             if let feed = vm.feed {
                 RankWorksBody(vm: feed)
             } else if vm.isLoadingOptions {
@@ -207,6 +203,15 @@ struct RankPickerPage: View {
                 Spacer()
             } else {
                 Spacer()
+            }
+        }
+        .nativeScrollBar(.top) {
+            RankSelectorBar(text: vm.selectorText ?? (vm.loadFailed ? loadFailedText : "")) {
+                if vm.options.isEmpty {
+                    Task { await vm.retryOptions() }
+                } else {
+                    showPicker = true
+                }
             }
         }
         .task { await vm.loadOptionsIfNeeded() }
@@ -239,6 +244,12 @@ private struct RankPickerTabsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let page = pages[selection] {
+                RankPickerPage(vm: page, pickTitle: l10n.t(pickKey), loadFailedText: l10n.t(loadFailedKey))
+                    .id(selection)
+            }
+        }
+        .nativeScrollBar(.top) {
             Picker("", selection: $selection) {
                 Text(l10n.t(.profileIllusts)).tag("illust")
                 Text(l10n.t(.profileManga)).tag("manga")
@@ -246,11 +257,6 @@ private struct RankPickerTabsView: View {
             }
             .pickerStyle(.segmented)
             .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 4)
-
-            if let page = pages[selection] {
-                RankPickerPage(vm: page, pickTitle: l10n.t(pickKey), loadFailedText: l10n.t(loadFailedKey))
-                    .id(selection)
-            }
         }
         .navigationTitle(l10n.t(titleKey))
         .navigationBarTitleDisplayMode(.inline)
@@ -353,13 +359,6 @@ struct MonthRankView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            RankSelectorBar(text: vm.selectorText ?? (vm.loadFailed ? l10n.t(.monthRankLoadFailed) : "")) {
-                if vm.buckets.isEmpty {
-                    Task { await vm.load() }
-                } else {
-                    showPicker = true
-                }
-            }
             if let month = vm.currentMonth {
                 RankTabbedFeed(
                     tabs: rankTypeTabs(l10n) { .bookmark(RankQuery(type: $0, month: month)) },
@@ -371,6 +370,15 @@ struct MonthRankView: View {
                 Spacer()
             } else {
                 Spacer()
+            }
+        }
+        .nativeScrollBar(.top) {
+            RankSelectorBar(text: vm.selectorText ?? (vm.loadFailed ? l10n.t(.monthRankLoadFailed) : "")) {
+                if vm.buckets.isEmpty {
+                    Task { await vm.load() }
+                } else {
+                    showPicker = true
+                }
             }
         }
         .navigationTitle(l10n.t(.monthRankTitle))

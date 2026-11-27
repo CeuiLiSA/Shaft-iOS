@@ -65,6 +65,8 @@ private final class StickerPickerController: UIViewController, UIScrollViewDeleg
     private var lastWidth: CGFloat = 0
     private var restoring = false
     private var fontScale: CGFloat = 1
+    private var headerEdgeInteraction: UIInteraction?
+    private var headerEdgeCategory: Int?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -93,6 +95,9 @@ private final class StickerPickerController: UIViewController, UIScrollViewDeleg
             grid.tag = index; grid.dataSource = self; grid.delegate = self
             grid.backgroundColor = .clear; grid.alwaysBounceVertical = true
             grid.contentInsetAdjustmentBehavior = .never
+            if #available(iOS 26, *) {
+                grid.topEdgeEffect.style = .soft
+            }
             grid.register(StickerCell.self, forCellWithReuseIdentifier: "sticker")
             grid.isPrefetchingEnabled = false
             grid.accessibilityIdentifier = "sticker-grid-\(StickerCategory.allCases[index].rawValue)"
@@ -105,6 +110,7 @@ private final class StickerPickerController: UIViewController, UIScrollViewDeleg
         retry.addTarget(self, action: #selector(retryLoading), for: .touchUpInside)
         retry.accessibilityIdentifier = "sticker-retry"
         view.addSubview(loading)
+        view.bringSubviewToFront(header)
     }
 
     func update(_ configuration: StickerPickerHost) {
@@ -139,9 +145,11 @@ private final class StickerPickerController: UIViewController, UIScrollViewDeleg
                 grids.forEach { $0.reloadData() }
             }
             pager.isHidden = false; tabScroll.isHidden = false; loading.isHidden = true
+            updateHeaderScrollEdge(category: configuration.position.category)
         } else {
             ready = nil; grids.forEach { $0.visibleCells.forEach { ($0 as? StickerCell)?.image.clear() } }
             pager.isHidden = true; tabScroll.isHidden = true; loading.isHidden = false
+            updateHeaderScrollEdge(category: nil)
             retry.isHidden = true; spinner.startAnimating()
             switch configuration.state {
             case .downloading(let bytes, let total): status.text = configuration.copy.format("downloading", String(total > 0 ? bytes * 100 / total : 0))
@@ -179,28 +187,36 @@ private final class StickerPickerController: UIViewController, UIScrollViewDeleg
         }
         track.frame = CGRect(x: 0, y: 3, width: x + 3, height: tabHeight - 6)
         tabScroll.contentSize = CGSize(width: x + 3, height: tabHeight)
-        pager.frame = CGRect(x: 0, y: rowHeight, width: w, height: max(0, view.bounds.height - rowHeight))
+        let pagerTop: CGFloat
+        if #available(iOS 26, *) { pagerTop = 0 } else { pagerTop = rowHeight }
+        pager.frame = CGRect(x: 0, y: pagerTop, width: w, height: max(0, view.bounds.height - pagerTop))
+        let gridTopInset = rowHeight - pagerTop + 12
         restoring = true
         pager.contentSize = CGSize(width: w * 3, height: pager.bounds.height)
         for (index, grid) in grids.enumerated() {
             let next = CGRect(x: CGFloat(index) * w, y: 0, width: w, height: pager.bounds.height)
             if grid.frame != next { grid.frame = next; grid.collectionViewLayout.invalidateLayout() }
-            grid.contentInset = UIEdgeInsets(top: 12, left: 12, bottom: 8 + (config.inline ? 0 : view.safeAreaInsets.bottom), right: 12)
-            grid.verticalScrollIndicatorInsets.bottom = grid.contentInset.bottom
+            let insets = UIEdgeInsets(top: gridTopInset, left: 12, bottom: 8 + (config.inline ? 0 : view.safeAreaInsets.bottom), right: 12)
+            if grid.contentInset != insets {
+                let offset = grid.contentOffset.y + grid.contentInset.top
+                grid.contentInset = insets
+                if lastWidth == w { grid.contentOffset.y = offset - gridTopInset }
+            }
+            grid.verticalScrollIndicatorInsets = UIEdgeInsets(top: gridTopInset, left: 0, bottom: insets.bottom, right: 0)
         }
         if lastWidth != w {
             pager.contentOffset.x = CGFloat(config.position.category) * w
             fraction = CGFloat(config.position.category)
             for (index, grid) in grids.enumerated() {
                 grid.layoutIfNeeded()
-                let maximum = max(-12, grid.contentSize.height - grid.bounds.height + grid.contentInset.bottom)
-                grid.contentOffset.y = min(maximum, max(-12, config.position.offsets[index] - 12))
+                let maximum = max(-gridTopInset, grid.contentSize.height - grid.bounds.height + grid.contentInset.bottom)
+                grid.contentOffset.y = min(maximum, max(-gridTopInset, config.position.offsets[index] - gridTopInset))
             }
             lastWidth = w
         }
         restoring = false
         let fit = loading.systemLayoutSizeFitting(CGSize(width: max(0, w - 48), height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
-        loading.frame = CGRect(x: 24, y: rowHeight + max(0, (pager.bounds.height - fit.height) / 2), width: max(0, w - 48), height: fit.height)
+        loading.frame = CGRect(x: 24, y: rowHeight + max(0, (view.bounds.height - rowHeight - fit.height) / 2), width: max(0, w - 48), height: fit.height)
         updateIndicator(); refreshVisibleCells()
     }
 
@@ -217,11 +233,34 @@ private final class StickerPickerController: UIViewController, UIScrollViewDeleg
         }
         tabScroll.contentOffset.x = max(0, min(tabScroll.contentSize.width - tabScroll.bounds.width, indicator.frame.midX - tabScroll.bounds.width / 2))
     }
+
+    private func updateHeaderScrollEdge(category: Int?) {
+        guard #available(iOS 26, *), headerEdgeCategory != category else { return }
+        headerEdgeCategory = category
+        guard let category else {
+            if let headerEdgeInteraction { header.removeInteraction(headerEdgeInteraction) }
+            headerEdgeInteraction = nil
+            return
+        }
+        if let interaction = headerEdgeInteraction as? UIScrollEdgeElementContainerInteraction {
+            interaction.scrollView = grids[category]
+        } else {
+            let interaction = UIScrollEdgeElementContainerInteraction()
+            interaction.edge = .top
+            interaction.scrollView = grids[category]
+            header.addInteraction(interaction)
+            headerEdgeInteraction = interaction
+        }
+    }
     @objc private func selectTab(_ button: UIButton) {
         guard let config, config.position.category != button.tag else { return }
         config.position.category = button.tag
         pager.setContentOffset(CGPoint(x: CGFloat(button.tag) * pager.bounds.width, y: 0), animated: config.animate)
-        if !config.animate { fraction = CGFloat(button.tag); updateIndicator() }
+        if !config.animate {
+            fraction = CGFloat(button.tag)
+            updateIndicator()
+            updateHeaderScrollEdge(category: button.tag)
+        }
     }
     @objc private func dismissPicker() { config?.close() }
     @objc private func retryLoading() { config?.retry() }
@@ -230,9 +269,10 @@ private final class StickerPickerController: UIViewController, UIScrollViewDeleg
         if scrollView === pager, pager.bounds.width > 0 {
             fraction = max(0, min(2, pager.contentOffset.x / pager.bounds.width))
             config.position.category = Int(fraction.rounded())
+            updateHeaderScrollEdge(category: config.position.category)
             updateIndicator(); refreshVisibleCells()
         } else if let grid = scrollView as? UICollectionView {
-            config.position.offsets[grid.tag] = grid.contentOffset.y + 12
+            config.position.offsets[grid.tag] = grid.contentOffset.y + grid.contentInset.top
         }
     }
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { ready?.items[collectionView.tag].count ?? 0 }

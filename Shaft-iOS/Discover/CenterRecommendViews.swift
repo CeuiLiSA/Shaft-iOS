@@ -153,7 +153,7 @@ struct NovelRecommendView: View {
             case .hotTag:      HotTagsGridView(vm: hotTagsVM)
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .nativeScrollBar(.top) {
             PagerTabBar(
                 titles: SubTab.allCases.map { ($0, title($0)) },
                 selection: $subTab

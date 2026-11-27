@@ -79,6 +79,7 @@ private struct NovelReaderV3Screen: View {
     @State private var vm: NovelReaderV3ViewModel
     @State private var settings = NovelReaderSettings.shared
     @State private var chromeVisible = false
+    @State private var scrollEdges = NativeScrollEdgeBinding()
     @State private var activeSheet: ReaderSheet?
     @State private var showMoreMenu = false
     @State private var showTranslationDisplayPicker = false
@@ -227,6 +228,7 @@ private struct NovelReaderV3Screen: View {
             ScrollReaderHost(
                 vm: vm,
                 style: currentStyle(),
+                scrollEdges: scrollEdges,
                 settings: settings,
                 safeTop: safe.top,
                 safeBottom: safe.bottom,
@@ -268,6 +270,15 @@ private struct NovelReaderV3Screen: View {
 
     // MARK: Chrome
 
+    private var usesNativeScrollEdges: Bool {
+        if #available(iOS 26, *) { return settings.readingDirection == .vertical }
+        return false
+    }
+
+    private var chromeInk: Color {
+        usesNativeScrollEdges && !theme.isDark ? .black : .white
+    }
+
     @ViewBuilder
     private func chrome(safe: EdgeInsets) -> some View {
         VStack(spacing: 0) {
@@ -286,10 +297,11 @@ private struct NovelReaderV3Screen: View {
                         vm.searchActive = false
                         vm.clearSearch()
                         vm.searchQuery = ""
-                    }
+                    },
+                    ink: chromeInk
                 )
                 .padding(.top, safe.top)
-                .background(Color.black.opacity(0.62))
+                .modifier(chromeEdge(.top))
                 .transition(.move(edge: .top).combined(with: .opacity))
             } else if chromeVisible {
                 ReaderTopBar(
@@ -299,10 +311,11 @@ private struct NovelReaderV3Screen: View {
                     onBack: { dismiss() },
                     onAnnotations: { activeSheet = .annotations },
                     onBookmark: { Task { await vm.toggleBookmark() } },
-                    onMore: { showMoreMenu = true }
+                    onMore: { showMoreMenu = true },
+                    ink: chromeInk
                 )
                 .padding(.top, safe.top)
-                .background(Color.black.opacity(0.62))
+                .modifier(chromeEdge(.top))
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
 
@@ -337,14 +350,19 @@ private struct NovelReaderV3Screen: View {
                         chromeVisible = false
                         vm.searchActive = true
                     },
-                    onMore: { showMoreMenu = true }
+                    onMore: { showMoreMenu = true },
+                    ink: chromeInk
                 )
                 .padding(.bottom, safe.bottom)
-                .background(Color.black.opacity(0.62))
+                .modifier(chromeEdge(.bottom))
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .ignoresSafeArea()
+    }
+
+    private func chromeEdge(_ edge: UIRectEdge) -> ReaderChromeEdge {
+        ReaderChromeEdge(edge: edge, binding: usesNativeScrollEdges ? scrollEdges : nil)
     }
 
     // MARK: More menu (top-bar ⋯ / bottom-bar 更多)
@@ -799,6 +817,7 @@ private struct PagedReaderHost: UIViewRepresentable {
 private struct ScrollReaderHost: UIViewRepresentable {
     let vm: NovelReaderV3ViewModel
     let style: ReaderTypeStyle
+    let scrollEdges: NativeScrollEdgeBinding
     let settings: NovelReaderSettings
     let safeTop: CGFloat
     let safeBottom: CGFloat
@@ -829,6 +848,7 @@ private struct ScrollReaderHost: UIViewRepresentable {
 
     func makeUIView(context: Context) -> NovelScrollReaderView {
         let view = NovelScrollReaderView()
+        scrollEdges.scrollView = view.scrollView
         let coordinator = context.coordinator
         coordinator.view = view
         coordinator.vm = vm

@@ -113,16 +113,14 @@ struct SearchView: View {
     private static let confirmedClipboardKey = "fragment_search_clipboard_change_count"
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            ZStack(alignment: .top) {
-                landing
-                if hintsVisible {
-                    hintList
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                }
+        ZStack(alignment: .top) {
+            landing
+            if hintsVisible {
+                hintList
+                    .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+        .nativeScrollBar(.top) { header }
         .background(Color(.systemBackground))
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
@@ -1259,37 +1257,37 @@ struct SearchResultsView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        TabView(selection: $section) {
+            IllustWaterfallList(
+                illusts: vm.illusts, isLoading: vm.isLoadingIllust,
+                errorMessage: vm.errorMessage,
+                onRefresh: { await vm.reloadIllust() },
+                onLoadMore: { await vm.loadMoreIllusts() },
+                hasMore: vm.illustNext != nil,
+                prefiltered: true
+            ).tag(Section.illust)
+            SearchNovelList(
+                items: vm.novelItems,
+                isLoading: vm.isLoadingNovel,
+                grouped: vm.novelResultsGrouped,
+                webAuthenticated: vm.novelWebAuthenticated,
+                onWebLogin: { showWebLogin = true },
+                onLoadMore: { await vm.loadMoreNovels() },
+                hasMore: vm.novelNext != nil
+            ).tag(Section.novel)
+            UserPreviewList(
+                items: vm.users,
+                isLoading: vm.isLoadingUsers,
+                onLoadMore: { await vm.loadMoreUsers() },
+                hasMore: vm.userNext != nil
+            ).tag(Section.user)
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .nativeScrollBar(.top) {
             PagerTabBar(
                 titles: Section.allCases.map { ($0, label(for: $0)) },
                 selection: $section
             )
-            TabView(selection: $section) {
-                IllustWaterfallList(
-                    illusts: vm.illusts, isLoading: vm.isLoadingIllust,
-                    errorMessage: vm.errorMessage,
-                    onRefresh: { await vm.reloadIllust() },
-                    onLoadMore: { await vm.loadMoreIllusts() },
-                    hasMore: vm.illustNext != nil,
-                    prefiltered: true
-                ).tag(Section.illust)
-                SearchNovelList(
-                    items: vm.novelItems,
-                    isLoading: vm.isLoadingNovel,
-                    grouped: vm.novelResultsGrouped,
-                    webAuthenticated: vm.novelWebAuthenticated,
-                    onWebLogin: { showWebLogin = true },
-                    onLoadMore: { await vm.loadMoreNovels() },
-                    hasMore: vm.novelNext != nil
-                ).tag(Section.novel)
-                UserPreviewList(
-                    items: vm.users,
-                    isLoading: vm.isLoadingUsers,
-                    onLoadMore: { await vm.loadMoreUsers() },
-                    hasMore: vm.userNext != nil
-                ).tag(Section.user)
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
         }
         .navigationTitle("\u{201C}\(word)\u{201D}")
         .navigationBarTitleDisplayMode(.inline)
@@ -1614,6 +1612,9 @@ private struct PixivWebLoginView: UIViewRepresentable {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         let view = WKWebView(frame: .zero, configuration: configuration)
+        if #available(iOS 26, *) {
+            view.scrollView.topEdgeEffect.style = .soft
+        }
         view.allowsBackForwardNavigationGestures = true
         view.load(URLRequest(url: url))
         return view

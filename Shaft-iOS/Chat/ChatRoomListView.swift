@@ -352,11 +352,9 @@ struct ChatRoomListView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            content
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .nativeScrollBar(.top) { header }
         .background(Theme.v3Bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         // Android's authoritative `onResume` refresh. `.task` re-runs when the

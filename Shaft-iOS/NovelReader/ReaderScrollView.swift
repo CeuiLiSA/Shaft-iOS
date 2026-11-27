@@ -45,6 +45,7 @@ final class NovelScrollReaderView: UIView, UITableViewDataSource, UITableViewDel
 
     private var edgeFeedback = ScrollEdgeState()
     private let tableView = UITableView(frame: .zero, style: .plain)
+    var scrollView: UIScrollView { tableView }
     private var rows: [Row] = []
     private var style: ReaderTypeStyle?
     private var imageUrlResolver: ((ContentToken) -> String?)?

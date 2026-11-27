@@ -1,13 +1,11 @@
 import SwiftUI
 
 // Reader chrome — 1:1 port of layout_reader_top_bar / layout_reader_bottom_bar
-// / layout_reader_search_overlay: dark scrim bars with white icons, top bar
+// / layout_reader_search_overlay: top bar
 // 56pt (back / title / annotations / bookmark / more), bottom bar = 48pt
 // progress row + 56pt button row (series·chapters·settings·day-night·search·
 // more), search overlay with regex toggle and hit counter. The host animates
 // show/hide at 220 ms (upstream ReaderChrome).
-
-private let barScrim = Color.black.opacity(0.62)
 
 struct ReaderTopBar: View {
     let title: String
@@ -17,33 +15,33 @@ struct ReaderTopBar: View {
     var onAnnotations: () -> Void
     var onBookmark: () -> Void
     var onMore: () -> Void
+    var ink: Color = .white
 
     var body: some View {
         HStack(spacing: 0) {
             barButton("chevron.left", action: onBack)
             Text(title)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity)
             barButton("highlighter", action: onAnnotations)
             barButton(isBookmarked ? "heart.fill" : "heart",
-                      tint: isBookmarked ? Color(hex: 0xFA3A3A) : .white,
+                      tint: isBookmarked ? Color(hex: 0xFA3A3A) : ink,
                       action: onBookmark)
                 .disabled(bookmarkBusy)
             barButton("ellipsis", action: onMore)
         }
         .padding(.horizontal, 4)
         .frame(height: 56)
-        .background(barScrim)
     }
 
-    private func barButton(_ symbol: String, tint: Color = .white, action: @escaping () -> Void) -> some View {
+    private func barButton(_ symbol: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(tint)
+                .foregroundStyle(tint ?? ink)
                 .frame(width: 48, height: 48)
                 .contentShape(.rect)
         }
@@ -71,6 +69,7 @@ struct ReaderBottomBar: View {
     var onThemeToggle: () -> Void
     var onSearch: () -> Void
     var onMore: () -> Void
+    var ink: Color = .white
 
     @State private var dragValue: Double?
 
@@ -81,7 +80,7 @@ struct ReaderBottomBar: View {
                 slider
                 Text(progressLabel)
                     .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.8))
+                    .foregroundStyle(ink.opacity(0.8))
                     .frame(minWidth: 72)
                 rowButton("forward.end", size: 40, action: onNextChapter)
             }
@@ -102,7 +101,6 @@ struct ReaderBottomBar: View {
             }
             .frame(height: 56)
         }
-        .background(barScrim)
     }
 
     private var progressLabel: String {
@@ -131,7 +129,7 @@ struct ReaderBottomBar: View {
                 dragValue = nil
             }
         }
-        .tint(.white)
+        .tint(ink)
         .disabled(!isVertical && totalPages <= 1)
     }
 
@@ -139,7 +137,7 @@ struct ReaderBottomBar: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(ink)
                 .frame(width: size, height: size)
                 .contentShape(.rect)
         }
@@ -153,7 +151,7 @@ struct ReaderBottomBar: View {
                 Text(label)
                     .font(.system(size: 10))
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(ink)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(.rect)
         }
@@ -173,6 +171,7 @@ struct ReaderSearchOverlayBar: View {
     var onNext: () -> Void
     var onList: () -> Void
     var onClose: () -> Void
+    var ink: Color = .white
 
     @FocusState private var focused: Bool
 
@@ -181,13 +180,13 @@ struct ReaderSearchOverlayBar: View {
             Button(action: onClose) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(ink)
                     .frame(width: 44, height: 44)
             }
-            TextField("", text: $query, prompt: Text(l10n.t(.nrSearchHint)).foregroundStyle(.white.opacity(0.53)))
+            TextField("", text: $query, prompt: Text(l10n.t(.nrSearchHint)).foregroundStyle(ink.opacity(0.53)))
                 .font(.system(size: 15))
-                .foregroundStyle(.white)
-                .tint(.white)
+                .foregroundStyle(ink)
+                .tint(ink)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
@@ -196,26 +195,26 @@ struct ReaderSearchOverlayBar: View {
                 .frame(maxWidth: .infinity)
             Text(countLabel)
                 .font(.system(size: 12).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.8))
+                .foregroundStyle(ink.opacity(0.8))
                 .frame(minWidth: 56)
             if total > 0 {
                 Button(action: onList) {
                     Image(systemName: "list.bullet")
                         .font(.system(size: 15))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(ink)
                         .frame(width: 40, height: 44)
                 }
             }
             Button(action: onPrev) {
                 Image(systemName: "chevron.up")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(ink)
                     .frame(width: 40, height: 44)
             }
             Button(action: onNext) {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(ink)
                     .frame(width: 40, height: 44)
             }
             Button {
@@ -223,18 +222,17 @@ struct ReaderSearchOverlayBar: View {
             } label: {
                 Text(l10n.t(.nrSearchRegex))
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(ink)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(
-                        regexEnabled ? Color(hex: 0x5B6EFF) : Color.white.opacity(0.2),
+                        regexEnabled ? Color(hex: 0x5B6EFF) : ink.opacity(0.2),
                         in: .rect(cornerRadius: 4)
                     )
             }
             .padding(.trailing, 8)
         }
         .frame(minHeight: 56)
-        .background(barScrim)
         .onAppear { focused = true }
     }
 
@@ -243,5 +241,20 @@ struct ReaderSearchOverlayBar: View {
         if query.isEmpty { return "" }
         if total == 0 { return l10n.t(.nrSearchNoResult) }
         return "\(currentIndex + 1) / \(total)"
+    }
+}
+
+/// The vertical reader owns a UIKit scroll view. Paged reading uses its
+/// stationary control surface.
+struct ReaderChromeEdge: ViewModifier {
+    let edge: UIRectEdge
+    let binding: NativeScrollEdgeBinding?
+
+    func body(content: Content) -> some View {
+        if let binding {
+            content.nativeScrollEdge(edge, binding: binding)
+        } else {
+            content.background(Color.black.opacity(0.7))
+        }
     }
 }

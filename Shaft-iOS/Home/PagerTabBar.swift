@@ -38,9 +38,11 @@ struct PagerTabBar<T: Hashable>: View {
                 .buttonStyle(.plain)
             }
         }
-        .background(Color(.systemBackground))
-        .overlay(alignment: .bottom) {
-            Divider()
+        .background {
+            if #unavailable(iOS 26) {
+                Color(.systemBackground)
+                    .overlay(alignment: .bottom) { Divider() }
+            }
         }
     }
 }

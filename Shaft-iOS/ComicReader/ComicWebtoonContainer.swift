@@ -118,6 +118,7 @@ final class ComicWebtoonCollectionView: UICollectionView {
 
 struct ComicWebtoonContainer: UIViewRepresentable {
     let pages: [ComicReaderViewModel.ComicPage]
+    let scrollEdges: NativeScrollEdgeBinding
     let urlFor: (ComicReaderViewModel.ComicPage) -> URL?
     let previewFor: (ComicReaderViewModel.ComicPage) -> URL?
     let loadOriginal: Bool
@@ -136,6 +137,7 @@ struct ComicWebtoonContainer: UIViewRepresentable {
         layout.sectionInset = .zero
 
         let cv = ComicWebtoonCollectionView(frame: .zero, collectionViewLayout: layout)
+        scrollEdges.scrollView = cv
         cv.showsVerticalScrollIndicator = false
         cv.backgroundColor = .clear
         cv.contentInsetAdjustmentBehavior = .never

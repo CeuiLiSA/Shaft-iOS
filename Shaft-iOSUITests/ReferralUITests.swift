@@ -6,7 +6,7 @@ final class ReferralUITests: XCTestCase {
     private func launch(_ arguments: String...) {
         app.launchArguments = ["--referral-preview"] + arguments
         app.launch()
-        XCTAssertTrue(app.buttons["referral-theme"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["referral-theme"].waitForExistence(timeout: 15), app.debugDescription)
     }
     private func capture(_ name: String) {
         // Capture the settled 200ms sheet transition, never an intermediate frame.
@@ -26,6 +26,7 @@ final class ReferralUITests: XCTestCase {
     func testLightDarkNarrowAndLargeFontScreenshots() {
         launch(); capture("phone-light-top")
         app.swipeUp(velocity: .slow); capture("phone-light-wallet")
+        XCTAssertTrue(app.buttons["referral-theme"].isHittable)
         app.swipeUp(velocity: .slow); capture("phone-light-tasks")
         launch("--referral-dark"); capture("phone-dark-top")
         launch("--referral-width=320"); capture("phone-320-top")

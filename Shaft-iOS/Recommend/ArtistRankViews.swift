@@ -263,18 +263,7 @@ struct TrendingArtistsView: View {
     @Environment(OnboardingStore.self) private var l10n
 
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("", selection: Binding(
-                get: { vm.window },
-                set: { w in Task { await vm.setWindow(w) } }
-            )) {
-                Text(l10n.t(.trendingWindowDay)).tag("day")
-                Text(l10n.t(.trendingWindowWeek)).tag("week")
-                Text(l10n.t(.trendingWindowMonth)).tag("month")
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 4)
-
+        Group {
             ScrollView {
                 LazyVStack(spacing: 12) {
                     ForEach(vm.items) { item in
@@ -297,6 +286,18 @@ struct TrendingArtistsView: View {
                 }
             }
             .refreshable { await vm.load() }
+        }
+        .nativeScrollBar(.top) {
+            Picker("", selection: Binding(
+                get: { vm.window },
+                set: { w in Task { await vm.setWindow(w) } }
+            )) {
+                Text(l10n.t(.trendingWindowDay)).tag("day")
+                Text(l10n.t(.trendingWindowWeek)).tag("week")
+                Text(l10n.t(.trendingWindowMonth)).tag("month")
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 4)
         }
         .task { await vm.loadIfNeeded() }
         .navigationTitle(l10n.t(.trendingArtistsTitle))

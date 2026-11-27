@@ -136,7 +136,13 @@ struct NotificationsView: View {
     @Environment(OnboardingStore.self) private var l10n
 
     var body: some View {
-        VStack(spacing: 0) {
+        Group {
+            switch tab {
+            case .notifications: NotificationListPage(vm: listVM)
+            case .info: InfoLatestPage(vm: infoVM)
+            }
+        }
+        .nativeScrollBar(.top) {
             Picker("", selection: $tab) {
                 Text(l10n.t(.notificationsTab)).tag(Tab.notifications)
                 Text(l10n.t(.notificationsInfoTab)).tag(Tab.info)
@@ -144,11 +150,6 @@ struct NotificationsView: View {
             .pickerStyle(.segmented)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-
-            switch tab {
-            case .notifications: NotificationListPage(vm: listVM)
-            case .info: InfoLatestPage(vm: infoVM)
-            }
         }
         .navigationTitle(l10n.t(.notificationsTitle))
         .navigationBarTitleDisplayMode(.inline)

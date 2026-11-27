@@ -59,6 +59,16 @@ struct IllustSeriesView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            IllustWaterfallList(
+                illusts: vm.illusts,
+                isLoading: vm.isLoading,
+                errorMessage: vm.errorMessage,
+                onRefresh: { await vm.load() },
+                onLoadMore: { await vm.loadMore() },
+                hasMore: vm.nextUrl != nil
+            )
+        }
+        .nativeScrollBar(.top) {
             if let d = vm.detail {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(d.title ?? "")
@@ -72,16 +82,7 @@ struct IllustSeriesView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16).padding(.vertical, 8)
-                Divider()
             }
-            IllustWaterfallList(
-                illusts: vm.illusts,
-                isLoading: vm.isLoading,
-                errorMessage: vm.errorMessage,
-                onRefresh: { await vm.load() },
-                onLoadMore: { await vm.loadMore() },
-                hasMore: vm.nextUrl != nil
-            )
         }
         .navigationTitle(vm.detail?.title ?? l10n.t(.seriesTitle))
         .navigationBarTitleDisplayMode(.inline)
@@ -175,6 +176,20 @@ struct NovelSeriesView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            NovelList(
+                novels: vm.novels,
+                isLoading: vm.isLoading,
+                onLoadMore: { await vm.loadMore() },
+                hasMore: vm.nextUrl != nil
+            )
+            .refreshable { await vm.load() }
+            .overlay {
+                if vm.novels.isEmpty, !vm.isLoading, let err = vm.errorMessage {
+                    InlineError(message: err) { Task { await vm.load() } }.padding()
+                }
+            }
+        }
+        .nativeScrollBar(.top) {
             if let d = vm.detail {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -210,19 +225,6 @@ struct NovelSeriesView: View {
                     .disabled(vm.isTogglingWatchlist)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 8)
-                Divider()
-            }
-            NovelList(
-                novels: vm.novels,
-                isLoading: vm.isLoading,
-                onLoadMore: { await vm.loadMore() },
-                hasMore: vm.nextUrl != nil
-            )
-            .refreshable { await vm.load() }
-            .overlay {
-                if vm.novels.isEmpty, !vm.isLoading, let err = vm.errorMessage {
-                    InlineError(message: err) { Task { await vm.load() } }.padding()
-                }
             }
         }
         .navigationTitle(vm.detail?.title ?? l10n.t(.seriesTitle))

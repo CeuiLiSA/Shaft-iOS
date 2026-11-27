@@ -40,56 +40,57 @@ struct SearchFilterSheet: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            topBar
-            ScrollView {
-                VStack(spacing: 20) {
-                    VStack(spacing: 0) {
-                        row(.target, l10n.t(.filterMatch), targetLabel(draft.target), .first)
+        ScrollView {
+            VStack(spacing: 20) {
+                VStack(spacing: 0) {
+                    row(.target, l10n.t(.filterMatch), targetLabel(draft.target), .first)
+                    divider
+                    row(
+                        .sort, l10n.t(.searchSortLabel), sortLabel(draft.sort),
+                        isNovelTab ? .last : .middle
+                    )
+                    if !isNovelTab {
                         divider
                         row(
-                            .sort, l10n.t(.searchSortLabel), sortLabel(draft.sort),
-                            isNovelTab ? .last : .middle
+                            .contentType, l10n.t(.filterWorkType),
+                            contentTypeLabel(draft.contentType), .last
                         )
-                        if !isNovelTab {
-                            divider
-                            row(
-                                .contentType, l10n.t(.filterWorkType),
-                                contentTypeLabel(draft.contentType), .last
-                            )
-                        }
                     }
-
-                    VStack(spacing: 0) {
-                        row(.duration, l10n.t(.filterDatePosted), durationSummary, .first)
-                        divider
-                        row(.bookmarks, l10n.t(.filterBookmarks), bookmarkSummary, .middle)
-                        divider
-                        row(.keywordUsers, l10n.t(.filterPopularityTag), keywordUsersSummary, .middle)
-                        if isNovelTab {
-                            divider
-                            row(.genre, l10n.t(.filterGenre), genreSummary, .middle)
-                            divider
-                            row(.language, l10n.t(.filterWorkLanguage), languageSummary, .middle)
-                        } else {
-                            divider
-                            row(.ratio, l10n.t(.filterAspectRatio), ratioSummary, .middle)
-                            divider
-                            row(.resolution, l10n.t(.filterResolution), resolutionSummary, .last)
-                        }
-                        if isNovelTab {
-                            divider
-                            row(.bodyLength, l10n.t(.filterLength), bodyLengthSummary, .last)
-                        }
-                    }
-
-                    row(.other, l10n.t(.filterOther), otherSummary, .single)
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 12)
-            }
 
+                VStack(spacing: 0) {
+                    row(.duration, l10n.t(.filterDatePosted), durationSummary, .first)
+                    divider
+                    row(.bookmarks, l10n.t(.filterBookmarks), bookmarkSummary, .middle)
+                    divider
+                    row(.keywordUsers, l10n.t(.filterPopularityTag), keywordUsersSummary, .middle)
+                    if isNovelTab {
+                        divider
+                        row(.genre, l10n.t(.filterGenre), genreSummary, .middle)
+                        divider
+                        row(.language, l10n.t(.filterWorkLanguage), languageSummary, .middle)
+                    } else {
+                        divider
+                        row(.ratio, l10n.t(.filterAspectRatio), ratioSummary, .middle)
+                        divider
+                        row(.resolution, l10n.t(.filterResolution), resolutionSummary, .last)
+                    }
+                    if isNovelTab {
+                        divider
+                        row(.bodyLength, l10n.t(.filterLength), bodyLengthSummary, .last)
+                    }
+                }
+
+                row(.other, l10n.t(.filterOther), otherSummary, .single)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 12)
+        }
+        .nativeScrollBar(.top) {
+            topBar
+        }
+        .nativeScrollBar(.bottom) {
             Button {
                 let value = draft
                 Task { await onApply(value) }
@@ -530,36 +531,36 @@ private struct ChoiceSheet<Value: Hashable>: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(spacing: 0) {
-            V3SheetTopBar(title: title)
-            ScrollView {
-                VStack(spacing: 2) {
-                    ForEach(Array(choices.enumerated()), id: \.offset) { index, item in
-                        Button {
-                            onSelect(item.0); dismiss()
-                        } label: {
-                            HStack {
-                                Text(item.1)
-                                    .font(.system(size: 15))
-                                    .foregroundStyle(Theme.v3Text1)
-                                Spacer()
-                                Text("✓")
-                                    .font(.system(size: 20))
-                                    .foregroundStyle(Theme.v3TextAccent)
-                                    .opacity(item.0 == selected ? 1 : 0)
-                            }
-                            .frame(minHeight: 52)
-                            .padding(.horizontal, 18)
-                            .contentShape(.rect)
+        ScrollView {
+            VStack(spacing: 2) {
+                ForEach(Array(choices.enumerated()), id: \.offset) { index, item in
+                    Button {
+                        onSelect(item.0); dismiss()
+                    } label: {
+                        HStack {
+                            Text(item.1)
+                                .font(.system(size: 15))
+                                .foregroundStyle(Theme.v3Text1)
+                            Spacer()
+                            Text("✓")
+                                .font(.system(size: 20))
+                                .foregroundStyle(Theme.v3TextAccent)
+                                .opacity(item.0 == selected ? 1 : 0)
                         }
-                        .buttonStyle(.plain)
-                        .v3Segment(v3SegmentPosition(index: index, count: choices.count))
+                        .frame(minHeight: 52)
+                        .padding(.horizontal, 18)
+                        .contentShape(.rect)
                     }
+                    .buttonStyle(.plain)
+                    .v3Segment(v3SegmentPosition(index: index, count: choices.count))
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 20)
             }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 20)
+        }
+        .nativeScrollBar(.top) {
+            V3SheetTopBar(title: title)
         }
         .background(Theme.v3Bg.ignoresSafeArea())
     }
@@ -666,26 +667,26 @@ private struct NumberRangeSheet: View {
         _maximum = State(initialValue: maximum.map(String.init) ?? "")
     }
     var body: some View {
-        VStack(spacing: 0) {
-            V3SheetTopBar(title: title, confirmTitle: l10n.t(.filterRangeConfirm)) { commit() }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    VStack(spacing: 2) {
-                        numberRow(label: l10n.t(.filterMinimum), text: $minimum)
-                            .v3Segment(.first)
-                        numberRow(label: l10n.t(.filterMaximum), text: $maximum)
-                            .v3Segment(.last)
-                    }
-                    Text(l10n.t(.filterRangeHint))
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.v3Text3)
-                        .padding(.horizontal, 18)
-                        .padding(.top, 10)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(spacing: 2) {
+                    numberRow(label: l10n.t(.filterMinimum), text: $minimum)
+                        .v3Segment(.first)
+                    numberRow(label: l10n.t(.filterMaximum), text: $maximum)
+                        .v3Segment(.last)
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 20)
+                Text(l10n.t(.filterRangeHint))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.v3Text3)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 10)
             }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 20)
+        }
+        .nativeScrollBar(.top) {
+            V3SheetTopBar(title: title, confirmTitle: l10n.t(.filterRangeConfirm)) { commit() }
         }
         .background(Theme.v3Bg.ignoresSafeArea())
     }
@@ -730,40 +731,40 @@ private struct DateRangeSheet: View {
         self.onApply = onApply
     }
     var body: some View {
-        VStack(spacing: 0) {
+        ScrollView {
+            VStack(spacing: 2) {
+                dateRow(
+                    title: l10n.t(.filterDateStart), enabled: $hasStart,
+                    value: $start, range: earliest...(hasEnd ? end : Date())
+                )
+                .v3Segment(.first)
+                dateRow(
+                    title: l10n.t(.filterDateEnd), enabled: $hasEnd,
+                    value: $end, range: (hasStart ? start : earliest)...Date()
+                )
+                .v3Segment(hasStart || hasEnd ? .middle : .last)
+                if hasStart || hasEnd {
+                    Button {
+                        hasStart = false; hasEnd = false
+                    } label: {
+                        Text(l10n.t(.filterClearDates))
+                            .font(.system(size: 15))
+                            .foregroundStyle(Theme.v3TextAccent)
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: 52)
+                    }
+                    .buttonStyle(.plain)
+                    .v3Segment(.last)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 20)
+        }
+        .nativeScrollBar(.top) {
             V3SheetTopBar(title: l10n.t(.filterCustomRange), confirmTitle: l10n.t(.filterConfirm)) {
                 onApply(hasStart ? start : nil, hasEnd ? end : nil)
                 dismiss()
-            }
-            ScrollView {
-                VStack(spacing: 2) {
-                    dateRow(
-                        title: l10n.t(.filterDateStart), enabled: $hasStart,
-                        value: $start, range: earliest...(hasEnd ? end : Date())
-                    )
-                    .v3Segment(.first)
-                    dateRow(
-                        title: l10n.t(.filterDateEnd), enabled: $hasEnd,
-                        value: $end, range: (hasStart ? start : earliest)...Date()
-                    )
-                    .v3Segment(hasStart || hasEnd ? .middle : .last)
-                    if hasStart || hasEnd {
-                        Button {
-                            hasStart = false; hasEnd = false
-                        } label: {
-                            Text(l10n.t(.filterClearDates))
-                                .font(.system(size: 15))
-                                .foregroundStyle(Theme.v3TextAccent)
-                                .frame(maxWidth: .infinity)
-                                .frame(minHeight: 52)
-                        }
-                        .buttonStyle(.plain)
-                        .v3Segment(.last)
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 20)
             }
         }
         .background(Theme.v3Bg.ignoresSafeArea())
@@ -807,46 +808,46 @@ private struct BodyLengthChoiceSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(OnboardingStore.self) private var l10n
     var body: some View {
-        VStack(spacing: 0) {
-            V3SheetTopBar(title: l10n.t(.filterLength))
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    VStack(spacing: 2) {
-                        button(.none, l10n.t(.filterBodyAll))
-                            .v3Segment(.single)
-                        ForEach(BodyLengthUnit.allCases, id: \.self) { unit in
-                            Text(unitLabel(unit))
-                                .font(.system(size: 13))
-                                .foregroundStyle(Theme.v3Text3)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 18)
-                                .padding(.top, 14)
-                                .padding(.bottom, 6)
-                            ForEach(Array(unit.buckets.enumerated()), id: \.offset) { index, range in
-                                button(
-                                    .preset(.init(unit: unit, min: range.min, max: range.max)),
-                                    presetLabel(unit, index)
-                                )
-                                .v3Segment(v3SegmentPosition(
-                                    index: index, count: unit.buckets.count + 1
-                                ))
-                            }
-                            button(.custom(unit), "\(l10n.t(.filterCustom))\(unitLabel(unit)) (P)")
-                                .v3Segment(.last)
-                        }
-                    }
-                    if let footerHint, !footerHint.isEmpty {
-                        Text(footerHint)
-                            .font(.system(size: 12))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(spacing: 2) {
+                    button(.none, l10n.t(.filterBodyAll))
+                        .v3Segment(.single)
+                    ForEach(BodyLengthUnit.allCases, id: \.self) { unit in
+                        Text(unitLabel(unit))
+                            .font(.system(size: 13))
                             .foregroundStyle(Theme.v3Text3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 18)
-                            .padding(.top, 10)
+                            .padding(.top, 14)
+                            .padding(.bottom, 6)
+                        ForEach(Array(unit.buckets.enumerated()), id: \.offset) { index, range in
+                            button(
+                                .preset(.init(unit: unit, min: range.min, max: range.max)),
+                                presetLabel(unit, index)
+                            )
+                            .v3Segment(v3SegmentPosition(
+                                index: index, count: unit.buckets.count + 1
+                            ))
+                        }
+                        button(.custom(unit), "\(l10n.t(.filterCustom))\(unitLabel(unit)) (P)")
+                            .v3Segment(.last)
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 20)
+                if let footerHint, !footerHint.isEmpty {
+                    Text(footerHint)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.v3Text3)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 10)
+                }
             }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 20)
+        }
+        .nativeScrollBar(.top) {
+            V3SheetTopBar(title: l10n.t(.filterLength))
         }
         .background(Theme.v3Bg.ignoresSafeArea())
     }
@@ -930,68 +931,68 @@ private struct OtherFilterSheet: View {
         self.onApply = onApply
     }
     var body: some View {
-        VStack(spacing: 0) {
+        ScrollView {
+            VStack(spacing: 20) {
+                radioCard(title: l10n.t(.filterAIWorks), values: [
+                    (AIMode.all, l10n.t(.filterAll)),
+                    (.excludeAI, l10n.t(.filterExcludeAI)),
+                    (.onlyAI, l10n.t(.filterOnlyAI)),
+                ], selection: $value.ai)
+                if !isNovel {
+                    Button {
+                        if tools.isEmpty {
+                            onReloadOptions()
+                            showToolLoadingHint()
+                        } else {
+                            showToolPicker = true
+                        }
+                    } label: {
+                        HStack(spacing: 10) {
+                            Text(l10n.t(.filterTool))
+                                .font(.system(size: 15))
+                                .foregroundStyle(Theme.v3Text1)
+                            Spacer()
+                            Text(value.tool ?? l10n.t(.filterToolAll))
+                                .font(.system(size: 14))
+                                .foregroundStyle(Theme.v3TextAccent)
+                            Text("›")
+                                .font(.system(size: 20))
+                                .foregroundStyle(Theme.v3Text3)
+                        }
+                        .frame(minHeight: 56)
+                        .padding(.horizontal, 18)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .v3Segment(.single)
+                }
+                if isNovel {
+                    VStack(spacing: 2) {
+                        switchRow(l10n.t(.filterOriginalOnly), value: $value.originalOnly)
+                            .v3Segment(.first)
+                        switchRow(l10n.t(.filterReplaceableOnly), value: $value.replaceableOnly)
+                            .v3Segment(.middle)
+                        switchRow(
+                            l10n.t(.filterGroupBySeries),
+                            subtitle: l10n.t(.filterGroupBySeriesHint),
+                            value: $value.groupBySeries
+                        )
+                        .v3Segment(.last)
+                    }
+                }
+                radioCard(title: l10n.t(.filterAgeRating), values: [
+                    (R18Mode.all, l10n.t(.filterAll)),
+                    (.safeOnly, l10n.t(.filterSafeOnly)),
+                    (.r18Only, l10n.t(.filterR18Only)),
+                ], selection: $value.r18)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 20)
+        }
+        .nativeScrollBar(.top) {
             V3SheetTopBar(title: l10n.t(.filterOther), confirmTitle: l10n.t(.filterConfirm)) {
                 onApply(value); dismiss()
-            }
-            ScrollView {
-                VStack(spacing: 20) {
-                    radioCard(title: l10n.t(.filterAIWorks), values: [
-                        (AIMode.all, l10n.t(.filterAll)),
-                        (.excludeAI, l10n.t(.filterExcludeAI)),
-                        (.onlyAI, l10n.t(.filterOnlyAI)),
-                    ], selection: $value.ai)
-                    if !isNovel {
-                        Button {
-                            if tools.isEmpty {
-                                onReloadOptions()
-                                showToolLoadingHint()
-                            } else {
-                                showToolPicker = true
-                            }
-                        } label: {
-                            HStack(spacing: 10) {
-                                Text(l10n.t(.filterTool))
-                                    .font(.system(size: 15))
-                                    .foregroundStyle(Theme.v3Text1)
-                                Spacer()
-                                Text(value.tool ?? l10n.t(.filterToolAll))
-                                    .font(.system(size: 14))
-                                    .foregroundStyle(Theme.v3TextAccent)
-                                Text("›")
-                                    .font(.system(size: 20))
-                                    .foregroundStyle(Theme.v3Text3)
-                            }
-                            .frame(minHeight: 56)
-                            .padding(.horizontal, 18)
-                            .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .v3Segment(.single)
-                    }
-                    if isNovel {
-                        VStack(spacing: 2) {
-                            switchRow(l10n.t(.filterOriginalOnly), value: $value.originalOnly)
-                                .v3Segment(.first)
-                            switchRow(l10n.t(.filterReplaceableOnly), value: $value.replaceableOnly)
-                                .v3Segment(.middle)
-                            switchRow(
-                                l10n.t(.filterGroupBySeries),
-                                subtitle: l10n.t(.filterGroupBySeriesHint),
-                                value: $value.groupBySeries
-                            )
-                            .v3Segment(.last)
-                        }
-                    }
-                    radioCard(title: l10n.t(.filterAgeRating), values: [
-                        (R18Mode.all, l10n.t(.filterAll)),
-                        (.safeOnly, l10n.t(.filterSafeOnly)),
-                        (.r18Only, l10n.t(.filterR18Only)),
-                    ], selection: $value.r18)
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 20)
             }
         }
         .background(Theme.v3Bg.ignoresSafeArea())

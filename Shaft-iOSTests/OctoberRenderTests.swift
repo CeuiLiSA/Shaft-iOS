@@ -3,6 +3,37 @@ import SwiftUI
 @testable import Shaft_iOS
 
 @MainActor final class OctoberRenderTests: XCTestCase {
+    func testArtworkReversingScrollDoesNotChangeTheViewportInsets() async throws {
+        guard #available(iOS 26, *) else { throw XCTSkip("Requires native scroll edge bars") }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let work = try JSONDecoder().decode(Illust.self, from: Data("""
+        {"id":-90,"title":"Long artwork","type":"illust","page_count":1,"width":300,"height":1800}
+        """.utf8))
+        let host = UIHostingController(rootView: NavigationStack {
+            IllustDetailView(illust: work)
+        }.environment(OnboardingStore()))
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(400))
+
+        let scroll = try XCTUnwrap(largestScroll(in: host.view))
+        XCTAssertGreaterThan(scroll.contentSize.height, scroll.bounds.height + 320)
+        XCTAssertEqual(scroll.topEdgeEffect.style, .soft)
+        let initialInsets = scroll.adjustedContentInset
+        XCTAssertGreaterThan(initialInsets.bottom, window.safeAreaInsets.bottom)
+        for (distance, hidesBar) in [(CGFloat(240), true), (180, false), (280, true), (150, false)] {
+            let offset = distance - initialInsets.top
+            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: offset), animated: false)
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertTrue(largestScroll(in: host.view) === scroll)
+            XCTAssertEqual(scroll.adjustedContentInset, initialInsets, "Reversing at \(distance) pt")
+            XCTAssertEqual(scroll.contentOffset.y, offset, accuracy: 1)
+            XCTAssertEqual(scroll.bottomEdgeEffect.isHidden, hidesBar)
+        }
+    }
+
     func testPrivacyShieldCoversPresentedSheetsAndFullScreenViewsWithoutDismissingThem() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let language = OnboardingStore()

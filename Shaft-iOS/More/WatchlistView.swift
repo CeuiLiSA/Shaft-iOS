@@ -72,7 +72,13 @@ struct WatchlistView: View {
     @Environment(OnboardingStore.self) private var l10n
 
     var body: some View {
-        VStack(spacing: 0) {
+        Group {
+            switch kind {
+            case .manga: WatchlistPage(vm: mangaVM)
+            case .novel: WatchlistPage(vm: novelVM)
+            }
+        }
+        .nativeScrollBar(.top) {
             Picker("", selection: $kind) {
                 Text(l10n.t(.profileManga)).tag(Kind.manga)
                 Text(l10n.t(.profileNovels)).tag(Kind.novel)
@@ -80,11 +86,6 @@ struct WatchlistView: View {
             .pickerStyle(.segmented)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-
-            switch kind {
-            case .manga: WatchlistPage(vm: mangaVM)
-            case .novel: WatchlistPage(vm: novelVM)
-            }
         }
         .navigationTitle(l10n.t(.watchlistTitle))
         .navigationBarTitleDisplayMode(.inline)

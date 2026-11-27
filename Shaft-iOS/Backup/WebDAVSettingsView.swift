@@ -89,7 +89,6 @@ struct WebDAVSettingsView: View {
         }
         .tint(Theme.brand)
         .scrollContentBackground(.hidden).background(Theme.v3Bg)
-        .toolbarBackground(Theme.v3Bg, for: .navigationBar).toolbarBackground(.visible, for: .navigationBar)
         .navigationTitle(l10n.t(.webdavSettingsTitle)).navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(dirty || busy)
         .toolbar {

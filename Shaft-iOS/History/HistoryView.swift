@@ -26,17 +26,17 @@ struct HistoryView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        TabView(selection: $section) {
+            ForEach(Section.allCases, id: \.self) { sec in
+                list(for: sec).tag(sec)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .nativeScrollBar(.top) {
             PagerTabBar(
                 titles: Section.allCases.map { ($0, label(for: $0)) },
                 selection: $section
             )
-            TabView(selection: $section) {
-                ForEach(Section.allCases, id: \.self) { sec in
-                    list(for: sec).tag(sec)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
         }
         .navigationTitle(l10n.t(.historyTitle))
         .navigationBarTitleDisplayMode(.inline)

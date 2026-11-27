@@ -378,6 +378,13 @@ struct UserProfileView: View {
         _vm = State(wrappedValue: UserProfileViewModel(userId: userId))
     }
 
+    #if DEBUG
+    init(preview model: UserProfileViewModel) {
+        userId = model.userId
+        _vm = State(wrappedValue: model)
+    }
+    #endif
+
     private var pixivURL: URL {
         URL(string: "https://www.pixiv.net/users/\(userId)")!
     }
@@ -399,100 +406,85 @@ struct UserProfileView: View {
 
     var body: some View {
         GeometryReader { outer in
-            let topInset = outer.safeAreaInsets.top
-            // The system nav bar is hidden (its iOS 26 Liquid Glass scroll-edge
-            // material can't be cleared), so `profileTopBar` — a floating button
-            // row — stands in for it. `barInset` = status bar + that row, i.e.
-            // exactly what the safe-area top used to be with the inline bar.
-            let barInset = topInset + Self.navBarHeight
+            let barInset = outer.safeAreaInsets.top + Self.navBarHeight
             let tabPinned = tabBarGlobalY <= barInset + 0.5
-            // Pinned strip implies fully collapsed — floor the progress so the
-            // bar can never sit transparent over scrolled content.
             let progress = tabPinned ? 1 : collapseProgress(barInset: barInset)
 
-            ZStack(alignment: .top) {
-                ScrollView {
-                    // Plain VStack on purpose: a lazy outer stack would recycle
-                    // the inline tab bar off-screen and reset its pin
-                    // preference mid-scroll. Cell laziness still comes from
-                    // WaterfallGrid's internal LazyVStack columns.
-                    VStack(alignment: .leading, spacing: 0) {
-                        V3ProfileHeader(
-                            vm: vm,
-                            isSelf: isSelf,
-                            headerAlpha: 1 - progress,
-                            onShowImage: { url in
-                                viewerIndex = 0
-                                viewerItem = ViewerItem(url: url)
-                            }
+            ScrollView {
+                // Plain VStack on purpose: a lazy outer stack would recycle
+                // the inline tab bar off-screen and reset its pin
+                // preference mid-scroll. Cell laziness still comes from
+                // WaterfallGrid's internal LazyVStack columns.
+                VStack(alignment: .leading, spacing: 0) {
+                    V3ProfileHeader(
+                        vm: vm,
+                        isSelf: isSelf,
+                        headerAlpha: 1 - progress,
+                        onShowImage: { url in
+                            viewerIndex = 0
+                            viewerItem = ViewerItem(url: url)
+                        }
+                    )
+                    .background(GeometryReader { p in
+                        Color.clear.preference(
+                            key: V3ProfileHeaderHeightKey.self, value: p.size.height
                         )
-                        .background(GeometryReader { p in
+                    })
+
+                    tabStrip
+                        .background(Theme.v3Bg)
+                        .opacity(tabPinned ? 0 : 1)
+                        .allowsHitTesting(!tabPinned)
+                        .accessibilityHidden(tabPinned)
+                        .background(GeometryReader { proxy in
                             Color.clear.preference(
-                                key: V3ProfileHeaderHeightKey.self, value: p.size.height
+                                key: V3ProfileTabBarYKey.self,
+                                value: proxy.frame(in: .global).minY
                             )
                         })
 
-                        tabStrip(frosted: false)
-                            .background(GeometryReader { proxy in
-                                Color.clear.preference(
-                                    key: V3ProfileTabBarYKey.self,
-                                    value: proxy.frame(in: .global).minY
-                                )
-                            })
-
-                        // Nothing is paged until the detail says which tabs
-                        // exist — a novelist has no 插画 tab, so rendering the
-                        // default one early would fire a pointless request.
-                        if vm.tabs.contains(tab) {
-                            tabContent
-                        } else {
-                            ProgressView()
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 60)
-                        }
-
-                        Color.clear.frame(height: 32)
+                    // Nothing is paged until the detail says which tabs
+                    // exist — a novelist has no 插画 tab, so rendering the
+                    // default one early would fire a pointless request.
+                    if vm.tabs.contains(tab) {
+                        tabContent
+                    } else {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 60)
                     }
-                    .background(GeometryReader { proxy in
-                        // .global, not a named scroll space: the content top
-                        // sits at the screen top (the scroll view ignores the
-                        // top safe area), so global minY is the scroll offset.
-                        Color.clear.preference(
-                            key: V3ProfileScrollOffsetKey.self,
-                            value: proxy.frame(in: .global).minY
-                        )
-                    })
+
+                    Color.clear.frame(height: 32)
                 }
-                .onPreferenceChange(V3ProfileScrollOffsetKey.self) { scrollOffset = $0 }
-                .onPreferenceChange(V3ProfileTabBarYKey.self) { tabBarGlobalY = $0 }
-                .onPreferenceChange(V3ProfileHeaderHeightKey.self) { headerHeight = $0 }
-                .preserveIllustScrollPosition()
-                .scrollEdgeFeedback()
-                .refreshable { await vm.refreshDetail() }
-                .ignoresSafeArea(.container, edges: .top)
-
-                // Toolbar scrim — the `contentScrim` stand-in: a frosted bar
-                // fades in behind the floating controls as the header leaves.
-                Rectangle()
-                    .fill(Theme.v3Bg)              // app:contentScrim="@color/v3_bg"
-                    .frame(height: barInset)
-                    .offset(y: -topInset)
-                    .opacity(progress)
-                    .allowsHitTesting(false)
-
-                // Pinned copy of the tab strip once the inline one reaches the
-                // floating bar (TabLayout pinned below the collapsing header).
-                if tabPinned {
-                    tabStrip(frosted: true)
-                        .offset(y: Self.navBarHeight)
+                .background(GeometryReader { proxy in
+                    // .global, not a named scroll space: the content top
+                    // sits at the screen top (the scroll view ignores the
+                    // top safe area), so global minY is the scroll offset.
+                    Color.clear.preference(
+                        key: V3ProfileScrollOffsetKey.self,
+                        value: proxy.frame(in: .global).minY
+                    )
+                })
+            }
+            .onPreferenceChange(V3ProfileScrollOffsetKey.self) { scrollOffset = $0 }
+            .onPreferenceChange(V3ProfileTabBarYKey.self) { tabBarGlobalY = $0 }
+            .onPreferenceChange(V3ProfileHeaderHeightKey.self) { headerHeight = $0 }
+            .preserveIllustScrollPosition()
+            .scrollEdgeFeedback()
+            .refreshable { await vm.refreshDetail() }
+            .ignoresSafeArea(.container, edges: .top)
+            .nativeHeroTopBar {
+                VStack(spacing: 0) {
+                    profileTopBar(titleAlpha: progress)
+                    if tabPinned {
+                        tabStrip.background {
+                            if #unavailable(iOS 26) { Theme.v3Bg }
+                        }
+                    }
                 }
-
-                profileTopBar(titleAlpha: progress)
             }
         }
-        .background(Theme.v3Bg)
-        // iOS 26 Liquid Glass paints an unclearable scroll-edge material on the
-        // nav bar; it's hidden and replaced by profileTopBar (see body).
+        .background(Theme.v3Bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .task {
             await vm.loadIfNeeded()
@@ -538,6 +530,8 @@ struct UserProfileView: View {
                     DetailGlassCircle(system: "chevron.backward")
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(l10n.t(.chatActionBack))
+                .accessibilityIdentifier("detail-back")
                 Spacer()
                 if vm.user != nil { moreMenu }
             }
@@ -644,11 +638,10 @@ struct UserProfileView: View {
         return "\(base) \(count.formatted())"
     }
 
-    private func tabStrip(frosted: Bool) -> some View {
+    private var tabStrip: some View {
         V3ProfileTabBar(
             tabs: vm.tabs.map { ($0, tabTitle(for: $0)) },
-            selection: $tab,
-            frosted: frosted
+            selection: $tab
         )
     }
 
@@ -1034,7 +1027,6 @@ struct V3SectionHeading: View {
 private struct V3ProfileTabBar: View {
     let tabs: [(value: UserV3Tab, title: String)]
     @Binding var selection: UserV3Tab
-    var frosted = false
 
     @Namespace private var indicator
 
@@ -1054,7 +1046,7 @@ private struct V3ProfileTabBar: View {
                                     // in both states — only the color changes.
                                     .font(.system(size: 14, weight: .medium))
                                     .foregroundStyle(
-                                        selection == item.value ? Theme.v3Text1 : Theme.v3Text3
+                                        selection == item.value ? Theme.v3Text1 : Theme.v3Text2
                                     )
                                     .fixedSize()
                                     .padding(.top, 12)
@@ -1081,13 +1073,7 @@ private struct V3ProfileTabBar: View {
             .onChange(of: selection) { _, new in
                 withAnimation { proxy.scrollTo(new, anchor: .center) }
             }
-        }
-        .background {
-            if frosted {
-                Rectangle().fill(.bar)
-            } else {
-                Theme.v3Bg
-            }
+            .onAppear { proxy.scrollTo(selection, anchor: .center) }
         }
     }
 }

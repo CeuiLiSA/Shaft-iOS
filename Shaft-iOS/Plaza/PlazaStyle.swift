@@ -5,6 +5,11 @@ import SwiftUI
 enum PlazaPalette {
     static let primary = Color(hex: 0x686BDD)
     static let card = Color(light: 0xF2F2F8, dark: 0x1F1F26)
+    static var toolbarContent: Color {
+        if #available(iOS 26, *) { return Theme.v3Text1 }
+        return .white
+    }
+
     static let hairline = Color(light: 0x2529A7, dark: 0x686BDD, lightAlpha: 0.12, darkAlpha: 0.12)
     static let accent = Color(light: 0x2529A7, dark: 0x8183E3)
 }
@@ -58,7 +63,7 @@ struct PlazaToolbar<Center: View, Trailing: View>: View {
             center().padding(.horizontal, 64)
             HStack(spacing: 0) {
                 Button(action: back) {
-                    Image("plaza-back").resizable().scaledToFit().frame(width: 24, height: 24)
+                    Image("plaza-back").renderingMode(.template).resizable().scaledToFit().frame(width: 24, height: 24)
                         .frame(width: 56, height: 56).contentShape(Rectangle())
                 }.accessibilityLabel(PlazaCopy(tag: language.activeTag).text("back"))
                     .accessibilityIdentifier(backID)
@@ -67,8 +72,10 @@ struct PlazaToolbar<Center: View, Trailing: View>: View {
             }
         }
         .frame(minHeight: 56)
-        .foregroundStyle(.white)
-        .background(PlazaPalette.primary.ignoresSafeArea(edges: .top))
+        .foregroundStyle(PlazaPalette.toolbarContent)
+        .background {
+            if #unavailable(iOS 26) { PlazaPalette.primary.ignoresSafeArea(edges: .top) }
+        }
         .buttonStyle(PlazaPressStyle())
     }
 }

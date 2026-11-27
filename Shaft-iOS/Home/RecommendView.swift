@@ -129,9 +129,8 @@ struct RecommendView: View {
         // confirmed it tucks even with the nav bar hidden — the page controller
         // is the culprit, not the bar.) Switching the sub-tabs by condition —
         // i.e. a plain ScrollView, no page controller — gives a stable inset.
-        // The strip is a top safe-area inset (not a VStack sibling) so the
-        // ScrollView accounts for it; PagerTabBar is opaque so scrolled content
-        // stays hidden under it.
+        // The system bar insets the first item and lets the feed scroll under
+        // the fixed tabs.
         Group {
             switch subTab {
             case .recommended: RecommendedWorksView(vm: vm)
@@ -141,7 +140,7 @@ struct RecommendView: View {
         // Let the waterfall scroll to the screen's bottom edge (under the
         // floating tab bar) instead of stopping above it.
         .ignoresSafeArea(.container, edges: .bottom)
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .nativeScrollBar(.top) {
             if railMode {
                 wideHeader
             } else {
@@ -192,7 +191,9 @@ struct RecommendView: View {
             .padding(.bottom, 8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.v3Bg)
+        .background {
+            if #unavailable(iOS 26) { Theme.v3Bg }
+        }
     }
 }
 

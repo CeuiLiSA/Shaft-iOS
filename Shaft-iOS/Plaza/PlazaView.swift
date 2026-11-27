@@ -66,12 +66,12 @@ struct PlazaView: View {
                         .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.96)))
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) {
+            .nativeScrollBar(.top) {
                 PlazaToolbar(back: { dismiss() }) {
                     HStack(spacing: 0) {
                         segment(false, title: copy.text("filter_all"))
                         segment(true, title: copy.text("filter_mine"))
-                    }.padding(3).background(.white.opacity(0.2), in: RoundedRectangle(cornerRadius: 17))
+                    }.padding(3).background(Theme.v3CardFill, in: RoundedRectangle(cornerRadius: 17))
                 } trailing: {
                     Menu {
                         NavigationLink(value: PlazaRoute.blocks) { Text(copy.text("blocked_users")) }
@@ -101,9 +101,9 @@ struct PlazaView: View {
     }
     private func segment(_ mine: Bool, title: String) -> some View {
         Button { onlyMine = mine } label: {
-            PlazaText(value: title, size: 14, weight: 600, color: onlyMine == mine ? Color(hex: 0x1F1F1F) : .white)
+            PlazaText(value: title, size: 14, weight: 600, color: onlyMine == mine ? Theme.v3TextAccent : Theme.v3Text1)
                 .padding(.horizontal, 16).padding(.vertical, 7).frame(minWidth: 88, minHeight: 36)
-                .background(onlyMine == mine ? .white : .clear, in: RoundedRectangle(cornerRadius: 14))
+                .background(onlyMine == mine ? Theme.brand.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 14))
         }.accessibilityAddTraits(onlyMine == mine ? .isSelected : [])
             .accessibilityIdentifier(mine ? "plaza-filter-mine" : "plaza-filter-all")
     }
@@ -172,12 +172,12 @@ struct PlazaDetailView: View {
             }.frame(maxWidth: 720).frame(maxWidth: .infinity)
         }
         .refreshable { await load(force: true) }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .nativeScrollBar(.top) {
             PlazaToolbar(back: { dismiss() }) {
-                PlazaText(value: copy.text("post_detail_title"), size: 18, color: .white)
-            } trailing: { if let post { PlazaPostMenu(post: post, store: store, color: .white) } }
+                PlazaText(value: copy.text("post_detail_title"), size: 18, color: PlazaPalette.toolbarContent)
+            } trailing: { if let post { PlazaPostMenu(post: post, store: store, color: PlazaPalette.toolbarContent) } }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .nativeScrollBar(.bottom) {
             if post != nil { replyBar }
         }
         .navigationDestination(item: $selected) { id in PlazaDetailView(postID: id, store: store) }
@@ -260,8 +260,9 @@ struct PlazaDetailView: View {
                 }.frame(height: stickerKeyboardHeight)
             }
         }.frame(maxWidth: 720).frame(maxWidth: .infinity)
-            .background(ChatComposerStyle.composerSurface.ignoresSafeArea(edges: .bottom))
-            .overlay(alignment: .top) { Theme.v3CardHairline.frame(height: 0.5) }
+            .background {
+                if #unavailable(iOS 26) { ChatComposerStyle.composerSurface.ignoresSafeArea(edges: .bottom) }
+            }
     }
     private func load(force: Bool) async {
         guard !store.deleted.contains(postID) else { return }

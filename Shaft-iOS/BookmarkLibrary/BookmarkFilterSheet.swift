@@ -50,36 +50,26 @@ struct BookmarkFilterSheet: View {
     private var profile: LibraryProfile { LibraryProfile.of(vm.shelf.contentType) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Capsule()
-                .fill(Theme.v3Border2)
-                .frame(width: 32, height: 4)
-                .padding(.top, 12)
-                .padding(.bottom, 8)
-                .accessibilityHidden(true)
-
-            header
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    sections
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                sections
             }
-            .scrollDismissesKeyboard(.interactively)
-            .mask(
-                VStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 16)
-                    Color.black
-                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 16)
-                }
-            )
-
-            Theme.v3Border1.frame(height: 1)
-
-            // 主操作：整宽实色胶囊。文案永远带**实时命中数**——上面每点一下这个数就变一次，
-            // 不用关掉 sheet 才知道自己筛出了什么。
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .nativeScrollBar(.top) {
+            VStack(spacing: 0) {
+                Capsule()
+                    .fill(Theme.v3Border2)
+                    .frame(width: 32, height: 4)
+                    .padding(.top, 12)
+                    .padding(.bottom, 8)
+                    .accessibilityHidden(true)
+                header
+            }
+        }
+        .nativeScrollBar(.bottom) {
             Button { dismiss() } label: {
                 Text(applyText)
             }

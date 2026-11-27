@@ -179,6 +179,31 @@ struct RankingDetailView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if vm.kind == .novel {
+                NovelList(
+                    novels: vm.novels,
+                    isLoading: vm.isLoading,
+                    onLoadMore: { await vm.loadMore() },
+                    hasMore: vm.nextUrl != nil
+                )
+                .refreshable { await vm.load() }
+                .overlay {
+                    if vm.novels.isEmpty, !vm.isLoading, let err = vm.errorMessage {
+                        InlineError(message: err) { Task { await vm.load() } }.padding()
+                    }
+                }
+            } else {
+                IllustWaterfallList(
+                    illusts: vm.illusts,
+                    isLoading: vm.isLoading,
+                    errorMessage: vm.errorMessage,
+                    onRefresh: { await vm.load() },
+                    onLoadMore: { await vm.loadMore() },
+                    hasMore: vm.nextUrl != nil
+                )
+            }
+        }
+        .nativeScrollBar(.top) {
             Picker("", selection: Binding(
                 get: { vm.kind },
                 set: { newKind in Task { await vm.setKind(newKind) } }
@@ -228,30 +253,6 @@ struct RankingDetailView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(Color(.secondarySystemBackground))
-            }
-
-            if vm.kind == .novel {
-                NovelList(
-                    novels: vm.novels,
-                    isLoading: vm.isLoading,
-                    onLoadMore: { await vm.loadMore() },
-                    hasMore: vm.nextUrl != nil
-                )
-                .refreshable { await vm.load() }
-                .overlay {
-                    if vm.novels.isEmpty, !vm.isLoading, let err = vm.errorMessage {
-                        InlineError(message: err) { Task { await vm.load() } }.padding()
-                    }
-                }
-            } else {
-                IllustWaterfallList(
-                    illusts: vm.illusts,
-                    isLoading: vm.isLoading,
-                    errorMessage: vm.errorMessage,
-                    onRefresh: { await vm.load() },
-                    onLoadMore: { await vm.loadMore() },
-                    hasMore: vm.nextUrl != nil
-                )
             }
         }
         .navigationTitle(l10n.t(.rankingTitle))

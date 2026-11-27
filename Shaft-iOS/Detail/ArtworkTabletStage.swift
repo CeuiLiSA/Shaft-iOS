@@ -53,15 +53,14 @@ struct ArtworkTabletStage: View {
                 }
             }
             .ignoresSafeArea()
-            .overlay(alignment: .topLeading) {
-                glassButton("chevron.backward", l10n.t(.chatActionBack), action: onBack)
-                    .padding(.top, 16)
-                    .padding(.leading, 20)
-            }
-            .overlay(alignment: .topTrailing) {
-                glassButton("ellipsis", l10n.t(.chatActionMore), action: onMore)
-                    .padding(.top, 16)
-                    .padding(.trailing, 20)
+            .nativeHeroTopBar {
+                HStack {
+                    glassButton("chevron.backward", l10n.t(.chatActionBack), action: onBack)
+                    Spacer()
+                    glassButton("ellipsis", l10n.t(.chatActionMore), action: onMore)
+                }
+                .padding(.top, 16)
+                .padding(.horizontal, 20)
             }
             .overlay(alignment: .trailing) {
                 if pages.count > 1, illust.type != "ugoira" {

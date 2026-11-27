@@ -25,6 +25,7 @@ struct HomeView: View {
                     tabStack(.discover, path: $discoverPath) { DiscoverView() }
                     tabStack(.whatsNew, path: $whatsNewPath) { WhatsNewView() }
                 }
+                .nativeScrollEdges(.bottom)
             }
         }
         // 「收藏库已就绪」的一次性引导卡片：点「去看看」推到当前 tab 的栈上。

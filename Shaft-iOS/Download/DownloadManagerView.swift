@@ -32,17 +32,17 @@ struct DownloadManagerView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        TabView(selection: $tab) {
+            DownloadQueueTab(manager: manager).tag(DLTab.queue)
+            DownloadActiveTab(manager: manager).tag(DLTab.active)
+            DownloadDoneTab(manager: manager).tag(DLTab.done)
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .nativeScrollBar(.top) {
             PagerTabBar(
                 titles: DLTab.allCases.map { ($0, titleWithCount($0)) },
                 selection: $tab
             )
-            TabView(selection: $tab) {
-                DownloadQueueTab(manager: manager).tag(DLTab.queue)
-                DownloadActiveTab(manager: manager).tag(DLTab.active)
-                DownloadDoneTab(manager: manager).tag(DLTab.done)
-            }
-            .tabViewStyle(.page(indexDisplayMode: .never))
         }
         .navigationTitle(l10n.t(.dlTitle))
         .navigationBarTitleDisplayMode(.inline)
@@ -253,7 +253,6 @@ private struct DownloadActiveTab: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            statusHeader
             if manager.activeRows.isEmpty {
                 DLEmptyState(
                     title: l10n.t(.dlActiveEmptyTitle),
@@ -270,6 +269,9 @@ private struct DownloadActiveTab: View {
                 .listStyle(.plain)
             }
             bottomBar
+        }
+        .nativeScrollBar(.top) {
+            statusHeader
         }
     }
 
@@ -383,7 +385,6 @@ private struct DownloadDoneTab: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            searchField
             if manager.doneCards.isEmpty {
                 DLEmptyState(
                     title: l10n.t(.dlDoneEmptyTitle),
@@ -394,6 +395,9 @@ private struct DownloadDoneTab: View {
                 content
             }
             bottomBar
+        }
+        .nativeScrollBar(.top) {
+            searchField
         }
         .confirmationDialog(l10n.t(.dlDoneClearTitle), isPresented: $confirmClear, titleVisibility: .visible) {
             Button(l10n.t(.dlDoneClearHistory), role: .destructive) { manager.clearDoneHistory() }

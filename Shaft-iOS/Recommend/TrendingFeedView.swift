@@ -84,18 +84,7 @@ private struct ShaftWorksBody: View {
     @Environment(OnboardingStore.self) private var l10n
 
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("", selection: Binding(
-                get: { vm.kind },
-                set: { k in Task { await vm.setKind(k) } }
-            )) {
-                Text(l10n.t(.profileIllusts)).tag(ShaftWorksVM.Kind.illust)
-                Text(l10n.t(.profileManga)).tag(ShaftWorksVM.Kind.manga)
-                Text(l10n.t(.profileNovels)).tag(ShaftWorksVM.Kind.novel)
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 4)
-
+        Group {
             if vm.kind == .novel {
                 NovelList(
                     novels: vm.novels,
@@ -119,6 +108,18 @@ private struct ShaftWorksBody: View {
                     hasMore: vm.nextUrl != nil
                 )
             }
+        }
+        .nativeScrollBar(.top) {
+            Picker("", selection: Binding(
+                get: { vm.kind },
+                set: { k in Task { await vm.setKind(k) } }
+            )) {
+                Text(l10n.t(.profileIllusts)).tag(ShaftWorksVM.Kind.illust)
+                Text(l10n.t(.profileManga)).tag(ShaftWorksVM.Kind.manga)
+                Text(l10n.t(.profileNovels)).tag(ShaftWorksVM.Kind.novel)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 4)
         }
         .task { await vm.loadIfNeeded() }
     }

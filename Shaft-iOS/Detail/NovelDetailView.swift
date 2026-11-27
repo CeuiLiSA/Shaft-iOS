@@ -274,16 +274,10 @@ struct NovelDetailView: View {
             }
             // Hero bleeds edge-to-edge under the status bar (Apple Books style).
             .ignoresSafeArea(.container, edges: .top)
-            // Native bottom action bar that auto-insets the scroll content and
-            // clears the home indicator (no manual spacer).
-            .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+            .nativeHeroTopBar { detailTopBar }
+            .nativeScrollBar(.bottom) { bottomBar }
         }
-        // iOS 26 Liquid Glass paints a scroll-edge material on the navigation bar
-        // that no toolbar-background modifier can clear, leaving a dark band over
-        // the edge-to-edge hero. The bar is hidden entirely and its controls are
-        // re-drawn as floating glass capsules (see detailTopBar) instead.
         .toolbar(.hidden, for: .navigationBar)
-        .overlay(alignment: .top) { detailTopBar }
         .task {
             await vm.loadIfNeeded()
             if let n = vm.novel { HistoryStore.shared.record(novel: n) }
@@ -353,9 +347,6 @@ struct NovelDetailView: View {
         }
     }
 
-    /// Native bottom action bar (App Store / Apple Books pattern): a secondary
-    /// bookmark glyph beside the prominent full-width "Read" call to action, on a
-    /// `.bar` material with a hairline top separator.
     private var bottomBar: some View {
         HStack(spacing: 14) {
             Button {
@@ -389,9 +380,8 @@ struct NovelDetailView: View {
         .padding(.horizontal, 16)
         .padding(.top, 10)
         .padding(.bottom, 8)
-        .background(.bar)
-        .overlay(alignment: .top) {
-            Rectangle().fill(Color(.separator).opacity(0.6)).frame(height: 0.5)
+        .background {
+            if #unavailable(iOS 26) { Color(.systemBackground) }
         }
     }
 

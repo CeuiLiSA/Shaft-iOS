@@ -408,18 +408,16 @@ struct WebDiscoveryView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            modeTabs
-            TabView(selection: $mode) {
-                ForEach(WebDiscoveryMode.allCases) { m in
-                    if let vm = feeds[m] {
-                        WebDiscoveryFeedPage(vm: vm, isActive: mode == m) { openWebLogin() }
-                            .tag(m)
-                    }
+        TabView(selection: $mode) {
+            ForEach(WebDiscoveryMode.allCases) { m in
+                if let vm = feeds[m] {
+                    WebDiscoveryFeedPage(vm: vm, isActive: mode == m) { openWebLogin() }
+                        .tag(m)
                 }
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
         }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .nativeScrollBar(.top) { modeTabs }
         .background(Theme.v3Bg)
         .navigationTitle(l10n.t(.webDiscovery))
         .navigationBarTitleDisplayMode(.inline)

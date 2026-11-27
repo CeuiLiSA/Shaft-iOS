@@ -60,6 +60,12 @@ import SwiftUI
         let grid = try XCTUnwrap(all.first { $0.accessibilityIdentifier == "sticker-grid-customized" } as? UICollectionView)
         let other = try XCTUnwrap(all.first { $0.accessibilityIdentifier == "sticker-grid-static" } as? UICollectionView)
         let pager = try XCTUnwrap(grid.superview as? UIScrollView)
+        if #available(iOS 26, *) {
+            let edge = try XCTUnwrap(all.flatMap(\.interactions).compactMap { $0 as? UIScrollEdgeElementContainerInteraction }.first)
+            XCTAssertTrue(edge.scrollView === grid)
+            XCTAssertEqual(grid.topEdgeEffect.style, .soft)
+            XCTAssertGreaterThan(grid.contentInset.top, 12)
+        }
         XCTAssertEqual(grid.visibleCells.first?.bounds.height, 48)
         grid.setContentOffset(CGPoint(x: -12, y: 100), animated: false)
         let initialScroll = grid.contentOffset.y
@@ -72,6 +78,11 @@ import SwiftUI
         tab.sendActions(for: .touchUpInside)
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(position.category, 1)
+        if #available(iOS 26, *) {
+            let edge = try XCTUnwrap(all.flatMap(\.interactions).compactMap { $0 as? UIScrollEdgeElementContainerInteraction }.first)
+            XCTAssertTrue(edge.scrollView === other)
+            XCTAssertEqual(other.topEdgeEffect.style, .soft)
+        }
         XCTAssertEqual(grid.contentOffset.y, initialScroll, accuracy: 0.1)
         other.delegate?.collectionView?(other, didSelectItemAt: IndexPath(item: 0, section: 0))
         XCTAssertEqual(selected?.id, ready.items[1][0].id)

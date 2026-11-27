@@ -37,6 +37,9 @@ private struct WebViewRepresentable: UIViewRepresentable {
         let cfg = WKWebViewConfiguration()
         cfg.defaultWebpagePreferences.allowsContentJavaScript = true
         let view = WKWebView(frame: .zero, configuration: cfg)
+        if #available(iOS 26, *) {
+            view.scrollView.topEdgeEffect.style = .soft
+        }
         view.navigationDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = true
         view.addObserver(context.coordinator, forKeyPath: "estimatedProgress", options: .new, context: nil)
