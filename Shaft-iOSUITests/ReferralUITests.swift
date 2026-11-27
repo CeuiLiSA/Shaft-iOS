@@ -23,6 +23,27 @@ final class ReferralUITests: XCTestCase {
         }
         return button
     }
+
+    private func pageButton(_ identifier: String) -> XCUIElement {
+        let button = app.buttons[identifier]
+        let viewport = app.frame
+        let top = app.buttons["referral-theme"].frame.maxY + 32
+        let bottom = viewport.maxY - 64
+        for _ in 0..<12 {
+            let frame = button.exists ? button.frame : .zero
+            if !frame.isEmpty, frame.minY >= top, frame.maxY <= bottom, button.isHittable {
+                return button
+            }
+            let above = !frame.isEmpty && frame.minY < top
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.38 : 0.76))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: above ? 0.76 : 0.38))
+            // End with zero scroll velocity so the next tap reaches the row
+            // instead of stopping the scroll view's deceleration.
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.35)
+        }
+        XCTFail("Button \(identifier) did not scroll clear of the native top bar. \(button.debugDescription)")
+        return button
+    }
     func testLightDarkNarrowAndLargeFontScreenshots() {
         launch(); capture("phone-light-top")
         app.swipeUp(velocity: .slow); capture("phone-light-wallet")
@@ -50,7 +71,7 @@ final class ReferralUITests: XCTestCase {
     }
     func testClaimScrollsToExistingWalletAndActivates() {
         launch()
-        findButton("领取奖励：邀请首位好友").tap()
+        pageButton("referral-task-invite").tap()
         XCTAssertTrue(app.buttons["领取体验卡"].waitForExistence(timeout: 5))
         capture("claim-sheet")
         app.buttons["领取体验卡"].tap()
@@ -67,11 +88,11 @@ final class ReferralUITests: XCTestCase {
     }
     func testClosedCampaignAndSubmissionValidation() {
         launch("--referral-scenario=closed-wallet", "--referral-dark")
-        findButton("激活 7 天 PRO").tap()
+        pageButton("激活 7 天 PRO").tap()
         XCTAssertTrue(app.buttons["确认激活"].waitForExistence(timeout: 5))
         capture("closed-campaign-activate")
         launch("--referral-scenario=rejected")
-        findButton("补充内容：发布 App 推荐帖").tap()
+        pageButton("referral-task-recommend").tap()
         XCTAssertTrue(app.staticTexts["请补充可公开访问的 App 下载入口，并在说明中注明活动奖励关系。"].waitForExistence(timeout: 5))
         findButton("提交内容链接").tap()
         capture("submission-form")
@@ -109,7 +130,8 @@ final class ReferralUITests: XCTestCase {
 
     func testSubmissionCompletesAndTaskBecomesPending() {
         launch("--referral-scenario=rejected")
-        findButton("补充内容：发布 App 推荐帖").tap()
+        pageButton("referral-task-recommend").tap()
+        XCTAssertTrue(app.staticTexts["请补充可公开访问的 App 下载入口，并在说明中注明活动奖励关系。"].waitForExistence(timeout: 5))
         findButton("提交内容链接").tap()
         let url = app.textFields["内容链接"]
         XCTAssertTrue(url.waitForExistence(timeout: 5))
@@ -121,6 +143,6 @@ final class ReferralUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["已提交"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.keyboards.firstMatch.exists)
         app.buttons["知道了"].tap()
-        XCTAssertTrue(findButton("查看审核：发布 App 推荐帖").exists)
+        XCTAssertEqual(pageButton("referral-task-recommend").label, "查看审核：发布 App 推荐帖")
     }
 }

@@ -48,7 +48,6 @@ struct ReferralPlanView: View {
                     }
                     .frame(maxWidth: 1180).frame(maxWidth: .infinity)
                     .padding(.bottom, 24)
-                    .accessibilityIdentifier("referral-page")
                 }
                 .scrollIndicators(.hidden)
                 .nativeScrollBar(.top) {
@@ -230,7 +229,7 @@ struct ReferralPlanView: View {
                     empty("wallet_empty", "wallet_empty_desc", args: [String(s.currentRules.cardValidDays ?? 30)]).padding(.top, 16)
                 }
                 ForEach(s.cards) { card in walletCard(card).padding(.top, 16) }
-            }.id("referral-wallet").accessibilityIdentifier("referral-wallet")
+            }.id("referral-wallet")
         }
     }
     private var summary: some View {
@@ -325,7 +324,9 @@ struct ReferralPlanView: View {
             layout {
                 progress(task).frame(maxWidth: .infinity)
                 ReferralButton(label: copy.text(state.actionKey), palette: c, primary: state == .ready, icon: state == .ready ? .ticket : .arrow, expand: false, action: action)
-                    .accessibilityLabel(copy.text(state.actionKey) + "：" + copy.text(task.titleKey)).disabled(model.busy)
+                    .accessibilityLabel(copy.text(state.actionKey) + "：" + copy.text(task.titleKey))
+                    .accessibilityIdentifier("referral-task-\(task.rawValue)")
+                    .disabled(model.busy)
             }
         }.referralCard(c)
     }
