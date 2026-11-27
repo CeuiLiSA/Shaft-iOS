@@ -47,6 +47,9 @@ struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
     var ts: Int64
     var state: ChatSendState
     var stickerId: String? = nil
+    var hasAttachment: Bool? = nil
+    var mediaIDs: [String]? = nil
+    var photoAttempt: UUID? = nil
 
     var id: String { localKey }
 
@@ -71,7 +74,8 @@ struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
             illustId: item.illust_id,
             ts: item.ts,
             state: .delivered,
-            stickerId: item.sticker_id
+            stickerId: item.sticker_id,
+            hasAttachment: item.has_attachment
         )
     }
 
@@ -94,7 +98,8 @@ struct ChatMessage: Identifiable, Hashable, Codable, Sendable {
             illustId: frame.illustId,
             ts: frame.ts,
             state: .delivered,
-            stickerId: frame.stickerId
+            stickerId: frame.stickerId,
+            hasAttachment: frame.hasAttachment
         )
     }
 }
@@ -158,9 +163,11 @@ actor ChatMessageStore {
     /// source (send / echo / history) pushes to every open screen.
     private var observers: [UUID: (room: String, limit: Int, yield: ([ChatMessage]) -> Void)] = [:]
 
-    private var fileURL: URL {
+    private let fileURL: URL
+
+    init(fileURL: URL? = nil) {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return dir.appendingPathComponent("shaft-chat-messages.json")
+        self.fileURL = fileURL ?? dir.appendingPathComponent("shaft-chat-messages.json")
     }
 
     private func loadIfNeeded() {
@@ -168,7 +175,14 @@ actor ChatMessageStore {
         loaded = true
         guard let data = try? Data(contentsOf: fileURL),
               let decoded = try? JSONDecoder().decode([String: [String: ChatMessage]].self, from: data) else { return }
-        rooms = decoded
+        rooms = decoded.mapValues { room in
+            room.mapValues { message in
+                guard message.state == .sending, message.mediaIDs?.isEmpty == false else { return message }
+                var retryable = message
+                retryable.state = .failed
+                return retryable
+            }
+        }
         ChatLog.info("store loaded: \(decoded.count) room(s), \(decoded.values.reduce(0) { $0 + $1.count }) message(s)")
     }
 
@@ -191,19 +205,41 @@ actor ChatMessageStore {
         }
         let touched = Set(messages.map(\.room))
         for room in touched { notify(room) }
-        scheduleSave()
+        if messages.contains(where: { $0.state == .sending && $0.mediaIDs?.isEmpty == false }) {
+            write()
+        } else {
+            scheduleSave()
+        }
     }
 
-    /// Flip one row's state — used for "WS refused the frame" and for an `err`
-    /// frame echoing a `client_msg_id`. No-op when the key is unknown.
-    func markState(room: String, localKey: String, state: ChatSendState) {
+    /// A delayed timer belongs to one attempt. A retry retains the wire ID but
+    /// replaces its local attempt ID.
+    @discardableResult
+    func rejectSend(room: String, key: String, photoAttempt: UUID? = nil, dropText: Bool = false) -> Bool {
         loadIfNeeded()
-        guard var bucket = rooms[room], var row = bucket[localKey] else { return }
-        row.state = state
-        bucket[localKey] = row
+        guard var bucket = rooms[room], var row = bucket[key], row.state == .sending,
+              photoAttempt == nil || row.photoAttempt == photoAttempt else { return false }
+        let removed = dropText && row.mediaIDs?.isEmpty != false
+        if removed {
+            bucket.removeValue(forKey: key)
+        } else {
+            row.state = .failed
+            bucket[key] = row
+        }
         rooms[room] = bucket
         notify(room)
         scheduleSave()
+        return removed
+    }
+
+    func beginPhotoRetry(room: String, key: String) -> ChatMessage? {
+        loadIfNeeded()
+        guard var row = rooms[room]?[key], row.state == .failed,
+              row.mediaIDs?.isEmpty == false else { return nil }
+        row.state = .sending
+        row.photoAttempt = UUID()
+        upsert([row])
+        return row
     }
 
     /// Most recent `.sending` row in a room — the fallback anchor for a
@@ -282,6 +318,7 @@ actor ChatMessageStore {
     /// write always persists the newest state, not the state that triggered it.
     private func write() {
         guard let data = try? JSONEncoder().encode(rooms) else { return }
+        try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: fileURL, options: .atomic)
     }
 }

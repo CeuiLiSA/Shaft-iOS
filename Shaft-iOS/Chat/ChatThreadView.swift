@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 import UIKit
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -514,12 +515,13 @@ private final class ChatThreadViewModel {
     /// 3. dispatch; a refused dispatch flips the row to `.failed`
     /// 4. the WS broadcast echo upserts the *same* `localKey` as `.delivered`
     ///
-    /// The return value is "the frame entered the outgoing buffer", **not** an
-    /// end-to-end ACK — the echo is the ACK.
+    /// A photo returns success once the local store owns its retry. Text
+    /// returns whether the frame entered the outgoing buffer. The echo is the ACK.
     @discardableResult
-    func sendText(_ text: String, illustId: Int64? = nil, stickerId: String? = nil) async -> Bool {
+    func sendText(_ text: String, illustId: Int64? = nil, stickerId: String? = nil, mediaIDs: [String] = []) async -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, roomError == nil else { return false }
+        guard !trimmed.isEmpty, roomError == nil, mediaIDs.count <= 9 else { return false }
+        if !mediaIDs.isEmpty, Task.isCancelled || selfUid != plazaCurrentUID() { return false }
         // doc §12: cap client-side rather than round-tripping a
         // `bad_text_length`. UTF-16 units, matching Kotlin's `String.length`.
         guard trimmed.utf16.count <= ChatMetrics.maxTextLength else {
@@ -541,7 +543,10 @@ private final class ChatThreadViewModel {
             illustId: illustId,
             ts: Int64(Date().timeIntervalSince1970 * 1000),
             state: .sending,
-            stickerId: stickerId
+            stickerId: stickerId,
+            hasAttachment: mediaIDs.isEmpty ? nil : true,
+            mediaIDs: mediaIDs.isEmpty ? nil : mediaIDs,
+            photoAttempt: mediaIDs.isEmpty ? nil : UUID()
         )
 
         windowSize += 1
@@ -549,11 +554,41 @@ private final class ChatThreadViewModel {
         await ChatMessageStore.shared.upsert([optimistic])
         if pageState == .empty { pageState = .content }
 
+        let accepted = await transmit(optimistic)
+        return !mediaIDs.isEmpty || accepted
+    }
+
+    func retryPhotos(_ message: ChatMessage) async {
+        guard roomError == nil, message.uid == selfUid, message.room == room,
+              selfUid == plazaCurrentUID(), !rateLimitCoolDown,
+              !isGlobal || ShaftChatGateway.shared.globalSendEnabled,
+              case .connected = ShaftChatGateway.shared.state,
+              let sending = await ChatMessageStore.shared.beginPhotoRetry(room: room, key: message.id) else { return }
+        _ = await transmit(sending)
+    }
+
+    @ObservationIgnored private var photoTimeout: [String: Task<Void, Never>] = [:]
+
+    private func transmit(_ message: ChatMessage) async -> Bool {
+        guard let id = message.clientMsgId else { return false }
+        if message.hasAttachment == true, selfUid != plazaCurrentUID() {
+            await ChatMessageStore.shared.rejectSend(room: room, key: id, photoAttempt: message.photoAttempt)
+            return false
+        }
         let accepted = ShaftChatGateway.shared.send(
-            toUid: peerUid, clientMsgId: clientMsgId, text: trimmed, illustId: illustId, stickerId: stickerId
+            toUid: peerUid, clientMsgId: id, text: message.text, illustId: message.illustId,
+            stickerId: message.stickerId, mediaIDs: message.mediaIDs ?? [], ownerUID: message.photoAttempt == nil ? nil : selfUid
         )
+        photoTimeout.removeValue(forKey: id)?.cancel()
         if !accepted {
-            await ChatMessageStore.shared.markState(room: room, localKey: clientMsgId, state: .failed)
+            await ChatMessageStore.shared.rejectSend(room: room, key: id, photoAttempt: message.photoAttempt)
+        } else if let attempt = message.photoAttempt {
+            let room = room
+            photoTimeout[id] = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(10)) } catch { return }
+                self?.photoTimeout[id] = nil
+                await ChatMessageStore.shared.rejectSend(room: room, key: id, photoAttempt: attempt)
+            }
         }
         return accepted
     }
@@ -610,15 +645,11 @@ private final class ChatThreadViewModel {
                 ChatLog.warn("err \(code): no in-flight sending row to anchor")
                 return
             }
-            if code == "global_send_disabled" {
-                // Non-retryable policy rejection: the message was never accepted,
-                // so leaving even a Failed row is noise. Deleting by key is safe
-                // unconditionally — the server answers `err` XOR broadcasts the
-                // echo for a cmid, never both, and the cmid is a fresh UUID.
-                await ChatMessageStore.shared.delete(room: self.room, localKey: target)
+            let removed = await ChatMessageStore.shared.rejectSend(
+                room: self.room, key: target, dropText: code == "global_send_disabled"
+            )
+            if removed {
                 if self.windowSize > ChatMetrics.pageSize { self.windowSize -= 1 }
-            } else {
-                await ChatMessageStore.shared.markState(room: self.room, localKey: target, state: .failed)
             }
         }
 
@@ -843,6 +874,8 @@ struct ChatThreadView: View {
 
     @State private var vm: ChatThreadViewModel
     @State private var draft = ""
+    @State private var photoDraft = ChatPhotoDraft()
+    @State private var chosenPhotos: [PhotosPickerItem] = []
     @State private var showEmojiPanel = false
     @State private var stickerPosition = StickerPickerPosition()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -891,7 +924,13 @@ struct ChatThreadView: View {
         }
         .onDisappear {
             ShaftChatGateway.shared.exitChatRoom(vm.room)
+            photoDraft.cancel()
             vm.stop()
+        }
+        .onChange(of: chosenPhotos) { _, photos in
+            guard !photos.isEmpty else { return }
+            photoDraft.start(photos, uid: vm.selfUid, send: sendPhotos)
+            chosenPhotos = []
         }
         .onChange(of: draft) { _, newValue in
             // VM debounces internally, so per-keystroke calls are cheap. An
@@ -1045,6 +1084,7 @@ struct ChatThreadView: View {
                             selfAvatarURL: vm.selfAvatarURL,
                             peerAvatarURL: vm.peerAvatarURL,
                             containerWidth: listWidth,
+                            retryPhotos: { message in Task { await vm.retryPhotos(message) } },
                             onLongPress: { message in
                                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                                 actionTarget = message
@@ -1227,6 +1267,28 @@ struct ChatThreadView: View {
 
     private var composer: some View {
         VStack(spacing: 0) {
+            if let progress = photoDraft.progress {
+                ProgressView(value: Double(progress.done), total: Double(max(1, progress.total))) {
+                    Text(String(format: l10n.t(.chatImageUploadProgress), progress.done, progress.total))
+                        .font(.footnote).foregroundStyle(Theme.v3Text2)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 9)
+            } else if let error = photoDraft.failure {
+                HStack {
+                    Text(error == "generic_error" ? l10n.t(.chatImageFailed) : PlazaCopy(tag: l10n.activeTag).text(error))
+                        .font(.footnote).foregroundStyle(Theme.v3Danger)
+                    Spacer(minLength: 4)
+                    if photoDraft.canRetry {
+                        Button(l10n.t(.chatImageRetry)) { photoDraft.retry(uid: vm.selfUid, send: sendPhotos) }
+                            .disabled(!isStickerSendEnabled)
+                    }
+                    Button { photoDraft.cancel() } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel(l10n.t(.actionCancel))
+                }
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+            }
             inputBar
             if showEmojiPanel {
                 StickerPicker(inline: true, position: stickerPosition) { sticker in
@@ -1267,6 +1329,18 @@ struct ChatThreadView: View {
             }
             .buttonStyle(.plain)
             .disabled(isComposerLocked)
+
+            PhotosPicker(selection: $chosenPhotos, maxSelectionCount: 9, selectionBehavior: .ordered,
+                         matching: .images, preferredItemEncoding: .compatible) {
+                Image(systemName: "photo")
+                    .font(.system(size: 20))
+                    .foregroundStyle(Theme.v3TextAccent)
+                    .frame(width: 44, height: 48)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(l10n.t(.chatSendImage))
+            .disabled(!isStickerSendEnabled || photoDraft.progress != nil || photoDraft.canRetry)
 
             TextField(text: $draft, axis: .vertical) {
                 Text(inputHint).foregroundStyle(Theme.v3Text2)
@@ -1341,6 +1415,12 @@ struct ChatThreadView: View {
             draft = ""
             scrollToBottomOnNextUpdate = true
         }
+    }
+
+    private func sendPhotos(_ ids: [String]) async -> Bool {
+        guard isStickerSendEnabled else { return false }
+        scrollToBottomOnNextUpdate = true
+        return await vm.sendText(l10n.t(.chatImageMessage), mediaIDs: ids)
     }
 
     // MARK: Emoji panel
@@ -1426,6 +1506,7 @@ private struct ChatBubbleRow: View {
     let selfAvatarURL: URL?
     let peerAvatarURL: URL?
     let containerWidth: CGFloat
+    let retryPhotos: (ChatMessage) -> Void
     let onLongPress: (ChatMessage) -> Void
 
     private var message: ChatMessage { row.message }
@@ -1538,7 +1619,12 @@ private struct ChatBubbleRow: View {
         .textSelection(.disabled)
 
         Group {
-            if let stickerId = message.stickerId {
+            if message.hasAttachment == true {
+                ChatAlbumView(message: message, viewer: selfUid,
+                              width: max(96, min(containerWidth - gutter - 72, 310))) {
+                    retryPhotos(message)
+                }
+            } else if let stickerId = message.stickerId {
                 StickerMessageContent(id: stickerId, time: ChatTime.clock(message.ts), failed: message.state == .failed)
             } else if isJumbo {
                 // 1–3 bare emoji render jumbo & bubble-less (iMessage/Telegram).

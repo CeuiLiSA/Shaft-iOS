@@ -392,64 +392,160 @@ struct DailyRecommendationsView: View {
 @Observable
 private final class CorpusLibraryVM {
     var tags: [CorpusTagSummary] = []
+    var nextCursor: String?
     var isLoading = false
+    var isPaging = false
     var errorMessage: String?
-    @ObservationIgnored private let api = ShaftApiV2Client.shared
-    @ObservationIgnored private var generation = 0
+    var pagingError = false
+    private var generation = 0
+    private var loadedRestriction: Int?
 
-    func loadIfNeeded() async { if tags.isEmpty, !isLoading { await load() } }
+    func loadIfNeeded(r18: Int?) async {
+        if tags.isEmpty || loadedRestriction != r18 { await load(r18: r18) }
+    }
 
-    func load() async {
+    func load(r18: Int?) async {
         generation += 1
-        let loadGeneration = generation
+        let request = generation
+        if loadedRestriction != r18 {
+            tags = []
+            nextCursor = nil
+        }
         isLoading = true
+        isPaging = false
+        pagingError = false
         errorMessage = nil
-        defer { if generation == loadGeneration { isLoading = false } }
+        defer { if request == generation { isLoading = false } }
         do {
-            let tags = try await api.corpusTags()
-            guard generation == loadGeneration, !Task.isCancelled else { return }
-            self.tags = tags
-        } catch is CancellationError {
-            return
+            let page: CorpusTagPage
+            if let r18 {
+                page = try await ShaftApiV2Client.shared.tagRank(r18: r18)
+            } else {
+                let tags = try await ShaftApiV2Client.shared.corpusTags()
+                page = CorpusTagPage(tags: tags, nextCursor: nil)
+            }
+            guard request == generation, !Task.isCancelled else { return }
+            tags = page.tags
+            nextCursor = page.nextCursor
+            loadedRestriction = r18
         } catch {
-            guard generation == loadGeneration, !Task.isCancelled else { return }
+            guard request == generation, !isCancellation(error) else { return }
             errorMessage = error.localizedDescription
+        }
+    }
+
+    func loadMore(r18: Int) async {
+        guard let cursor = nextCursor, loadedRestriction == r18, !isLoading, !isPaging else { return }
+        let request = generation
+        isPaging = true
+        pagingError = false
+        defer { if request == generation { isPaging = false } }
+        do {
+            let page = try await ShaftApiV2Client.shared.tagRank(r18: r18, cursor: cursor)
+            guard request == generation, !Task.isCancelled else { return }
+            var names = Set(tags.map(\.name))
+            tags += page.tags.filter { names.insert($0.name).inserted }
+            nextCursor = page.nextCursor == cursor ? nil : page.nextCursor
+        } catch {
+            guard request == generation, !isCancellation(error) else { return }
+            pagingError = true
         }
     }
 }
 
 struct CorpusLibraryView: View {
+    var ranked = false
     @State private var vm = CorpusLibraryVM()
+    @State private var mute = MuteStore.shared
     @Environment(OnboardingStore.self) private var l10n
+
+    private var restriction: Int? { ranked ? (mute.hideR18 ? 0 : 2) : nil }
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 18) {
+            LazyVStack(spacing: ranked ? 12 : 18) {
                 if vm.isLoading && vm.tags.isEmpty {
                     ForEach(0..<6, id: \.self) { _ in
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        RoundedRectangle(cornerRadius: 22)
                             .fill(Theme.v3Surface2)
-                            .frame(height: 112)
+                            .frame(height: ranked ? 152 : 112)
                             .shimmering()
                     }
                 } else if let error = vm.errorMessage, vm.tags.isEmpty {
-                    InlineError(message: error) { Task { await vm.load() } }
+                    InlineError(message: error) { Task { await vm.load(r18: restriction) } }
+                } else if vm.tags.isEmpty {
+                    ContentUnavailableView(l10n.t(.nothingHere), systemImage: "tag")
                 } else {
                     ForEach(vm.tags) { tag in
                         NavigationLink(value: AppRoute.corpusTagDetail(tag: tag.name)) {
-                            CorpusTagCard(tag: tag)
+                            if ranked { RankedCorpusTagCard(tag: tag) }
+                            else { CorpusTagCard(tag: tag) }
                         }
                         .buttonStyle(PressScaleStyle())
+                    }
+                    if let error = vm.errorMessage {
+                        InlineError(message: error) { Task { await vm.load(r18: restriction) } }
+                    }
+                    if let restriction, let cursor = vm.nextCursor, vm.errorMessage == nil {
+                        if vm.pagingError {
+                            Button(l10n.t(.actionRetry)) { Task { await vm.loadMore(r18: restriction) } }
+                                .frame(minHeight: 48)
+                        } else {
+                            ProgressView()
+                                .padding(12)
+                                .task(id: cursor) { await vm.loadMore(r18: restriction) }
+                        }
                     }
                 }
             }
             .padding(16)
+            .frame(maxWidth: ranked ? 720 : .infinity)
+            .frame(maxWidth: .infinity)
         }
         .background(Theme.v3Bg)
-        .refreshable { await vm.load() }
-        .navigationTitle(l10n.t(.corpusLibrary))
+        .refreshable { await vm.load(r18: restriction) }
+        .navigationTitle(l10n.t(ranked ? .tagRank : .corpusLibrary))
         .navigationBarTitleDisplayMode(.inline)
-        .task { await vm.loadIfNeeded() }
+        .task(id: restriction) { await vm.loadIfNeeded(r18: restriction) }
+    }
+}
+
+struct RankedCorpusTagCard: View {
+    let tag: CorpusTagSummary
+    @Environment(OnboardingStore.self) private var l10n
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(tag.name)
+                .font(.montserratSemiBold(16))
+                .foregroundStyle(Theme.v3Text1)
+                .lineSpacing(2)
+                .lineLimit(3)
+            Text(l10n.t(.corpusTagWorkCount, tag.count.formatted(.number.locale(l10n.currentLocale))))
+                .font(.montserratMedium(13))
+                .foregroundStyle(Theme.v3Text2)
+            if !tag.previewURLs.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(0..<3, id: \.self) { index in
+                        Color.clear.aspectRatio(1, contentMode: .fit)
+                            .overlay {
+                                if let url = tag.previewURLs.indices.contains(index) ? URL(string: tag.previewURLs[index]) : nil,
+                                   url.scheme == "https" {
+                                    PixivAsyncImage(url: url, contentMode: .fill, showsProgress: false, placeholder: Theme.v3Surface2)
+                                        .clipShape(.rect(cornerRadius: 8))
+                                }
+                            }
+                    }
+                }
+                .padding(.top, 6)
+                .accessibilityHidden(true)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.v3CardFill, in: .rect(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.v3CardHairline, lineWidth: 0.5))
+        .contentShape(.rect(cornerRadius: 22))
     }
 }
 

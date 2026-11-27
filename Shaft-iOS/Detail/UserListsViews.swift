@@ -136,6 +136,9 @@ struct UserBookmarksView: View {
                         } label: {
                             Label(l10n.t(.bookmarkLibraryMenuEntry), systemImage: "line.3.horizontal.decrease.circle")
                         }
+                        Button { pushRoute(.artlists(mine: true)) } label: {
+                            Label(l10n.t(.artlistMineTitle), systemImage: "rectangle.stack")
+                        }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }

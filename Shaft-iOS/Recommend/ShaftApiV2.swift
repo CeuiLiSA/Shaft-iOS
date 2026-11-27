@@ -189,9 +189,20 @@ actor ShaftApiV2Client {
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "min_works", value: String(minWorks)),
         ])
+        return try Self.decodeCorpusTags(data).tags
+    }
+
+    func tagRank(r18: Int, cursor: String? = nil) async throws -> CorpusTagPage {
+        var query = [URLQueryItem(name: "r18", value: String(r18))]
+        if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+        let data = try await getCorpusData(path: "/v1/discover/tag-rank", query: query)
+        return try Self.decodeCorpusTags(data)
+    }
+
+    static func decodeCorpusTags(_ data: Data) throws -> CorpusTagPage {
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let raw = obj["tags"] as? [[String: Any]] else { throw ShaftApiError.decode }
-        return raw.compactMap { item in
+        let tags = raw.compactMap { item -> CorpusTagSummary? in
             guard let name = item["name"] as? String, !name.isEmpty else { return nil }
             let count = Self.int64(item["count"]) ?? Self.int64(item["work_count"]) ?? 0
             let preview = (item["preview"] as? [Any])?.compactMap { value -> String? in
@@ -203,6 +214,7 @@ actor ShaftApiV2Client {
             } ?? []
             return CorpusTagSummary(name: name, count: count, previewURLs: preview)
         }
+        return CorpusTagPage(tags: tags, nextCursor: obj["next_cursor"] as? String)
     }
 
     func corpusWorks(tag: String, cursor: String? = nil, limit: Int = 30, r18: Int = 0) async throws -> CorpusWorksPage {
@@ -383,6 +395,11 @@ struct CorpusTagSummary: Identifiable, Sendable {
     let count: Int64
     let previewURLs: [String]
     var id: String { name }
+}
+
+struct CorpusTagPage: Sendable {
+    let tags: [CorpusTagSummary]
+    let nextCursor: String?
 }
 
 struct CorpusWorksPage: Sendable {

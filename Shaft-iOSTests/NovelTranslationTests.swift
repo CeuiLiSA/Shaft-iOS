@@ -172,5 +172,8 @@ import XCTest
         XCTAssertEqual(translateTargetLang(appTag: "zh-Hant"), "zh-TW")
         XCTAssertEqual(translateTargetLang(appTag: "ja"), "ja")
         XCTAssertEqual(translateTargetLang(appTag: "tr"), "tr")
+        XCTAssertEqual(translateTargetLang(appTag: "en", configured: "zh_HK"), "zh-TW")
+        XCTAssertEqual(translateTargetLang(appTag: "ja", configured: "in"), "id")
+        XCTAssertEqual(translateTargetLang(appTag: "ja", configured: "invalid"), "ja")
     }
 }

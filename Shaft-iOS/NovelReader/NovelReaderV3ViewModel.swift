@@ -198,7 +198,8 @@ final class NovelReaderV3ViewModel {
             pagedLabel: { String(format: self.l10n(.nrPagedSegmentFmt), $0) },
             prefaceLabel: l10n(.nrPreface)
         )
-        desiredCharIndex = ReaderProgressStore.loadCharIndex(novelId: novelId)
+        initialProgress = ReaderProgressStore.shared.load(novelId: novelId)
+        desiredCharIndex = initialProgress?.charIndex ?? 0
         refreshAnnotationsCache()
         rebuildOverlays()
         loadState = .loaded
@@ -261,7 +262,7 @@ final class NovelReaderV3ViewModel {
     /// 展示链路的 token 流：原始 tokens 上插入译文。原始 `tokens` 保持纯净 → 朗读 / 导出 /
     /// 复制 / 搜索不受影响。翻页 `paginate` 与滚动 rebind 都从这取。
     func displayTokens() -> [ContentToken] {
-        guard isTranslationShown else { return tokens }
+        guard isTranslationShown, translationsLang == translateTargetLang() else { return tokens }
         return TranslationInserter.insert(tokens, translations: translations,
                                           role: NovelReaderSettings.shared.translationRole)
     }
@@ -271,6 +272,17 @@ final class NovelReaderV3ViewModel {
         guard translationState != .off else { return }
         translationTask?.cancel()
         translationState = .off
+        refreshTranslationDisplay(force: true)
+    }
+
+    func translationTargetChanged() {
+        guard let translationsLang, translationsLang != translateTargetLang() else { return }
+        translationTask?.cancel()
+        translationTask = nil
+        translations.removeAll()
+        self.translationsLang = nil
+        translationState = .off
+        translateProxyPromptVisible = false
         refreshTranslationDisplay(force: true)
     }
 
@@ -291,6 +303,7 @@ final class NovelReaderV3ViewModel {
 
     /// 开始全文翻译；上次中断的话只补没翻到的段落。
     func startBodyTranslation() {
+        translationTargetChanged()
         if case .running = translationState { return }
         guard !tokens.isEmpty else { return }
         let lang = translateTargetLang()
@@ -376,33 +389,45 @@ final class NovelReaderV3ViewModel {
         if !(desiredCharIndex >= page.charStart && desiredCharIndex < page.charEnd) {
             desiredCharIndex = page.charStart
         }
-        ReaderProgressStore.saveProgress(
-            novelId: novelId, charIndex: pages[index].charStart,
-            pageIndex: index, totalPages: pages.count
-        )
+        ReaderProgressStore.shared.save(novelId: novelId, progress: .init(
+            charIndex: desiredCharIndex, pageIndex: index, totalPages: pages.count, scrollPercent: nil
+        ))
     }
 
-    @ObservationIgnored private var lastScrollSavedChar = -1
+    @ObservationIgnored private var initialProgress: ReaderProgressStore.Progress?
+    @ObservationIgnored private var lastScrollProgress: ReaderProgressStore.Progress?
     var scrollFraction: Double = 0
 
     @ObservationIgnored private var progressSaveTask: Task<Void, Never>?
 
-    func onScrollPositionChanged(fraction: Double, charIndex: Int) {
-        scrollFraction = fraction
-        guard charIndex != lastScrollSavedChar else { return }
-        lastScrollSavedChar = charIndex
-        desiredCharIndex = charIndex
-        scheduleProgressSave(charIndex: charIndex)
+    func restoreVerticalProgress() {
+        if initialProgress?.scrollPercent == 100 {
+            scrollFraction = 1
+            seekToScrollFraction(1)
+        } else if let initialProgress, initialProgress.charIndex == 0, let percent = initialProgress.scrollPercent, percent > 0 {
+            // Older scroll records kept only the paragraph start. A saved
+            // percentage is more precise when that anchor is still zero.
+            seekToScrollFraction(Double(percent) / 100)
+        } else {
+            jumpToCharIndex(initialProgress?.charIndex ?? desiredCharIndex)
+        }
     }
 
-    /// Debounce progress persistence — the top-visible char changes many times a
-    /// second during a fling, so coalesce to a single UserDefaults write.
-    private func scheduleProgressSave(charIndex: Int) {
+    func onScrollPositionChanged(fraction: Double, charIndex: Int) {
+        guard fraction.isFinite, NovelReaderSettings.shared.readingDirection == .vertical else { return }
+        let fraction = min(max(fraction, 0), 1)
+        if scrollFraction != fraction { scrollFraction = fraction }
+        let progress = ReaderProgressStore.Progress(
+            charIndex: charIndex, pageIndex: 0, totalPages: 0, scrollPercent: ReaderProgressStore.Progress.scrollPercent(for: fraction)
+        )
+        guard lastScrollProgress != progress else { return }
+        lastScrollProgress = progress
+        desiredCharIndex = charIndex
         progressSaveTask?.cancel()
         progressSaveTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(600))
-            guard !Task.isCancelled, let self else { return }
-            ReaderProgressStore.saveProgress(novelId: self.novelId, charIndex: charIndex, pageIndex: 0, totalPages: 0)
+            guard !Task.isCancelled, let self, NovelReaderSettings.shared.readingDirection == .vertical else { return }
+            ReaderProgressStore.shared.save(novelId: self.novelId, progress: progress)
         }
     }
 
@@ -410,8 +435,8 @@ final class NovelReaderV3ViewModel {
     func flushPendingProgress() {
         progressSaveTask?.cancel()
         progressSaveTask = nil
-        guard NovelReaderSettings.shared.readingDirection == .vertical, lastScrollSavedChar >= 0 else { return }
-        ReaderProgressStore.saveProgress(novelId: novelId, charIndex: lastScrollSavedChar, pageIndex: 0, totalPages: 0)
+        guard NovelReaderSettings.shared.readingDirection == .vertical, let lastScrollProgress else { return }
+        ReaderProgressStore.shared.save(novelId: novelId, progress: lastScrollProgress)
     }
 
     var currentCharIndex: Int {

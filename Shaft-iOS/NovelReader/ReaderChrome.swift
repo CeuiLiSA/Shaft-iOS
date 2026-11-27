@@ -1,5 +1,84 @@
 import SwiftUI
 
+struct NovelReadingProgressBadge: View {
+    let novel: Novel
+    var compact = false
+    @Environment(OnboardingStore.self) private var l10n
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var progress = ReaderProgressStore.shared
+    @State private var mute = MuteStore.shared
+    @ScaledMetric(relativeTo: .caption2) private var ringSize = 12.5
+
+    var body: some View {
+        if !mute.isNovelMuted(novel.id),
+           let percent = progress.readingPercent(novelId: novel.id, textLength: novel.textLength) {
+            badge(percent)
+        }
+    }
+
+    private func badge(_ percent: Int) -> some View {
+        let done = percent == 100
+        let dark = colorScheme == .dark
+        let tint = done ? Theme.v3Green : Theme.brand
+        let foreground: Color = compact ? .white
+            : done ? Color(light: 0x075848, dark: 0x73F0CE) : Theme.v3TextAccent
+        let fraction = CGFloat(percent) / 100
+        let label = l10n.t(done ? .novelReadingDone : .novelReadingProgress)
+        return HStack(spacing: compact ? 4 : 5.5) {
+            if done {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: compact ? ringSize * 0.84 : ringSize, weight: .semibold))
+                    .foregroundStyle(compact ? Theme.v3Green : foreground)
+            } else {
+                ZStack {
+                    Circle().strokeBorder(foreground.opacity(0.23), lineWidth: 1.5)
+                    Circle().trim(from: 0, to: fraction)
+                        .stroke(foreground, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+                .frame(width: compact ? ringSize * 0.84 : ringSize, height: compact ? ringSize * 0.84 : ringSize)
+            }
+            if !compact {
+                Text(label).font(.system(.caption2, weight: .medium)).lineLimit(1)
+                Spacer(minLength: 5)
+            }
+            Text((Double(percent) / 100).formatted(.percent.locale(l10n.currentLocale)))
+                .font(.montserratBold(compact ? 10 : 11, relativeTo: .caption2))
+                .monospacedDigit()
+                .lineLimit(1)
+        }
+        .foregroundStyle(foreground)
+        .padding(.leading, compact ? 6.5 : 8)
+        .padding(.trailing, compact ? 7.5 : 9.5)
+        .padding(.vertical, compact ? 3 : 4)
+        .frame(minHeight: compact ? 20 : 24)
+        .background {
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    (compact ? Color.black.opacity(0.56) : tint.opacity(dark ? 0.12 : 0.07))
+                    LinearGradient(colors: [tint.opacity(dark ? 0.15 : 0.09), tint.opacity(dark ? 0.27 : 0.16)],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .frame(width: proxy.size.width * fraction)
+                    if !compact {
+                        VStack {
+                            Spacer()
+                            LinearGradient(colors: [tint.opacity(0.33), tint.opacity(0.75)],
+                                           startPoint: .leading, endPoint: .trailing)
+                                .frame(width: proxy.size.width * fraction, height: 2)
+                        }
+                    }
+                }
+                .clipShape(.capsule)
+            }
+        }
+        .overlay(Capsule().strokeBorder((compact ? Color.white : tint).opacity(0.18), lineWidth: 0.75))
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: percent)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(done ? l10n.t(.novelReadingDoneAccessibility) : String(format: l10n.t(.novelReadingProgressAccessibility), percent))
+    }
+}
+
 // Reader chrome — 1:1 port of layout_reader_top_bar / layout_reader_bottom_bar
 // / layout_reader_search_overlay: top bar
 // 56pt (back / title / annotations / bookmark / more), bottom bar = 48pt
@@ -106,7 +185,7 @@ struct ReaderBottomBar: View {
     private var progressLabel: String {
         if isVertical {
             let f = dragValue ?? scrollFraction
-            return "\(Int((f * 100).rounded()))%"
+            return "\(ReaderProgressStore.Progress.scrollPercent(for: f))%"
         }
         guard totalPages > 0 else { return l10n.t(.nrProgressEmpty) }
         let page = dragValue.map { Int($0.rounded()) } ?? currentPage

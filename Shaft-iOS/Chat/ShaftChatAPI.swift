@@ -21,6 +21,7 @@ struct ChatHistoryItem: Decodable, Sendable {
     let text: String?
     let illust_id: Int64?
     let sticker_id: String?
+    var has_attachment: Bool? = nil
     let ts: Int64
 }
 

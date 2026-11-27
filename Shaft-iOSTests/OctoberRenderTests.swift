@@ -3,6 +3,68 @@ import SwiftUI
 @testable import Shaft_iOS
 
 @MainActor final class OctoberRenderTests: XCTestCase {
+    func testNovemberCardsAtNarrowWidthAndLargeType() async throws {
+        let novel = try JSONDecoder().decode(Novel.self, from: Data(#"{"id":-891,"title":"The coast","text_length":12000}"#.utf8))
+        let state = ReaderProgressStore.Progress(charIndex: 400, pageIndex: 0, totalPages: 0, scrollPercent: 100)
+        ReaderProgressStore.shared.save(novelId: novel.id, progress: state)
+        defer { UserDefaults.standard.removeObject(forKey: "nrv3_progress_record_\(novel.id)") }
+        let artlist = try JSONDecoder().decode(Artlist.self, from: Data("""
+        {"id":2,"uid":14,"name":"収集した海辺のイラストレーション","description":"海辺をテーマにした作品を集めた公開画単です。夕暮れの色、波の反射、海風の変化。",
+        "ownerName":"Atelier","workCount":32,"saveCount":4,"saved":true}
+        """.utf8))
+        let sample = CorpusTagSummary(name: "星と海辺のイラストレーション", count: 10293, previewURLs: ["", "", ""])
+        let chat = ChatMessage(localKey: "album", serverId: nil, clientMsgId: "album", uid: 1, room: "global",
+                               displayName: "", text: "", illustId: nil, ts: 1, state: .failed, hasAttachment: true)
+        for dark in [false, true] {
+            try await capture(
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        RankedCorpusTagCard(tag: sample)
+                        NovelReadingProgressBadge(novel: novel)
+                        ArtlistCard(list: artlist)
+                        ChatAlbumView(message: chat, viewer: 1, width: 180, retry: {})
+                    }
+                    .padding(16)
+                }
+                .background(Theme.v3Bg)
+                .environment(OnboardingStore())
+                .dynamicTypeSize(dark ? .accessibility1 : .large),
+                width: 320, name: dark ? "november-dark-large-type" : "november-light", dark: dark
+            )
+        }
+    }
+
+    func testLongSingleParagraphReportsOneHundredPercentAtTheBottom() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let host = UIViewController()
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let reader = NovelScrollReaderView(frame: CGRect(x: 0, y: 0, width: 320, height: 360))
+        host.view.addSubview(reader)
+        let body = String(repeating: "One paragraph with enough text to scroll. ", count: 250)
+        let token = ContentToken.paragraph(sourceStart: 0, sourceEnd: body.utf16.count, text: body,
+                                           textSourceStart: 0, inlineSpans: [])
+        reader.bind(tokens: [token], style: .resolve(settings: .shared, theme: .white),
+                    horizontalMargin: 18, verticalMargin: 20, safeTop: 24, safeBottom: 20, imageUrlResolver: { _ in nil })
+        try await Task.sleep(for: .milliseconds(90))
+        var last: (Double, Int)?
+        reader.onScrollProgressChanged = { last = ($0, $1) }
+        reader.setScrollFraction(0.55)
+        let middle = try XCTUnwrap(last)
+        reader.setScrollFraction(1)
+        let bottom = try XCTUnwrap(last)
+        XCTAssertLessThan(middle.0, bottom.0)
+        XCTAssertGreaterThan(middle.1, 0)
+        XCTAssertGreaterThan(bottom.1, middle.1)
+        XCTAssertEqual(bottom.0, 1, accuracy: 0.001)
+        reader.scrollToCharIndex(middle.1, animated: false)
+        let restored = try XCTUnwrap(last)
+        XCTAssertEqual(restored.0, middle.0, accuracy: 0.015)
+    }
+
+
     func testArtworkReversingScrollDoesNotChangeTheViewportInsets() async throws {
         guard #available(iOS 26, *) else { throw XCTSkip("Requires native scroll edge bars") }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

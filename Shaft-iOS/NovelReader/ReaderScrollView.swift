@@ -56,6 +56,7 @@ final class NovelScrollReaderView: UIView, UITableViewDataSource, UITableViewDel
 
     private static let smoothScrollMaxItems = 40
     private var pendingHeightRecalc = false
+    private var applyingRows = false
 
     var touchLocked = false
     var menuStrings = ReaderMenuStrings()
@@ -105,6 +106,8 @@ final class NovelScrollReaderView: UIView, UITableViewDataSource, UITableViewDel
 
     func bind(tokens: [ContentToken], style: ReaderTypeStyle, horizontalMargin: CGFloat, verticalMargin: CGFloat,
               safeTop: CGFloat, safeBottom: CGFloat, imageUrlResolver: @escaping (ContentToken) -> String?) {
+        applyingRows = true
+        defer { applyingRows = false }
         self.style = style
         self.imageUrlResolver = imageUrlResolver
         self.horizontalMargin = horizontalMargin
@@ -123,6 +126,8 @@ final class NovelScrollReaderView: UIView, UITableViewDataSource, UITableViewDel
     /// 那会把读到一半的段落拽回段首，每到一批译文跳一下。
     func updateTokens(_ tokens: [ContentToken]) {
         guard style != nil, let resolver = imageUrlResolver else { return }
+        applyingRows = true
+        defer { applyingRows = false }
         let newRows = Self.buildRows(tokens, imageUrlResolver: resolver)
         let anchorPath = tableView.indexPathsForVisibleRows?.first
         let anchorRow = anchorPath.flatMap { rows.indices.contains($0.row) ? rows[$0.row] : nil }
@@ -180,17 +185,36 @@ final class NovelScrollReaderView: UIView, UITableViewDataSource, UITableViewDel
 
     func scrollToCharIndex(_ charIndex: Int, animated: Bool) {
         guard !rows.isEmpty else { return }
-        // Last row starting at or before the anchor — the row containing it.
         let target = rowIndex(forChar: charIndex) ?? 0
+        let path = IndexPath(row: target, section: 0)
         let current = tableView.indexPathsForVisibleRows?.first?.row ?? 0
         let canAnimate = animated && abs(target - current) <= Self.smoothScrollMaxItems
-        tableView.scrollToRow(at: IndexPath(row: target, section: 0), at: .top, animated: canAnimate)
-        if topInset > 0 {
-            tableView.contentOffset.y -= topInset
+        if charIndex > rows[target].sourceStart, case .paragraph = rows[target] {
+            if tableView.cellForRow(at: path) == nil {
+                tableView.scrollToRow(at: path, at: .top, animated: false)
+                tableView.layoutIfNeeded()
+            }
+            if let cell = tableView.cellForRow(at: path) as? ScrollParagraphCell,
+               let line = cell.textBlock.lineRect(forAbsoluteChar: charIndex) {
+                let insets = tableView.adjustedContentInset
+                let minY = -insets.top
+                let maxY = max(minY, tableView.contentSize.height + insets.bottom - tableView.bounds.height)
+                let lineY = cell.textBlock.convert(line, to: tableView).minY
+                let offset = min(max(lineY - insets.top - topInset, minY), maxY)
+                tableView.setContentOffset(CGPoint(x: tableView.contentOffset.x, y: offset), animated: canAnimate)
+                return
+            }
         }
+        tableView.scrollToRow(at: path, at: .top, animated: canAnimate)
+        if topInset > 0 { tableView.contentOffset.y -= topInset }
     }
 
     func setScrollFraction(_ fraction: Double) {
+        tableView.layoutIfNeeded()
+        if fraction >= 1, let last = rows.indices.last {
+            tableView.scrollToRow(at: IndexPath(row: last, section: 0), at: .bottom, animated: false)
+            tableView.layoutIfNeeded()
+        }
         let range = tableView.contentSize.height + tableView.contentInset.top + tableView.contentInset.bottom - tableView.bounds.height
         guard range > 0 else { return }
         let y = -tableView.contentInset.top + CGFloat(fraction) * range
@@ -265,7 +289,8 @@ final class NovelScrollReaderView: UIView, UITableViewDataSource, UITableViewDel
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         // Skip the spurious zero reports fired while the table is still
         // laying out after bind — they'd clobber the saved reading anchor.
-        guard window != nil, scrollView.contentSize.height > 0 else { return }
+        guard !applyingRows, window != nil, scrollView.contentSize.height > 0,
+              let visible = tableView.indexPathsForVisibleRows?.first, rows.indices.contains(visible.row) else { return }
         let crossed = edgeFeedback.crossed(offset: scrollView.contentOffset.y + scrollView.adjustedContentInset.top,
             content: scrollView.contentSize.height + scrollView.adjustedContentInset.top + scrollView.adjustedContentInset.bottom,
             viewport: scrollView.bounds.height)
@@ -273,9 +298,18 @@ final class NovelScrollReaderView: UIView, UITableViewDataSource, UITableViewDel
             UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.5)
         }
         let range = scrollView.contentSize.height + scrollView.contentInset.top + scrollView.contentInset.bottom - scrollView.bounds.height
-        let progress = range > 0 ? Double((scrollView.contentOffset.y + scrollView.contentInset.top) / range) : 0
-        let charIndex = tableView.indexPathsForVisibleRows?.first.map { rows[$0.row].sourceStart } ?? 0
-        onScrollProgressChanged?(min(max(progress, 0), 1), charIndex)
+        let offset = scrollView.contentOffset.y + scrollView.contentInset.top
+        let progress = range > 0 && offset > 0 ? (range - offset < 0.5 ? 1 : Double(offset / range)) : 0
+        let anchor: Int
+        if offset > 0 {
+            let point = CGPoint(x: tableView.bounds.midX, y: offset + topInset + 0.5)
+            let firstRow = tableView.indexPathForRow(at: point)?.row ?? visible.row
+            let rowAnchor = rows[rows.indices.contains(firstRow) ? firstRow : visible.row].sourceStart
+            anchor = charIndex(at: point) ?? rowAnchor
+        } else {
+            anchor = rows[visible.row].sourceStart
+        }
+        onScrollProgressChanged?(min(max(progress, 0), 1), anchor)
     }
 
     // MARK: Tap
@@ -346,16 +380,8 @@ final class NovelScrollReaderView: UIView, UITableViewDataSource, UITableViewDel
     /// Upstream `followTtsChar`: bring the spoken line to the top of the
     /// reading area unless it is already visible or the user is scrolling.
     func followTtsChar(_ charIndex: Int) {
-        guard !isCharVisible(charIndex), !isUserInteracting, let row = rowIndex(forChar: charIndex) else { return }
-        tableView.scrollToRow(at: IndexPath(row: row, section: 0), at: .top, animated: false)
-        tableView.layoutIfNeeded()
-        if let cell = tableView.cellForRow(at: IndexPath(row: row, section: 0)) as? ScrollParagraphCell,
-           let line = cell.textBlock.lineRect(forAbsoluteChar: charIndex) {
-            let lineTop = cell.textBlock.convert(line, to: cell).minY
-            let maxOffset = tableView.contentSize.height + tableView.contentInset.bottom - tableView.bounds.height
-            tableView.contentOffset.y = min(tableView.contentOffset.y + lineTop, max(maxOffset, -tableView.contentInset.top))
-        }
-        if topInset > 0 { tableView.contentOffset.y -= topInset }
+        guard !isCharVisible(charIndex), !isUserInteracting else { return }
+        scrollToCharIndex(charIndex, animated: false)
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }

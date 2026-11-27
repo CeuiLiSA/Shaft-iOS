@@ -157,6 +157,7 @@ struct DiscoverView: View {
                 chip(.fanboxEntry, "heart.fill", .fanboxHome)
                 chip(.niceFriendWorks, "person.crop.circle.badge.checkmark", .niceFriendWorks)
                 chip(.corpusLibrary, "magnifyingglass", .corpusLibrary)
+                chip(.artlistTitle, "rectangle.stack", .artlists(mine: false))
                 chip(.novelLengthRank, "book.fill", .novelLengthRank)
                 chip(.trendingArtists, "flame.fill", .trendingArtists)
                 chip(.dailyRecommendations, "sparkles", .dailyRecommendations)

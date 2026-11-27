@@ -169,7 +169,12 @@ struct BookmarkFilterSheet: View {
 
         if profile.hasWorkFilters {
             groupHeader(l10n.t(.bookmarkFilterGroupWorks), first: false)
-            groupCard { workRows(profile: profile, filter: filter) }
+            groupCard {
+                workRows(profile: profile, filter: filter)
+                validityRow(filter, divider: true)
+            }
+        } else {
+            groupCard { validityRow(filter, divider: false) }
         }
 
         // 一组里一行都没有（关注书架还没有年份）就整组不出。
@@ -292,13 +297,14 @@ struct BookmarkFilterSheet: View {
                 selected: filter.ai
             ) { value in apply { $0.ai = value } }
         }
-        row(title: l10n.t(.bookmarkFilterSectionState), divider: true) {
+    }
+
+    private func validityRow(_ filter: BookmarkFilter, divider: Bool) -> some View {
+        row(title: l10n.t(.bookmarkFilterSectionState), divider: divider) {
             segmented(
                 [
                     (ValidityFilter.any, l10n.t(.bookmarkFilterAny)),
                     (ValidityFilter.validOnly, l10n.t(.bookmarkFilterStateValid)),
-                    // 「只看失效」是这张表白拿的能力：失效收藏平时混在几千件里根本找不出来，
-                    // 单独筛出来才谈得上清理。
                     (ValidityFilter.invalidOnly, l10n.t(.bookmarkFilterStateInvalid)),
                 ],
                 selected: filter.validity

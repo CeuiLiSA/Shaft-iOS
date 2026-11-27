@@ -361,6 +361,7 @@ struct UserProfileView: View {
     @State private var jumpSheet: UserJumpRequest?
     @State private var jumpTarget: UserJumpTarget?
     @State private var bulkFetch: UserBulkFetchRequest?
+    @State private var pinnedAuthors = PinnedAuthorsStore.shared
     @State private var mute = MuteStore.shared
     @Environment(OnboardingStore.self) private var l10n
     @Environment(\.openURL) private var openURL
@@ -599,6 +600,15 @@ struct UserProfileView: View {
                 } label: {
                     Label(muted ? l10n.t(.userV3UnblockUserWorks) : l10n.t(.v3BlockUserWorks),
                           systemImage: "speaker.slash")
+                }
+            }
+            if let user = vm.user {
+                let pinned = pinnedAuthors.contains(user.id)
+                Button {
+                    if pinned { pinnedAuthors.remove(user.id) }
+                    else { pinnedAuthors.pin(user) }
+                } label: {
+                    Label(l10n.t(pinned ? .unpinUser : .pinUser), systemImage: pinned ? "pin.slash" : "pin")
                 }
             }
             Divider()
@@ -1205,6 +1215,7 @@ struct NovelRow: View {
                             .foregroundStyle(Theme.v3Text3)
                     }
                     .padding(.top, 8)
+                    NovelReadingProgressBadge(novel: novel)
                 }
             }
             tagFlow

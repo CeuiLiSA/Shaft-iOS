@@ -18,8 +18,6 @@ struct ArtworkTabletStage: View {
     let illust: Illust
     let pages: [IllustPageURLs]
     let forceOriginal: Bool
-    /// Side-by-side: the stage's trailing edge meets the info column, not the screen.
-    let sideBySide: Bool
     let onBack: () -> Void
     let onMore: () -> Void
     let onOpenReader: () -> Void

@@ -104,6 +104,46 @@ final class InteractionStore {
 
     // MARK: Bookmark mutations (optimistic; revert + rethrow on failure)
 
+    func removeUnavailable(id: Int64, from shelf: BookmarkShelf, api: PixivAPI) async throws -> Bool {
+        let inserted: Bool
+        switch shelf.contentType {
+        case .illust: inserted = bookmarkBusy.insert(id).inserted
+        case .novel: inserted = novelBookmarkBusy.insert(id).inserted
+        case .user: inserted = followBusy.insert(id).inserted
+        }
+        guard inserted else { return false }
+        defer {
+            switch shelf.contentType {
+            case .illust: bookmarkBusy.remove(id)
+            case .novel: novelBookmarkBusy.remove(id)
+            case .user: followBusy.remove(id)
+            }
+        }
+        switch shelf.contentType {
+        case .illust:
+            _ = try await api.unbookmarkIllust(id)
+            if shelf.ownerUid == BookmarkMirrorService.loggedInUid() {
+                illustBookmarked[id] = false
+                Task { await ShaftEventReporter.shared.reportIllustBookmark(nil, id: id, added: false) }
+            }
+        case .novel:
+            _ = try await api.unbookmarkNovel(id)
+            if shelf.ownerUid == BookmarkMirrorService.loggedInUid() { novelBookmarked[id] = false }
+        case .user:
+            _ = try await api.unfollowUser(id)
+            if shelf.ownerUid == BookmarkMirrorService.loggedInUid() {
+                userFollowed[id] = false
+                followRestrict.removeValue(forKey: id)
+                followRestrictLocal.insert(id)
+                Task { await ShaftEventReporter.shared.reportFollow(nil, id: id, followed: false) }
+            }
+        }
+        await BookmarkMirrorService.shared.onUnbookmarked(
+            contentType: shelf.contentType, targetId: id, ownerUid: shelf.ownerUid
+        )
+        return true
+    }
+
     func toggleBookmark(_ illust: Illust, restrict: String? = nil, feedback: Bool = true) async throws {
         try await setBookmarked(!isBookmarked(illust), id: illust.id, restrict: restrict, tags: [], illust: illust, feedback: feedback)
     }

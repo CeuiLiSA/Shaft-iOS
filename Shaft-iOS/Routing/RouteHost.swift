@@ -147,6 +147,8 @@ struct RouteHost: ViewModifier {
                 PrimeTagDetailView(file: file, title: title)
             case .pinnedTags:
                 PinnedTagsView()
+            case .pinnedHistory:
+                PinnedTagsView(initialSection: .history)
             case .watchLater:
                 WatchLaterView()
             case .currentHot:
@@ -182,6 +184,10 @@ struct RouteHost: ViewModifier {
                 FollowingNovelsView()
             case .corpusLibrary:
                 CorpusLibraryView()
+            case .artlists(let mine):
+                ArtlistCatalogView(isMine: mine)
+            case .artlistDetail(let id):
+                ArtlistDetailView(id: id)
             case .corpusTagDetail(let tag):
                 CorpusTagWorksView(tag: tag)
             case .dailyRecommendations:

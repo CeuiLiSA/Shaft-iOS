@@ -8,6 +8,7 @@ struct HomeView: View {
     @State private var discoverPath = NavigationPath()
     @State private var whatsNewPath = NavigationPath()
     @State private var referralLink = ReferralLinkStore.shared
+    @State private var artlistLinks = ArtlistChanges.shared
     @State private var downloads = DownloadManager.shared
     /// Tabs the tablet rail has shown at least once. Stacks are built on first
     /// visit (like TabView / upstream lazyData) and then kept alive for their state.
@@ -57,6 +58,12 @@ struct HomeView: View {
         .animation(.easeInOut(duration: 0.2), value: downloads.lowStorageNotice)
         .onAppear { openPendingReferral() }
         .onChange(of: referralLink.pendingCode) { _, _ in openPendingReferral() }
+        .onChange(of: artlistLinks.pendingLink, initial: true) { _, id in
+            if let id {
+                artlistLinks.pendingLink = nil
+                pushOnSelectedTab(.artlistDetail(id))
+            }
+        }
     }
 
     private func pushOnSelectedTab(_ route: AppRoute) {

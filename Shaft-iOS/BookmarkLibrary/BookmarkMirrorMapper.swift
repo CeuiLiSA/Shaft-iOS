@@ -141,12 +141,13 @@ enum BookmarkMirrorMapper {
         preview: UserPreview,
         bookmarkSeq: Int64,
         generation: Int,
-        now: Int64
+        now: Int64,
+        previewLoaded: Bool = true
     ) -> MirrorRow {
         let user = preview.user
         let works: [(tags: [Tag], date: String?)] =
-            (preview.illusts ?? []).map { ($0.tags ?? [], $0.createDate) } +
-            (preview.novels ?? []).map { ($0.tags ?? [], $0.createDate) }
+            (preview.illusts ?? []).filter { $0.visible != false }.map { ($0.tags ?? [], $0.createDate) } +
+            (preview.novels ?? []).filter { $0.visible != false }.map { ($0.tags ?? [], $0.createDate) }
         let tags = works.flatMap(\.tags)
         let tagRows = tagRows(shelf: shelf, targetId: user.id, tags: tags)
         let name = user.name ?? ""
@@ -174,7 +175,7 @@ enum BookmarkMirrorMapper {
             aiType: 0,
             xRestrict: 0,
             sanityLevel: 0,
-            isVisible: true,
+            isVisible: !previewLoaded || !works.isEmpty,
             isMuted: preview.isMuted == true,
             seriesId: 0,
             tagCount: tagRows.count,

@@ -51,6 +51,12 @@ struct LibraryProfile: Sendable {
         .bookmarkNewest, .bookmarkOldest, .createdNewest, .createdOldest, .popularDesc, .popularAsc, .viewsDesc,
     ]
 
+    var invalidChip: LocalizedKey { contentType == .user ? .followingChipInvalid : .bookmarkChipInvalidWorks }
+    var cleanupTitle: LocalizedKey { contentType == .user ? .followingCleanupInvalidReadyTitle : .bookmarkCleanupInvalidReadyTitle }
+    var cleanupAction: LocalizedKey { contentType == .user ? .followingCleanupInvalidAction : .bookmarkCleanupInvalidAction }
+    var cleanupConfirmTitle: LocalizedKey { contentType == .user ? .followingCleanupInvalidConfirmTitle : .bookmarkCleanupInvalidConfirmTitle }
+    var cleanupConfirmMessage: LocalizedKey { contentType == .user ? .followingCleanupInvalidConfirmMessage : .bookmarkCleanupInvalidConfirmMessage }
+
     private static let illust = LibraryProfile(
         contentType: .illust,
         publicShelf: .bookmarkShelfPublicIllust,

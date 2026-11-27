@@ -15,6 +15,18 @@ actor BookmarkMirrorDatabase {
     static let shared = BookmarkMirrorDatabase()
 
     private var handle: OpaquePointer?
+    private let storageURL: URL?
+    private var pendingPage: RemotePage?
+
+    private struct RemotePage {
+        let id: UUID
+        let shelf: BookmarkShelf
+        var removedIDs: Set<Int64> = []
+    }
+
+    init(storageURL: URL? = nil) {
+        self.storageURL = storageURL
+    }
 
     struct DatabaseError: Error, CustomStringConvertible {
         let message: String
@@ -25,9 +37,10 @@ actor BookmarkMirrorDatabase {
 
     private func db() throws -> OpaquePointer {
         if let handle { return handle }
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        var url = storageURL ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("bookmark_mirror.sqlite")
+        let dir = url.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        var url = dir.appendingPathComponent("bookmark_mirror.sqlite")
         var opened: OpaquePointer?
         let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
         guard sqlite3_open_v2(url.path, &opened, flags, nil) == SQLITE_OK, let opened else {
@@ -45,12 +58,64 @@ actor BookmarkMirrorDatabase {
             for statement in ["PRAGMA journal_mode=WAL", "PRAGMA synchronous=NORMAL", "PRAGMA foreign_keys=OFF"] + Self.schema {
                 try Self.exec(opened, statement)
             }
+            try Self.backfillFollowingVisibility(opened)
         } catch {
             sqlite3_close(opened)
             throw error
         }
         handle = opened
         return opened
+    }
+
+    private static func backfillFollowingVisibility(_ db: OpaquePointer) throws {
+        var version: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "PRAGMA user_version", -1, &version, nil) == SQLITE_OK else {
+            throw DatabaseError(message: String(cString: sqlite3_errmsg(db)))
+        }
+        let storedVersion = sqlite3_step(version) == SQLITE_ROW ? sqlite3_column_int(version, 0) : 0
+        sqlite3_finalize(version)
+        guard storedVersion < 2 else { return }
+        try exec(db, "BEGIN IMMEDIATE")
+        do {
+            // Older local follow placeholders always encoded two empty arrays
+            // without is_muted. A shelf sync timestamp says nothing about that
+            // specific row, so only server-sourced previews can be backfilled.
+            if storedVersion == 1 {
+                try exec(db, """
+                    UPDATE bookmark_mirror_table SET isVisible = 1
+                    WHERE contentType = 2 AND isVisible = 0
+                      AND CASE WHEN json_valid(payloadJson) THEN
+                        json_type(payloadJson, '$.is_muted') IS NULL
+                        AND json_array_length(payloadJson, '$.illusts') = 0
+                        AND json_array_length(payloadJson, '$.novels') = 0
+                      ELSE 0 END
+                    """)
+            }
+            try exec(db, """
+                UPDATE bookmark_mirror_table AS item SET isVisible = 0
+                WHERE contentType = 2 AND isVisible = 1
+                  AND CASE WHEN json_valid(payloadJson) THEN
+                    json_type(payloadJson, '$.user') = 'object' AND (
+                      json_type(payloadJson, '$.is_muted') IN ('true', 'false')
+                      OR json_array_length(payloadJson, '$.illusts') > 0
+                      OR json_array_length(payloadJson, '$.novels') > 0
+                    )
+                  ELSE 0 END
+                  AND NOT EXISTS (
+                      SELECT 1 FROM json_each(CASE WHEN json_valid(item.payloadJson) THEN item.payloadJson ELSE '{}' END, '$.illusts') AS work
+                      WHERE CASE WHEN work.type = 'object' THEN json_extract(work.value, '$.visible') IS NOT 0 ELSE 0 END
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM json_each(CASE WHEN json_valid(item.payloadJson) THEN item.payloadJson ELSE '{}' END, '$.novels') AS work
+                      WHERE CASE WHEN work.type = 'object' THEN json_extract(work.value, '$.visible') IS NOT 0 ELSE 0 END
+                  )
+                """)
+            try exec(db, "PRAGMA user_version = 2")
+            try exec(db, "COMMIT")
+        } catch {
+            try? exec(db, "ROLLBACK")
+            throw error
+        }
     }
 
     /// v41 -> v42 迁移的原样搬运：三张表（主表 / 标签倒排表 / 每书架同步状态）。
@@ -97,6 +162,7 @@ actor BookmarkMirrorDatabase {
         """,
         // 默认排序（正序 = 官方顺序，倒序）；也是分页 keyset 的走索引路径
         "CREATE INDEX IF NOT EXISTS index_bookmark_mirror_table_shelfKey_bookmarkSeq ON bookmark_mirror_table(shelfKey, bookmarkSeq)",
+        "CREATE INDEX IF NOT EXISTS index_bookmark_mirror_table_shelfKey_isVisible_bookmarkSeq ON bookmark_mirror_table(shelfKey, isVisible, bookmarkSeq)",
         // 其余排序键
         "CREATE INDEX IF NOT EXISTS index_bookmark_mirror_table_shelfKey_createDateMs ON bookmark_mirror_table(shelfKey, createDateMs)",
         "CREATE INDEX IF NOT EXISTS index_bookmark_mirror_table_shelfKey_totalBookmarks ON bookmark_mirror_table(shelfKey, totalBookmarks)",
@@ -156,6 +222,25 @@ actor BookmarkMirrorDatabase {
     ]
 
     // MARK: 写入
+
+    func startRemotePage(for shelf: BookmarkShelf) -> UUID {
+        let id = UUID()
+        pendingPage = RemotePage(id: id, shelf: shelf)
+        return id
+    }
+
+    func endRemotePage(_ id: UUID) {
+        if pendingPage?.id == id { pendingPage = nil }
+    }
+
+    @discardableResult
+    func writeRemotePage(_ id: UUID, rows: [BookmarkMirrorEntity], tags: [BookmarkMirrorTagEntity]) throws -> Set<Int64> {
+        guard let page = pendingPage, page.id == id else { return [] }
+        defer { pendingPage = nil }
+        let rows = rows.filter { !page.removedIDs.contains($0.targetId) }
+        try writePage(rows: rows, tags: tags.filter { !page.removedIDs.contains($0.targetId) })
+        return Set(rows.map(\.targetId))
+    }
 
     /// 落一页：先清掉这批作品的旧标签行，再整体覆写主表与标签表。
     ///
@@ -247,21 +332,31 @@ actor BookmarkMirrorDatabase {
         return changes()
     }
 
-    /// 本地取消收藏后即时抹掉（跨公开/悄悄两个书架，因为调用点未必知道它在哪边）。
-    @discardableResult
-    func deleteTarget(ownerUid: Int64, contentType: Int, targetId: Int64) throws -> Int {
-        try run(
-            "DELETE FROM bookmark_mirror_table WHERE ownerUid = ? AND contentType = ? AND targetId = ?",
-            [.int(ownerUid), .int(Int64(contentType)), .int(targetId)]
-        )
-        return changes()
+    /// Keep a response that was already in flight from restoring a deleted row.
+    func removeTarget(ownerUid: Int64, contentType: MirrorContentType, targetId: Int64) throws -> Int {
+        let shelfKeys = MirrorRestrict.allCases.map {
+            BookmarkShelf(ownerUid: ownerUid, contentType: contentType, restrict: $0).key
+        }
+        let removed = try transaction {
+            try run(
+                "DELETE FROM bookmark_mirror_table WHERE ownerUid = ? AND contentType = ? AND targetId = ?",
+                [.int(ownerUid), .int(Int64(contentType.code)), .int(targetId)]
+            )
+            let removed = changes()
+            try deleteTargetTags(shelfKeys: shelfKeys, targetId: targetId)
+            return removed
+        }
+        if pendingPage?.shelf.ownerUid == ownerUid && pendingPage?.shelf.contentType == contentType {
+            pendingPage?.removedIDs.insert(targetId)
+        }
+        return removed
     }
 
-    /// 配套 `deleteTarget` 清标签。shelfKey 由调用方算好传进来（同一 uid + contentType 下
+    /// 配套 `removeTarget` 清标签。shelfKey 由调用方算好传进来（同一 uid + contentType 下
     /// 的公开/悄悄两个书架），**不从状态表反查** —— 用户关掉某个书架的镜像后状态行就没了，
     /// 反查会静默漏删，留下一堆没有主行的孤儿标签。
     @discardableResult
-    func deleteTargetTags(shelfKeys: [String], targetId: Int64) throws -> Int {
+    private func deleteTargetTags(shelfKeys: [String], targetId: Int64) throws -> Int {
         if shelfKeys.isEmpty { return 0 }
         let placeholders = Array(repeating: "?", count: shelfKeys.count).joined(separator: ",")
         try run(
@@ -355,6 +450,17 @@ actor BookmarkMirrorDatabase {
 
     func rawCount(_ q: SQLQuery) throws -> Int {
         try scalarInt(q.sql, q.args)
+    }
+
+    func rawTargetIDs(_ q: SQLQuery) throws -> [Int64] {
+        try query(q.sql, q.args) { sqlite3_column_int64($0, 0) }
+    }
+
+    func isUnavailable(in shelf: BookmarkShelf, id: Int64) throws -> Bool {
+        try scalarInt(
+            "SELECT COUNT(*) FROM bookmark_mirror_table WHERE shelfKey = ? AND targetId = ? AND isVisible = 0",
+            [.text(shelf.key), .int(id)]
+        ) > 0
     }
 
     func rawTagFacets(_ q: SQLQuery) throws -> [BookmarkTagFacet] {

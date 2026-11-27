@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import SQLite3
 @testable import Shaft_iOS
 
 /// Pure-logic checks for the 2026-09 Android sync (TTS text, following-mirror
@@ -98,5 +99,218 @@ final class AndroidSyncPortTests: XCTestCase {
 
     func testAdaptiveColumnsNeverFewerThanTheSetting() {
         XCTAssertGreaterThanOrEqual(AdaptiveStaggerColumns.columns(contentWidth: 300, base: 3), 3)
+    }
+
+    func testTagRankDecodesCursorAndMixedPreviewShapes() throws {
+        let page = try ShaftApiV2Client.decodeCorpusTags(Data("""
+        {"tags":[{"name":"原神","count":103,"preview":["https://example.com/1",{"url":"https://example.com/2"}]}],"next_cursor":"abc=="}
+        """.utf8))
+        XCTAssertEqual(page.nextCursor, "abc==")
+        XCTAssertEqual(page.tags.first?.count, 103)
+        XCTAssertEqual(page.tags.first?.previewURLs, ["https://example.com/1", "https://example.com/2"])
+        XCTAssertNil(try ShaftApiV2Client.decodeCorpusTags(Data(#"{"tags":[],"next_cursor":null}"#.utf8)).nextCursor)
+    }
+
+    func testPinnedSearchAndXMLSupportJapaneseAndTranslatedNames() throws {
+        let tag = PinnedTag(name: "ﾐｸ", translatedName: "Hatsune & \"Friends\"", previewURLs: [], pinnedAt: .init(timeIntervalSince1970: 1))
+        let snapshot = PinnedSnapshot(tags: [tag], users: [], history: [
+            SearchHistoryEntry(keyword: "123", kind: .novelId, searchTime: .init(timeIntervalSince1970: 10)),
+        ])
+        let terms = PinnedSearchMatcher.normalize("みく ＦＲＩＥＮＤＳ").split(separator: " ").map(String.init)
+        XCTAssertEqual(snapshot.matching(terms).tags, [tag])
+        let xml = PinnedExportFormatter.format(snapshot, as: .xml, sections: [.tags, .history], language: "en")
+        let parser = XMLParser(data: Data(xml.utf8))
+        XCTAssertTrue(parser.parse(), parser.parserError?.localizedDescription ?? "")
+        XCTAssertTrue(xml.contains("&amp; &quot;Friends&quot;"))
+        XCTAssertTrue(xml.contains(#"keyword="123" type="novel_id""#))
+    }
+
+    func testTranslatedHistorySurvivesBackupRoundTrip() throws {
+        let date = Date(timeIntervalSince1970: 8)
+        let entry = SearchHistoryEntry(keyword: "ねこ", kind: .keyword, searchTime: date, translatedName: "猫")
+        let row = try ShaftBackupBridge.searchRow(entry)
+        let prepared = try ShaftBackupBridge.prepare(ShaftBackup(searchEntityList: [row]))
+        XCTAssertEqual(prepared.searches, [entry])
+    }
+
+    func testPinnedAuthorBackupCanReexportAnOutOfRangeTimestamp() throws {
+        let value = BackupValue.object(["id": .integer(42), "json": .string(#"{"id":42,"name":"Artist"}"#),
+                                        "recordType": .integer(9), "updatedTime": .integer(.max)])
+        let author = try XCTUnwrap(PinnedAuthor(backup: value))
+        let row = try author.backupRow()
+        XCTAssertEqual(row.object?["id"]?.number, 42)
+        XCTAssertEqual(row.object?["updatedTime"]?.number, 0)
+    }
+
+    func testChatAlbumFrameOrderAndBackwardsCompatibility() throws {
+        let ids = ["first", "second", "third"]
+        let outgoing = ChatFrameEncoder.msg1v1(toUid: 246, clientMsgId: "id", text: "[Photo]", mediaIDs: ids)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(outgoing.utf8)) as? [String: Any])
+        XCTAssertEqual(json["media_ids"] as? [String], ids)
+        XCTAssertEqual(json["to_uid"] as? Int, 246)
+
+        let frame = #"{"kind":"msg","room":"global","uid":10,"client_msg_id":"id","ts":123,"has_attachment":true}"#
+        guard case .msg(let message) = ChatFrameDecoder.decode(frame) else { return XCTFail("Missing chat message") }
+        XCTAssertEqual(ChatMessage.fromBroadcast(message)?.hasAttachment, true)
+        let old = try JSONDecoder().decode(ChatHistoryItem.self, from: Data(#"{"id":1,"uid":10,"ts":123}"#.utf8))
+        XCTAssertNil(ChatMessage.fromHistory(old, room: "global").hasAttachment)
+    }
+
+    func testChatAlbumTilesStayInsideTheContainerWithoutOverlap() {
+        let ratios = [0.65, 1.5, 0.8, 2.1, 1, 1, 0.52, 2.2, 0.7]
+        for count in 1...9 {
+            let cells = ChatAlbumLayout.rectangles(width: 214, ratios: Array(ratios.prefix(count)))
+            XCTAssertEqual(cells.count, count)
+            XCTAssertEqual(cells.map(\.maxX).max(), 214)
+            for (index, cell) in cells.enumerated() {
+                XCTAssertGreaterThan(cell.width, 0)
+                XCTAssertGreaterThan(cell.height, 0)
+                XCTAssertFalse(cells.prefix(index).contains { $0.intersects(cell) })
+            }
+        }
+        let portraitLead = ChatAlbumLayout.rectangles(width: 214, ratios: Array(ratios.prefix(3)))
+        XCTAssertEqual(portraitLead[1].minX, portraitLead[2].minX)
+        XCTAssertEqual(portraitLead[0].maxY, portraitLead[2].maxY)
+    }
+
+    func testFollowingWithoutVisiblePreviewsIsUnavailableAfterSync() throws {
+        let shelf = BookmarkShelf(ownerUid: 99, contentType: .user, restrict: .public)
+        func visibility(_ json: String, loaded: Bool = true) throws -> Bool {
+            let preview = try JSONDecoder().decode(UserPreview.self, from: Data(json.utf8))
+            return BookmarkMirrorMapper.fromUserPreview(shelf: shelf, preview: preview,
+                bookmarkSeq: 0, generation: 1, now: 1, previewLoaded: loaded).row.isVisible
+        }
+        XCTAssertFalse(try visibility(#"{"user":{"id":1},"illusts":[],"novels":[]}"#))
+        XCTAssertFalse(try visibility(#"{"user":{"id":1},"illusts":[{"id":4,"visible":false}]}"#))
+        XCTAssertTrue(try visibility(#"{"user":{"id":1},"novels":[{"id":4}]}"#))
+        XCTAssertTrue(try visibility(#"{"user":{"id":1},"illusts":[]}"#, loaded: false))
+        var filter = BookmarkFilter(shelfKey: shelf.key)
+        filter.validity = .invalidOnly
+        filter.keyword = "artist"
+        let selection = BookmarkMirrorQuery.targetIDs(filter)
+        XCTAssertTrue(selection.sql.contains("isVisible = 0"))
+        XCTAssertTrue(selection.sql.contains("searchText LIKE"))
+    }
+
+    func testNovelReadingProgressUsesMeasuredScrollAndKeepsLegacyPageFallback() {
+        typealias Progress = ReaderProgressStore.Progress
+        XCTAssertEqual(Progress(charIndex: 97, pageIndex: 0, totalPages: 0, scrollPercent: 100).readingPercent(textLength: 100), 100)
+        XCTAssertEqual(Progress(charIndex: 0, pageIndex: 0, totalPages: 0, scrollPercent: 50).readingPercent(textLength: 0), 50)
+        XCTAssertEqual(Progress(charIndex: 900, pageIndex: 1, totalPages: 10, scrollPercent: nil).readingPercent(textLength: 1000), 20)
+        XCTAssertEqual(Progress(charIndex: 100, pageIndex: 0, totalPages: 0, scrollPercent: nil).readingPercent(textLength: 200), 50)
+        XCTAssertNil(Progress(charIndex: 0, pageIndex: 0, totalPages: 10, scrollPercent: 0).readingPercent(textLength: 200))
+        XCTAssertEqual(Progress.scrollPercent(for: 0.999), 99)
+        XCTAssertEqual(Progress.scrollPercent(for: 1), 100)
+    }
+
+    func testChatPhotoListSelectsMedium() throws {
+        let photo = try JSONDecoder().decode(ChatPhoto.self, from: Data("""
+        {"mediaId":"photo","width":3000,"height":2000,"resourceList":[
+          {"type":"original","url":"https://example.com/original.png","expiresAt":123},
+          {"type":"medium","url":"https://example.com/medium.webp","expiresAt":123}]}
+        """.utf8))
+        XCTAssertEqual(photo.thumbnail?.lastPathComponent, "medium.webp")
+        XCTAssertEqual(photo.original?.lastPathComponent, "original.png")
+    }
+
+    func testChatKeepsUploadedAlbumOnRoomClosureAndIgnoresEarlierTimeout() async throws {
+        let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = ChatMessageStore(fileURL: folder.appendingPathComponent("chat.json"))
+        let firstAttempt = UUID()
+        let outgoing = ChatMessage(localKey: "album", serverId: nil, clientMsgId: "album", uid: 1,
+                                   room: "global", displayName: nil, text: "[Photo]", illustId: nil, ts: 1, state: .sending,
+                                   hasAttachment: true, mediaIDs: ["resource"], photoAttempt: firstAttempt)
+        await store.upsert([outgoing])
+        let removed = await store.rejectSend(room: "global", key: "album", dropText: true)
+        XCTAssertFalse(removed)
+        let retried = await store.beginPhotoRetry(room: "global", key: "album")
+        let secondAttempt = try XCTUnwrap(retried?.photoAttempt)
+        XCTAssertNotEqual(firstAttempt, secondAttempt)
+        XCTAssertEqual(retried?.mediaIDs, ["resource"])
+
+        await store.rejectSend(room: "global", key: "album", photoAttempt: firstAttempt)
+        let statesAfterOldTimeout = await store.snapshot(room: "global", limit: 1)
+        XCTAssertEqual(statesAfterOldTimeout.first?.state, .sending)
+        await store.rejectSend(room: "global", key: "album", photoAttempt: secondAttempt)
+        let statesAfterNewTimeout = await store.snapshot(room: "global", limit: 1)
+        XCTAssertEqual(statesAfterNewTimeout.first?.state, .failed)
+    }
+
+    func testMirrorRemovalWinsAgainstAnAlreadyRequestedPage() async throws {
+        let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let db = BookmarkMirrorDatabase(storageURL: folder.appendingPathComponent("mirror.sqlite"))
+        let shelf = BookmarkShelf(ownerUid: 7, contentType: .illust, restrict: .public)
+        let work = try JSONDecoder().decode(Illust.self, from: Data(#"{"id":21,"visible":false,"tags":[{"name":"stale"}]}"#.utf8))
+        let mapped = BookmarkMirrorMapper.fromIllust(shelf: shelf, illust: work, bookmarkSeq: 1, generation: 1, now: 1)
+        try await db.writePage(rows: [mapped.row], tags: mapped.tags)
+        let pageID = await db.startRemotePage(for: shelf)
+        let removed = try await db.removeTarget(ownerUid: shelf.ownerUid, contentType: shelf.contentType, targetId: work.id)
+        XCTAssertEqual(removed, 1)
+        let written = try await db.writeRemotePage(pageID, rows: [mapped.row], tags: mapped.tags)
+        XCTAssertTrue(written.isEmpty)
+        let resurrected = try await db.findRow(shelfKey: shelf.key, targetId: work.id)
+        XCTAssertNil(resurrected)
+        let laterID = await db.startRemotePage(for: shelf)
+        let later = try await db.writeRemotePage(laterID, rows: [mapped.row], tags: mapped.tags)
+        XCTAssertEqual(later, [work.id])
+    }
+
+    func testFollowingMigrationKeepsEmptyLocalPlaceholderIneligibleForCleanup() async throws {
+        let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = folder.appendingPathComponent("mirror.sqlite")
+        let db = BookmarkMirrorDatabase(storageURL: path)
+        let shelf = BookmarkShelf(ownerUid: 7, contentType: .user, restrict: .public)
+        let sources = [
+            #"{"user":{"id":21},"illusts":[],"novels":[]}"#,
+            #"{"user":{"id":22},"illusts":[],"novels":[],"is_muted":false}"#,
+            #"{"user":{"id":23},"illusts":[{"id":10,"visible":false}]}"#,
+        ]
+        let rows = try sources.map { json in
+            let preview = try JSONDecoder().decode(UserPreview.self, from: Data(json.utf8))
+            return BookmarkMirrorMapper.fromUserPreview(shelf: shelf, preview: preview, bookmarkSeq: preview.user.id,
+                                                       generation: 1, now: 10, previewLoaded: false).row
+        }
+        try await db.writePage(rows: rows, tags: [])
+        var raw: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(path.path, &raw, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
+        defer { sqlite3_close(raw) }
+        XCTAssertEqual(sqlite3_exec(raw, """
+            UPDATE bookmark_mirror_table SET isVisible=0 WHERE targetId=21;
+            PRAGMA user_version=1;
+            """, nil, nil, nil), SQLITE_OK)
+
+        let upgraded = BookmarkMirrorDatabase(storageURL: path)
+        var filter = BookmarkFilter(shelfKey: shelf.key)
+        filter.validity = .invalidOnly
+        let ids = try await upgraded.rawTargetIDs(BookmarkMirrorQuery.targetIDs(filter))
+        XCTAssertEqual(Set(ids), [22, 23])
+    }
+
+    @MainActor
+    func testArtlistCursorsAndShareRoutesDoNotLeaveTheirDesignatedEndpoint() throws {
+        let cursor = "https://pixshaft.com/v1/artlists/123/works?after=30&limit=30&r18=2"
+        let query = try XCTUnwrap(ArtlistAPI.worksQuery(cursor, id: 123))
+        XCTAssertEqual(query.map(\.name), ["after", "limit"])
+        XCTAssertNil(ArtlistAPI.worksQuery(cursor, id: 124))
+        XCTAssertNil(ArtlistAPI.worksQuery("https://pixshaft.com.example.com/v1/artlists/123/works", id: 123))
+        XCTAssertNil(ArtlistAPI.worksQuery("https://pixshaft.com:456/v1/artlists/123/works", id: 123))
+        XCTAssertEqual(ArtlistChanges.linkID(URL(string: "shaftintent://artlist?id=123")!), 123)
+        XCTAssertNil(ArtlistChanges.linkID(URL(string: "shaftintent://artlist?id=123&id=124")!))
+    }
+
+    func testArtlistDecodesPublicProjectionAndExportsOnlyExplicitlyAvailableWorks() throws {
+        let lists = try JSONDecoder().decode(ArtlistPage.self, from: Data("""
+        {"items":[{"id":12,"uid":345,"name":"Seaside","description":"","ownerName":"Artist",
+        "workCount":2,"saveCount":4,"saved":true,"cover":{"id":678},"containsWork":true}],"nextBefore":9}
+        """.utf8))
+        XCTAssertEqual(lists.items.first?.cover?.id, 678)
+        XCTAssertEqual(lists.items.first?.containsWork, true)
+        XCTAssertEqual(lists.items.first?.shareURL.absoluteString, "https://pixshaft.com/artlists/12")
+        let work = try JSONDecoder().decode(Illust.self, from: Data(#"{"id":3,"restrict":1,"is_mypixiv_only":true}"#.utf8))
+        XCTAssertEqual(work.restrict, 1)
+        XCTAssertEqual(work.isMypixivOnly, true)
     }
 }

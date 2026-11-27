@@ -200,6 +200,12 @@ enum BookmarkMirrorQuery {
         )
     }
 
+    static func targetIDs(_ filter: BookmarkFilter) -> SQLQuery {
+        var args: [SQLValue] = []
+        let whereClause = buildWhere(filter, &args)
+        return SQLQuery(sql: "SELECT targetId FROM \(rowsTable) WHERE \(whereClause) ORDER BY \(orderClause(filter))", args: args)
+    }
+
     static func count(_ filter: BookmarkFilter) -> SQLQuery {
         var args: [SQLValue] = []
         let whereClause = buildWhere(filter, &args)

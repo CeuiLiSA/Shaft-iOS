@@ -385,7 +385,7 @@ struct PlazaOrientedZoomView: View {
     }
 }
 
-private struct PlazaZoomPage: View {
+struct PlazaZoomPage: View {
     let url: URL?
     var refresh: () async -> Void
     @State private var source: TileImageSource?

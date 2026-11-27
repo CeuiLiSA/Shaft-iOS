@@ -26,6 +26,16 @@ struct BookmarkLibraryView: View {
     @State private var searchText = ""
     @State private var searchTask: Task<Void, Never>?
     @State private var showFilter = false
+    @State private var cleanup = MirrorCleanupQueue.shared
+    @State private var cleanupPlan: CleanupPlan?
+    @State private var preparingCleanup = false
+    @State private var showCleanupConfirmation = false
+    @State private var cleanupQueryError: String?
+
+    private struct CleanupPlan {
+        let filter: BookmarkFilter
+        let ids: [Int64]
+    }
 
     /// 触发换条件时列表所处的「代号」。等到提交上来的代号**变了**（= 新一代真的落地了）
     /// 才把列表拨回顶部，见 `applyFilterChange` / `onListCommitted`。
@@ -63,6 +73,7 @@ struct BookmarkLibraryView: View {
                     syncBanner
                     searchField
                     chipRow
+                    cleanupBanner
                     listBody
                     footer
                 }
@@ -128,6 +139,18 @@ struct BookmarkLibraryView: View {
         // 进度条上的「已 N 件」跟着镜像行数走；顺带在这里判「屏幕上的内容是不是已经过期」
         // ——必须挂在 totalCount 上而不是 ownerCount 上，因为后者发射时 refreshCounts 才刚启动。
         .onChange(of: vm.totalCount) { _, _ in refreshIfStale() }
+        .alert(l10n.t(profile.cleanupConfirmTitle), isPresented: $showCleanupConfirmation, presenting: cleanupPlan) { plan in
+            Button(l10n.t(.actionCancel), role: .cancel) {}
+            Button(l10n.t(.bulkBookmarkConfirmGo), role: .destructive) {
+                guard vm.isShelfComplete, vm.filter == plan.filter else { return }
+                cleanup.enqueue(shelf: vm.shelf, ids: plan.ids)
+            }
+        } message: { plan in
+            Text(l10n.t(profile.cleanupConfirmMessage, BookmarkLibraryFormat.count(plan.ids.count), cleanupDuration(plan.ids.count)))
+        }
+        .onChange(of: cleanup.state) { _, state in
+            if case .finished = state, cleanup.shelf == vm.shelf { applyFilterChange() }
+        }
         // 条件被别处清空了（筛选面板里的「清空」），搜索框要跟着空掉。只做「清空」这一个方向：
         // 绝不拿 filter 去覆盖用户正在敲的内容。
         .onChange(of: vm.filter.keyword) { _, keyword in
@@ -174,6 +197,22 @@ struct BookmarkLibraryView: View {
 
     private var overflowMenu: some View {
         Menu {
+            if contentType == .illust {
+                Button { pushRoute(.artlists(mine: true)) } label: {
+                    Label(l10n.t(.artlistMineTitle), systemImage: "rectangle.stack")
+                }
+            }
+            if vm.isShelfComplete {
+                Button(role: .destructive) {
+                    if vm.updateFilter({ $0.validity = .invalidOnly }) {
+                        applyFilterChange()
+                    } else {
+                        prepareCleanup()
+                    }
+                } label: {
+                    Label(l10n.t(profile.cleanupAction), systemImage: "trash")
+                }
+            }
             // 「原始收藏列表」是留给「我要看服务端原本的样子」的退路：本页展示的是本地镜像
             //（顺序是本地重排的，内容取的是镜像时冻结的快照）。
             Button {
@@ -328,6 +367,11 @@ struct BookmarkLibraryView: View {
                 ) {
                     showFilter = true
                 }
+                BookmarkChip(label: l10n.t(profile.invalidChip), activated: filter.validity == .invalidOnly) {
+                    if vm.updateFilter({ $0.validity = filter.validity == .invalidOnly ? .any : .invalidOnly }) {
+                        applyFilterChange()
+                    }
+                }
                 // 「清空」只在真有东西可清时出现：常驻一个永远灰着的按钮只是噪音
                 if filter.hasAnyCondition {
                     BookmarkChip(label: l10n.t(.bookmarkChipClear), activated: false) {
@@ -340,6 +384,99 @@ struct BookmarkLibraryView: View {
             .padding(.horizontal, 16)
         }
         .padding(.top, 10)
+    }
+
+    @ViewBuilder
+    private var cleanupBanner: some View {
+        let displayingInvalid = vm.filter.validity == .invalidOnly
+        let belongsHere = cleanup.shelf == vm.shelf
+        if vm.isShelfComplete && (displayingInvalid || belongsHere) {
+            if cleanup.remaining > 0 {
+                let subtitle: LocalizedKey = switch cleanup.state {
+                case .cooling: .libraryCleanupQueueCooling
+                case .suspended: .libraryCleanupQueueSuspended
+                default: .libraryCleanupQueueHint
+                }
+                cleanupCard(l10n.t(.libraryCleanupQueueRunning, BookmarkLibraryFormat.count(cleanup.remaining)), subtitle: l10n.t(subtitle)) {
+                    if cleanup.state == .running { ProgressView().controlSize(.small) }
+                }
+            } else if belongsHere, case .finished(let failed) = cleanup.state {
+                cleanupCard(failed == 0 ? l10n.t(.libraryCleanupDone) : l10n.t(.bulkBookmarkSomeFailedFmt, BookmarkLibraryFormat.count(failed))) {
+                    Button(l10n.t(.stSure)) { cleanup.clearOutcome() }
+                        .buttonStyle(.borderless)
+                }
+            } else if displayingInvalid, let count = vm.resultCount, count > 0 {
+                cleanupCard(l10n.t(profile.cleanupTitle, BookmarkLibraryFormat.count(count)), subtitle: cleanupQueryError ?? l10n.t(.libraryCleanupReadySubtitle)) {
+                    Button(action: prepareCleanup) {
+                        Text(l10n.t(profile.cleanupAction))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.v3Danger)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                            .background(Theme.v3Danger.opacity(0.12), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(preparingCleanup)
+                }
+            }
+        }
+    }
+
+    private func cleanupCard<Action: View>(
+        _ title: String, subtitle: String? = nil, @ViewBuilder action: () -> Action
+    ) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                cleanupLabels(title, subtitle: subtitle).fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
+                action()
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                cleanupLabels(title, subtitle: subtitle)
+                action()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Theme.v3Surface1, in: .rect(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Theme.v3PageDivider, lineWidth: 0.5))
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+    }
+
+    private func cleanupLabels(_ title: String, subtitle: String?) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.v3Text1)
+            if let subtitle {
+                Text(subtitle).font(.caption).foregroundStyle(Theme.v3Text2)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func prepareCleanup() {
+        guard !preparingCleanup, cleanup.remaining == 0, vm.isShelfComplete,
+              vm.filter.validity == .invalidOnly else { return }
+        let filter = vm.filter
+        preparingCleanup = true
+        cleanupQueryError = nil
+        Task {
+            defer { preparingCleanup = false }
+            do {
+                let ids = try await BookmarkLibraryRepo.targetIDs(filter).filter { $0 > 0 }
+                guard vm.filter == filter, vm.isShelfComplete, cleanup.remaining == 0, !ids.isEmpty else { return }
+                cleanupPlan = CleanupPlan(filter: filter, ids: ids)
+                showCleanupConfirmation = true
+            } catch {
+                cleanupQueryError = l10n.t(.nrMsgOpFailed)
+            }
+        }
+    }
+
+    private func cleanupDuration(_ count: Int) -> String {
+        let seconds = count * MirrorCleanupQueue.gapSeconds
+        if seconds < 60 { return String(format: l10n.t(.libraryCleanupDurationSeconds), seconds) }
+        return String(format: l10n.t(.libraryCleanupDurationMinutes), (seconds + 59) / 60)
     }
 
     // MARK: 列表

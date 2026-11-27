@@ -264,21 +264,88 @@ enum NovelTextCache {
 
 // MARK: - ReaderProgressStore
 
-/// Reading progress, keyed like upstream MMKV "novel_reader_v3_progress"
-/// (`char_$id` / `page_$id` / `total_$id` / `time_$id`).
-enum ReaderProgressStore {
-    private static let prefix = "nrv3_progress_"
-    private static var d: UserDefaults { .standard }
+@MainActor
+@Observable
+final class ReaderProgressStore {
+    static let shared = ReaderProgressStore()
+    private nonisolated static let prefix = "nrv3_progress_"
+    private nonisolated static let recordPrefix = prefix + "record_"
 
-    static func saveProgress(novelId: Int64, charIndex: Int, pageIndex: Int, totalPages: Int) {
-        d.set(charIndex, forKey: "\(prefix)char_\(novelId)")
-        d.set(pageIndex, forKey: "\(prefix)page_\(novelId)")
-        d.set(totalPages, forKey: "\(prefix)total_\(novelId)")
-        d.set(Date().timeIntervalSince1970, forKey: "\(prefix)time_\(novelId)")
+    struct Progress: Codable, Equatable, Sendable {
+        let charIndex: Int
+        let pageIndex: Int
+        let totalPages: Int
+        let scrollPercent: Int?
+
+        static func scrollPercent(for fraction: Double) -> Int {
+            guard fraction.isFinite, fraction > 0 else { return 0 }
+            return fraction >= 1 ? 100 : min(99, max(1, Int((fraction * 100).rounded())))
+        }
+
+        func readingPercent(textLength: Int?) -> Int? {
+            guard charIndex > 0 || pageIndex > 0 || (scrollPercent ?? 0) > 0 else { return nil }
+            if totalPages > 0 {
+                let page = min(max(pageIndex, 0), totalPages - 1) + 1
+                return Self.clamp(Double(page) * 100 / Double(totalPages))
+            }
+            if let scrollPercent { return min(max(scrollPercent, 1), 100) }
+            if let textLength, textLength > 0 { return Self.clamp(Double(charIndex) * 100 / Double(textLength)) }
+            return nil
+        }
+
+        private static func clamp(_ raw: Double) -> Int { Int(min(max(raw, 1), 100)) }
     }
 
-    static func loadCharIndex(novelId: Int64) -> Int {
-        d.integer(forKey: "\(prefix)char_\(novelId)")
+    private var records: [Int64: Progress] = [:]
+    @ObservationIgnored private var warmed = false
+    @ObservationIgnored private var warming = false
+
+    func warmUp() async {
+        guard !warmed, !warming else { return }
+        warming = true
+        let stored = await Task.detached(priority: .utility) { Self.scanDefaults() }.value
+        records.merge(stored) { current, _ in current }
+        warmed = true
+        warming = false
+    }
+
+    func readingPercent(novelId: Int64, textLength: Int?) -> Int? {
+        records[novelId]?.readingPercent(textLength: textLength)
+    }
+
+    func load(novelId: Int64) -> Progress? {
+        if let cached = records[novelId] { return cached }
+        guard !warmed else { return nil }
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: "\(Self.recordPrefix)\(novelId)"),
+           let progress = try? JSONDecoder().decode(Progress.self, from: data) { return progress }
+        guard defaults.object(forKey: "\(Self.prefix)char_\(novelId)") != nil else { return nil }
+        return Progress(charIndex: defaults.integer(forKey: "\(Self.prefix)char_\(novelId)"),
+                        pageIndex: defaults.integer(forKey: "\(Self.prefix)page_\(novelId)"),
+                        totalPages: defaults.integer(forKey: "\(Self.prefix)total_\(novelId)"), scrollPercent: nil)
+    }
+
+    func save(novelId: Int64, progress: Progress) {
+        guard records[novelId] != progress, let data = try? JSONEncoder().encode(progress) else { return }
+        records[novelId] = progress
+        UserDefaults.standard.set(data, forKey: "\(Self.recordPrefix)\(novelId)")
+    }
+
+    private nonisolated static func scanDefaults() -> [Int64: Progress] {
+        let values = UserDefaults.standard.dictionaryRepresentation()
+        let oldPrefix = prefix + "char_"
+        var found: [Int64: Progress] = [:]
+        for (key, value) in values where key.hasPrefix(oldPrefix) {
+            guard let id = Int64(key.dropFirst(oldPrefix.count)), let char = value as? Int else { continue }
+            found[id] = Progress(charIndex: char, pageIndex: values["\(prefix)page_\(id)"] as? Int ?? 0,
+                                 totalPages: values["\(prefix)total_\(id)"] as? Int ?? 0, scrollPercent: nil)
+        }
+        for (key, value) in values where key.hasPrefix(recordPrefix) {
+            guard let id = Int64(key.dropFirst(recordPrefix.count)), let data = value as? Data,
+                  let progress = try? JSONDecoder().decode(Progress.self, from: data) else { continue }
+            found[id] = progress
+        }
+        return found
     }
 }
 

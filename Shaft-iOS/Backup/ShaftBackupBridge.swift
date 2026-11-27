@@ -2,7 +2,7 @@ import Foundation
 
 enum ShaftBackupBridge {
     private static let retainedSettingsKey = "shaft_backup_android_settings_v1"
-    private static let retainedAuthorsKey = "shaft_backup_pinned_authors_v1"
+    static let retainedAuthorsKey = "shaft_backup_pinned_authors_v1"
     private static let retainedDownloadKey = "shaft_backup_android_download_v1"
     private static let localFields: Set<String> = ["aiTranslateApiKey", "aria2RpcSecret", "moonAppliedVersions",
                                                    "cloudHistoryConsentShown", "cloudHistoryBackfillDoneUid"]
@@ -34,15 +34,14 @@ enum ShaftBackupBridge {
         for (ids, type) in [(mute.mutedIllustIDs, 1), (mute.mutedNovelIDs, 2), (mute.mutedUserIDs, 3)] {
             mutes += try ids.sorted().map { try row($0, type: type, payload: ["id": .integer($0)]) }
         }
-        var searches = SearchHistoryStore.shared.entries.map { entry in
-            BackupSearchRow(id: ShaftBackupCodec.javaHash(entry.keyword) &+ Int32(entry.kind.rawValue), keyword: entry.keyword,
-                            searchTime: milliseconds(entry.searchTime), searchType: entry.kind.rawValue, pinned: false, previewIllustsJson: nil)
-        }
+        var searches = try SearchHistoryStore.shared.entries.map(searchRow)
         searches += try PinnedTagsStore.shared.tags.map { tag in
             let works = tag.previewURLs.map { url in
                 BackupValue.object(["id": .integer(0), "image_urls": .object(["square_medium": .string(url), "medium": .string(url)])])
             }
-            let preview: [String: BackupValue] = ["tag": .string(tag.name), "resp": .object(["illusts": .array(works)])]
+            var tagData: [String: BackupValue] = ["name": .string(tag.name)]
+            if let translated = tag.translatedName { tagData["translated_name"] = .string(translated) }
+            let preview: [String: BackupValue] = ["tag": .object(tagData), "resp": .object(["illusts": .array(works)])]
             return BackupSearchRow(id: ShaftBackupCodec.javaHash(tag.name), keyword: tag.name, searchTime: milliseconds(tag.pinnedAt),
                                    searchType: 0, pinned: true,
                                    previewIllustsJson: String(decoding: try ShaftBackupCodec.encoder().encode(preview), as: UTF8.self))
@@ -60,11 +59,28 @@ enum ShaftBackupBridge {
             }
             return BackupHistoryRow(illustID: entry.id, illustJson: payload, time: milliseconds(entry.viewedAt), type: entry.kind == .novel ? 1 : 0)
         }
-        let authors = defaults.data(forKey: retainedAuthorsKey).flatMap { try? JSONDecoder().decode([BackupValue].self, from: $0) }
+        let retained = defaults.data(forKey: retainedAuthorsKey)
+            .flatMap { try? JSONDecoder().decode([BackupValue].self, from: $0) } ?? []
+        let authors = try PinnedAuthorsStore.shared.authors.map { try $0.backupRow() }
+            + retained.filter { PinnedAuthor(backup: $0) == nil }
         return ShaftBackup(settings: common, muteEntityList: mutes, searchEntityList: searches,
                            illustHistoryEntityList: includeHistory ? historyRows : nil, pinnedUserEntityList: authors,
                            downloadConfigV3: try downloadConfig(), shaftIOS: .init(version: 1, settings: native,
                                                                                  history: includeHistory ? history : nil))
+    }
+
+    static func searchRow(_ entry: SearchHistoryEntry) throws -> BackupSearchRow {
+        let preview: String?
+        if let translated = entry.translatedName, !translated.isEmpty {
+            let payload: [String: BackupValue] = ["tag": .object([
+                "name": .string(entry.keyword), "translated_name": .string(translated),
+            ])]
+            preview = String(decoding: try ShaftBackupCodec.encoder().encode(payload), as: UTF8.self)
+        } else {
+            preview = nil
+        }
+        return BackupSearchRow(id: ShaftBackupCodec.javaHash(entry.keyword) &+ Int32(entry.kind.rawValue), keyword: entry.keyword,
+                               searchTime: milliseconds(entry.searchTime), searchType: entry.kind.rawValue, pinned: false, previewIllustsJson: preview)
     }
 
     struct Prepared: Sendable {
@@ -76,6 +92,7 @@ enum ShaftBackupBridge {
         var searches: [SearchHistoryEntry] = []
         var pins: [PinnedTag] = []
         var history: [HistoryStore.Entry] = []
+        var authors: [PinnedAuthor] = []
         var retainedSettings: Data?
         var retainedAuthors: Data?
         var downloadConfig: String?
@@ -122,15 +139,17 @@ enum ShaftBackupBridge {
         for row in backup.searchEntityList ?? [] {
             guard let keyword = row.keyword?.trimmingCharacters(in: .whitespacesAndNewlines), !keyword.isEmpty else { continue }
             let date = Date(timeIntervalSince1970: Double(row.searchTime ?? 0) / 1000)
+            let preview = json(row.previewIllustsJson)
+            let translation = preview?["tag"]?.object?["translated_name"]?.text
             if row.pinned == true {
-                let previews = json(row.previewIllustsJson)?["resp"]?.object?["illusts"]
+                let previews = preview?["resp"]?.object?["illusts"]
                 let urls: [String]
                 if case .array(let works) = previews {
                     urls = works.compactMap { $0.object?["image_urls"]?.object?["square_medium"]?.text }
                 } else { urls = [] }
-                result.pins.append(PinnedTag(name: keyword, translatedName: nil, previewURLs: Array(urls.prefix(3)), pinnedAt: date))
+                result.pins.append(PinnedTag(name: keyword, translatedName: translation, previewURLs: Array(urls.prefix(3)), pinnedAt: date))
             } else if let kind = SearchHistoryKind(rawValue: row.searchType ?? 0) {
-                result.searches.append(SearchHistoryEntry(keyword: keyword, kind: kind, searchTime: date))
+                result.searches.append(SearchHistoryEntry(keyword: keyword, kind: kind, searchTime: date, translatedName: translation))
             }
         }
         result.history = backup.shaftIOS?.history ?? []
@@ -147,7 +166,10 @@ enum ShaftBackupBridge {
                                         viewedAt: Date(timeIntervalSince1970: Double(row.time ?? 0) / 1000), sourceJSON: row.illustJson))
         }
         if let settings = backup.settings { result.retainedSettings = try ShaftBackupCodec.encoder().encode(sanitized(settings)) }
-        if let authors = backup.pinnedUserEntityList { result.retainedAuthors = try ShaftBackupCodec.encoder().encode(authors) }
+        if let authors = backup.pinnedUserEntityList {
+            result.authors = authors.compactMap(PinnedAuthor.init(backup:))
+            result.retainedAuthors = try ShaftBackupCodec.encoder().encode(authors.filter { PinnedAuthor(backup: $0) == nil })
+        }
         result.downloadConfig = backup.downloadConfigV3
         if let download = json(backup.downloadConfigV3) {
             if backup.shaftIOS?.settings?["st_pageIndexFrom1"] == nil, let page = download["pageIndexFrom1"]?.boolean { result.nativeSettings["st_pageIndexFrom1"] = .bool(page) }
@@ -171,13 +193,14 @@ enum ShaftBackupBridge {
         mute.mergeBackup(users: prepared.mutedUsers, tags: prepared.mutedTags, illusts: prepared.mutedIllusts, novels: prepared.mutedNovels)
         SearchHistoryStore.shared.mergeBackup(prepared.searches)
         PinnedTagsStore.shared.mergeBackup(prepared.pins)
+        if !prepared.authors.isEmpty { PinnedAuthorsStore.shared.merge(prepared.authors) }
         _ = HistoryStore.shared.merge(prepared.history)
         if let data = prepared.retainedSettings { defaults.set(data, forKey: retainedSettingsKey) }
         if let data = prepared.retainedAuthors { defaults.set(data, forKey: retainedAuthorsKey) }
         if let config = prepared.downloadConfig { defaults.set(config, forKey: retainedDownloadKey) }
     }
 
-    private static func milliseconds(_ date: Date) -> Int64 {
+    static func milliseconds(_ date: Date) -> Int64 {
         let value = date.timeIntervalSince1970 * 1000
         guard value.isFinite, value > Double(Int64.min), value < Double(Int64.max) else { return 0 }
         return Int64(value)

@@ -32,6 +32,7 @@ final class AppSettingsStore {
     var filterRankBookmarked = true { didSet { save(filterRankBookmarked, "st_filterRankBookmarked") } }
     var filterInvalidBookmarks = false { didSet { save(filterInvalidBookmarks, "st_filterInvalidBookmarks") } }
     var deleteAIIllust = false { didSet { save(deleteAIIllust, "st_deleteAIIllust") } }
+    var translateTargetLanguage = "" { didSet { save(translateTargetLanguage, "st_translateTargetLanguage") } }
     var aiBlockExemptAuthorIds: [Int64] = [] { didSet { save(aiBlockExemptAuthorIds, "st_aiBlockExemptAuthorIds") } }
     var aiBlockExemptDisabledIds: Set<Int64> = [] { didSet { save(aiBlockExemptDisabledIds.sorted(), "st_aiBlockExemptDisabledIds") } }
     var toastDownloadResult = true { didSet { save(toastDownloadResult, "st_toastDownloadResult") } }
@@ -79,6 +80,7 @@ final class AppSettingsStore {
     var illustListLayout = 0 { didSet { save(illustListLayout, "st_illustListLayout") } }
     var showIllustCardBookmarkButton = true { didSet { save(showIllustCardBookmarkButton, "st_showIllustCardBookmarkButton") } }
     var scrollEdgeHapticEnable = true { didSet { save(scrollEdgeHapticEnable, "st_scrollEdgeHapticEnable") } }
+    var tabletDetailSwapSides = false { didSet { save(tabletDetailSwapSides, "st_tabletDetailSwapSides") } }
     var imageReadTimeoutSeconds = 0 { didSet { save(imageReadTimeoutSeconds, "st_imageReadTimeoutSeconds") } }
     var imageLoadRetryOnStall = false { didSet { save(imageLoadRetryOnStall, "st_imageLoadRetryOnStall") } }
     var mutedDownloadToasts: Set<String> = [] { didSet { save(Array(mutedDownloadToasts).sorted(), "st_mutedDownloadToasts") } }
@@ -182,6 +184,7 @@ final class AppSettingsStore {
         illustListLayout = int("st_illustListLayout", 0)
         showIllustCardBookmarkButton = bool("st_showIllustCardBookmarkButton", true)
         scrollEdgeHapticEnable = bool("st_scrollEdgeHapticEnable", true)
+        tabletDetailSwapSides = bool("st_tabletDetailSwapSides", false)
         imageReadTimeoutSeconds = int("st_imageReadTimeoutSeconds", 0)
         imageLoadRetryOnStall = bool("st_imageLoadRetryOnStall", false)
         mutedDownloadToasts = Set(defaults.stringArray(forKey: "st_mutedDownloadToasts") ?? [])
@@ -219,6 +222,7 @@ final class AppSettingsStore {
         useCustomLongPressReset = bool("st_useCustomLongPressReset", false)
         isFirebaseEnable = bool("st_isFirebaseEnable", true)
         showChatRoomPushBanner = bool("st_showChatRoomPushBanner", false)
+        translateTargetLanguage = normalizedTranslationTarget(string("st_translateTargetLanguage", "")) ?? ""
     }
 
     private func bool(_ key: String, _ fallback: Bool) -> Bool {

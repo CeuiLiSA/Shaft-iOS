@@ -133,6 +133,8 @@ struct Illust: Codable, Hashable, Sendable, Identifiable {
     var visible: Bool? = nil
     var isMuted: Bool? = nil
     var sanityLevel: Int? = nil
+    var restrict: Int? = nil
+    var isMypixivOnly: Bool? = nil
 
     /// Non-persisted decoration (NOT in the pixiv payload / not Codable): the
     /// shaft-api-v2 trending score / bookmark count, rendered as a "▲ N" pill on
@@ -141,7 +143,8 @@ struct Illust: Codable, Hashable, Sendable, Identifiable {
     var trendingScore: Double? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, title, caption, type
+        case id, title, caption, type, restrict
+        case isMypixivOnly = "is_mypixiv_only"
         case imageUrls = "image_urls"
         case user, tags
         case pageCount = "page_count"

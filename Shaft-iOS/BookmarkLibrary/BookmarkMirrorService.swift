@@ -231,7 +231,7 @@ actor BookmarkMirrorService {
     func onUserFollowed(_ user: PixivUser, restrict: MirrorRestrict) async {
         let preview = UserPreview(user: BookmarkMirrorMapper.withFollowed(user, true), illusts: [], novels: [], isMuted: nil)
         await upsertLocally(contentType: .user, targetId: user.id, restrict: restrict) { shelf, seq, generation, now in
-            BookmarkMirrorMapper.fromUserPreview(shelf: shelf, preview: preview, bookmarkSeq: seq, generation: generation, now: now)
+            BookmarkMirrorMapper.fromUserPreview(shelf: shelf, preview: preview, bookmarkSeq: seq, generation: generation, now: now, previewLoaded: false)
         }
     }
 
@@ -242,13 +242,12 @@ actor BookmarkMirrorService {
     ///
     /// **不看功能开关**：删本地行不发请求，而开关关着时留下的行在重新打开后会一直冒充
     /// 「仍在收藏」（收藏库里还在），直到 14 天后的全量重扫才被发现。
-    func onUnbookmarked(contentType: MirrorContentType, targetId: Int64) async {
-        let uid = Self.loggedInUid()
+    func onUnbookmarked(contentType: MirrorContentType, targetId: Int64, ownerUid: Int64? = nil) async {
+        let uid = ownerUid ?? Self.loggedInUid()
         guard uid > 0 else { return }
         do {
-            let removed = try await db.deleteTarget(ownerUid: uid, contentType: contentType.code, targetId: targetId)
+            let removed = try await db.removeTarget(ownerUid: uid, contentType: contentType, targetId: targetId)
             if removed > 0 {
-                try await db.deleteTargetTags(shelfKeys: Self.shelfKeysOf(uid: uid, contentType: contentType), targetId: targetId)
                 mirrorLog.debug("本地取消收藏：\(contentType.tag, privacy: .public)#\(targetId) 已从镜像移除(\(removed) 行)")
                 await publish()
             }
@@ -281,8 +280,7 @@ actor BookmarkMirrorService {
             // **删除必须在「目标书架是否注册」之前无条件做**：只镜像了公开收藏的用户把某张图
             // 改成悄悄收藏时，目标（悄悄）书架没注册，可写的行确实没有——但公开那一行已经
             // 不成立了，早退会把它留在库里，直到 14 天后的全量重扫才发现。
-            try await db.deleteTarget(ownerUid: uid, contentType: contentType.code, targetId: targetId)
-            try await db.deleteTargetTags(shelfKeys: shelfKeys, targetId: targetId)
+            _ = try await db.removeTarget(ownerUid: uid, contentType: contentType, targetId: targetId)
 
             // 目标书架没开镜像：删掉旧行就是全部该做的事。
             guard let state = try await db.findState(shelfKey: shelf.key) else {
@@ -434,6 +432,8 @@ actor BookmarkMirrorService {
 
         await awaitRateLimitWindow(shelf)
 
+        let pageID = await db.startRemotePage(for: shelf)
+        defer { Task { await db.endRemotePage(pageID) } }
         let startedAt = Self.nowMs()
         let fetched: Result<FetchedPage, Error>
         do {
@@ -468,7 +468,7 @@ actor BookmarkMirrorService {
         }
 
         let now = Self.nowMs()
-        let written = try await writePage(shelf, state: state, run: run, page: page, now: now)
+        let written = try await writePage(shelf, state: state, run: run, page: page, pageID: pageID, now: now)
 
         run.pagesDone = pageNo
         run.itemsSeen += page.items.count
@@ -515,6 +515,7 @@ actor BookmarkMirrorService {
         state: BookmarkMirrorStateEntity,
         run: MirrorRun,
         page: FetchedPage,
+        pageID: UUID,
         now: Int64
     ) async throws -> PageWriteResult {
         if page.items.isEmpty { return PageWriteResult(newCount: 0, headCursor: run.headCursor, backfillSeq: run.backfillSeq) }
@@ -524,7 +525,7 @@ actor BookmarkMirrorService {
 
         var backfillSeq = run.backfillSeq
         var headCursor = run.headCursor
-        var newCount = 0
+        var newIDs = Set<Int64>()
         var rows: [BookmarkMirrorEntity] = []
         rows.reserveCapacity(page.items.count)
         var tags: [BookmarkMirrorTagEntity] = []
@@ -539,20 +540,20 @@ actor BookmarkMirrorService {
                 // 首次全量：从 0 往下发（0, -1, -2 …），于是 DESC = 官方顺序、ASC = 倒序
                 seq = backfillSeq
                 backfillSeq -= 1
-                newCount += 1
+                newIDs.insert(item.id)
             } else {
                 // 增量/重扫里遇到的真·新收藏：从本轮号段顶往下发，先遇到的（更新的）拿更大的号
                 seq = headCursor
                 headCursor -= 1
-                newCount += 1
+                newIDs.insert(item.id)
             }
             let built = item.toRow(seq: seq, generation: state.generation, now: now)
             rows.append(built.row)
             tags.append(contentsOf: built.tags)
         }
 
-        try await db.writePage(rows: rows, tags: tags)
-        return PageWriteResult(newCount: newCount, headCursor: headCursor, backfillSeq: backfillSeq)
+        let written = try await db.writeRemotePage(pageID, rows: rows, tags: tags)
+        return PageWriteResult(newCount: written.intersection(newIDs).count, headCursor: headCursor, backfillSeq: backfillSeq)
     }
 
     private func persistProgress(

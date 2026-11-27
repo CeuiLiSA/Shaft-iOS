@@ -21,6 +21,7 @@ struct SearchHistoryEntry: Codable, Hashable, Identifiable, Sendable {
     let keyword: String
     let kind: SearchHistoryKind
     var searchTime: Date
+    var translatedName: String? = nil
 
     var id: String { "\(kind.rawValue):\(keyword)" }
 }
@@ -36,12 +37,12 @@ final class SearchHistoryStore {
 
     private let key = "search_history_v2"
     private let legacyKey = "search_history_v1"
-    /// Upstream shows the 50 most recent unpinned rows.
-    private let cap = 50
     private let defaults = UserDefaults.standard
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
 
     /// Newest first.
-    var entries: [SearchHistoryEntry] = []
+    private(set) var entries: [SearchHistoryEntry] = []
+    var recentEntries: ArraySlice<SearchHistoryEntry> { entries.prefix(50) }
 
     init() {
         if let data = defaults.data(forKey: key),
@@ -54,19 +55,25 @@ final class SearchHistoryStore {
                 SearchHistoryEntry(keyword: term, kind: .keyword,
                                    searchTime: now.addingTimeInterval(-Double(i)))
             }
-            save()
-            defaults.removeObject(forKey: legacyKey)
+            if let migrated = try? JSONEncoder().encode(entries) {
+                defaults.set(migrated, forKey: key)
+                defaults.removeObject(forKey: legacyKey)
+            }
         }
     }
 
     /// Insert-or-refresh (`insertSearchHistory` → `REPLACE` on the id): the row
     /// moves to the front with a fresh timestamp.
-    func record(_ term: String, kind: SearchHistoryKind = .keyword) {
+    func record(_ term: String, kind: SearchHistoryKind = .keyword, translatedName: String? = nil) {
         let t = term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
-        entries.removeAll { $0.keyword == t && $0.kind == kind }
-        entries.insert(SearchHistoryEntry(keyword: t, kind: kind, searchTime: Date()), at: 0)
-        if entries.count > cap { entries.removeLast(entries.count - cap) }
+        var translation = translatedName
+        entries.removeAll { entry in
+            guard entry.keyword == t, entry.kind == kind else { return false }
+            translation = translation ?? entry.translatedName
+            return true
+        }
+        entries.insert(SearchHistoryEntry(keyword: t, kind: kind, searchTime: Date(), translatedName: translation), at: 0)
         save()
     }
 
@@ -78,7 +85,8 @@ final class SearchHistoryStore {
     /// `deleteAllUnpinned` — pinned tags are untouched.
     func clear() {
         entries.removeAll()
-        save()
+        saveTask?.cancel()
+        defaults.set(Data("[]".utf8), forKey: key)
     }
 
     func mergeBackup(_ imported: [SearchHistoryEntry]) {
@@ -87,13 +95,18 @@ final class SearchHistoryStore {
             if let old = merged[entry.id], old.searchTime >= entry.searchTime { continue }
             merged[entry.id] = entry
         }
-        entries = Array(merged.values.sorted { $0.searchTime > $1.searchTime }.prefix(cap))
+        entries = merged.values.sorted { $0.searchTime > $1.searchTime }
         save()
     }
 
     private func save() {
-        if let data = try? JSONEncoder().encode(entries) {
-            defaults.set(data, forKey: key)
+        saveTask?.cancel()
+        let snapshot = entries
+        saveTask = Task {
+            do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+            let data = await Task.detached(priority: .utility) { try? JSONEncoder().encode(snapshot) }.value
+            guard !Task.isCancelled, let data else { return }
+            self.defaults.set(data, forKey: self.key)
         }
     }
 }

@@ -18,6 +18,7 @@ struct BulkSelectView: View {
 
     @State private var selected: Set<Int64>
     @State private var toast: String?
+    @State private var artlistSelection: ArtlistSelection?
 
     init(illusts: [Illust]) {
         // Dedupe by id (a list can repeat across pages) while keeping order.
@@ -34,21 +35,17 @@ struct BulkSelectView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack(alignment: .bottom) {
-                ScrollView {
-                    LazyVGrid(columns: columns, spacing: 6) {
-                        ForEach(illusts) { illust in
-                            BulkCell(illust: illust, selected: selected.contains(illust.id)) {
-                                toggle(illust.id)
-                            }
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: 6) {
+                    ForEach(illusts) { illust in
+                        BulkCell(illust: illust, selected: selected.contains(illust.id)) {
+                            toggle(illust.id)
                         }
                     }
-                    .padding(8)
-                    .padding(.bottom, 76)   // clear the bottom bar
                 }
-
-                bottomBar
+                .padding(8)
             }
+            .nativeScrollBar(.bottom) { bottomBar }
             .navigationTitle(l10n.t(.dlBulkTitle))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -87,6 +84,9 @@ struct BulkSelectView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: toast)
+            .sheet(item: $artlistSelection) { selection in
+                NavigationStack { ArtlistCatalogView(isMine: true, selection: selection) }
+            }
         }
     }
 
@@ -112,9 +112,16 @@ struct BulkSelectView: View {
             }
             .buttonStyle(.plain)
             .disabled(selected.isEmpty)
+            Button {
+                artlistSelection = ArtlistSelection(workIDs: selectedIllusts.map(\.id))
+            } label: {
+                Text(String(format: l10n.t(.artlistBulkAdd), selected.count))
+            }
+            .buttonStyle(ArtlistActionStyle())
+            .disabled(selected.isEmpty || selected.count > 1000)
         }
         .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 10)
-        .background(.bar)
+        .background(Theme.v3Bg.opacity(0.95))
     }
 
     private func toggle(_ id: Int64) {

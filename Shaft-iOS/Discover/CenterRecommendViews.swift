@@ -439,6 +439,9 @@ private struct RankNovelHeroCard: View {
         }
         .frame(width: heroSide, height: heroSide)
         .background(Theme.v3Surface2)
+        .overlay(alignment: .topLeading) {
+            NovelReadingProgressBadge(novel: novel, compact: true).padding(8)
+        }
         .overlay(alignment: .topTrailing) {
             // bg_v3_rank_novel_pill: word-count capsule, #66000000, top-right 8dp.
             Text(l10n.t(.novelWordCountFmt, "\(novel.textLength ?? 0)"))

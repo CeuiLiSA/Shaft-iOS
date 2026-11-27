@@ -48,6 +48,9 @@ struct MoreView: View {
                     NavigationLink(value: AppRoute.userFollowing(userId: me.id)) {
                         Label(l10n.t(.profileFollowing), systemImage: "person.2")
                     }
+                    NavigationLink(value: AppRoute.artlists(mine: true)) {
+                        Label(l10n.t(.artlistMineTitle), systemImage: "rectangle.stack")
+                    }
                 }
                 NavigationLink(value: AppRoute.watchlist) {
                     Label(l10n.t(.watchlistTitle), systemImage: "sparkles.tv")
@@ -56,7 +59,7 @@ struct MoreView: View {
                     Label(l10n.t(.novelMarkersTitle), systemImage: "bookmark")
                 }
                 NavigationLink(value: AppRoute.pinnedTags) {
-                    Label(l10n.t(.pinnedTagsTitle), systemImage: "pin")
+                    Label(l10n.t(.pinnedContent), systemImage: "pin")
                 }
                 NavigationLink(value: AppRoute.eventHistory) {
                     Label(l10n.t(.eventHistory), systemImage: "clock.arrow.circlepath")

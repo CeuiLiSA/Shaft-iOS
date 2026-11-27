@@ -149,8 +149,8 @@ private struct NovelReaderV3Screen: View {
             }
             .onChange(of: isLoaded) {
                 pushLayout(size: size, safe: safe)
-                if settings.readingDirection == .vertical {
-                    vm.jumpToCharIndex(vm.desiredCharIndex)
+                if isLoaded, settings.readingDirection == .vertical {
+                    vm.restoreVerticalProgress()
                 }
             }
             .onAppear {
@@ -165,9 +165,15 @@ private struct NovelReaderV3Screen: View {
         .task {
             vm.configureL10n { l10n.t($0) }
             vm.onOpenNovel = { openNovel($0) }
-            vm.translateTargetLang = { translateTargetLang(appTag: l10n.activeTag) }
+            let language = l10n
+            vm.translateTargetLang = {
+                translateTargetLang(appTag: language.activeTag, configured: AppSettingsStore.shared.translateTargetLanguage)
+            }
             ReaderJumpButton.labelFormat = { String(format: l10n.t(.nrJumpButtonFmt), $0) }
             await vm.loadIfNeeded()
+        }
+        .onChange(of: translateTargetLang(appTag: l10n.activeTag, configured: AppSettingsStore.shared.translateTargetLanguage)) {
+            vm.translationTargetChanged()
         }
         .onAppear {
             applyScreenEffects()
@@ -175,6 +181,9 @@ private struct NovelReaderV3Screen: View {
             syncTts()
         }
         .onDisappear { vm.flushPendingProgress() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { vm.flushPendingProgress() }
+        }
         .onChange(of: tts.playback) { syncTts() }
         .onChange(of: settings.ttsHighlight) { lastFollowedTtsRange = nil; syncTts() }
         .onChange(of: settings.ttsAutoPage) { lastFollowedTtsRange = nil; syncTts() }

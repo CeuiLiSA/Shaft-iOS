@@ -20,6 +20,7 @@ final class CardMenuCoordinator {
     var commentTarget: AppRoute.CommentTarget?
     var muteSheet: MuteSheetSeed?
     var illustBulkSeed: BulkSelectionSeed?
+    var artlistSelection: ArtlistSelection?
     var novelBulkSeed: NovelBulkSelectionSeed?
     var slideshowSeed: SlideshowSeed?
     var toast: String?
@@ -59,6 +60,9 @@ private struct CardMenuHostModifier: ViewModifier {
                 MuteTargetsSheet(tags: seed.tags, user: seed.user)
             }
             .sheet(isPresented: $coordinator.showIllustLayoutPicker) { IllustListLayoutPicker() }
+            .sheet(item: $coordinator.artlistSelection) { selection in
+                NavigationStack { ArtlistCatalogView(isMine: true, selection: selection) }
+            }
             .fullScreenCover(item: $coordinator.illustBulkSeed) { seed in
                 BulkSelectView(illusts: seed.illusts)
             }
@@ -137,6 +141,11 @@ struct IllustCardMenuItems: View {
             coordinator?.illustBulkSeed = BulkSelectionSeed(illusts: beans)
         } label: {
             Label(l10n.t(.bulkActionsEntry), systemImage: "checklist")
+        }
+        Button {
+            coordinator?.artlistSelection = ArtlistSelection(workIDs: [illust.id])
+        } label: {
+            Label(l10n.t(.artlistAdd), systemImage: "rectangle.stack.badge.plus")
         }
         Button {
             // `IllustDownload.downloadIllustAllPages` + `isAutoPostLikeWhenDownload`.

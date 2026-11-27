@@ -27,7 +27,15 @@ struct ContentView: View {
         .appLockPresentation(controller: appLock)
         .environment(onboarding)
         .environment(\.locale, onboarding.currentLocale)
-        .onOpenURL { url in ReferralLinkStore.shared.receive(url) }
+        .onOpenURL { url in
+            if let id = ArtlistChanges.linkID(url) { ArtlistChanges.shared.pendingLink = id }
+            else { ReferralLinkStore.shared.receive(url) }
+        }
+        .task { await ReaderProgressStore.shared.warmUp() }
+        .onChange(of: auth.token?.user?.id, initial: true) { _, uid in
+            MirrorCleanupQueue.shared.useAccount(uid)
+            ArtlistChanges.shared.viewerUID = uid ?? 0
+        }
         .task(id: phase == .active && network.isUnmetered) {
             guard phase == .active, network.isUnmetered else { return }
             await WebDAVBackupScheduler.shared.runIfDue()

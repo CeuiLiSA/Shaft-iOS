@@ -77,6 +77,7 @@ private enum SettingsCatalog {
         .init(id: "appLockTimeout", category: .account, title: .appLockTimeoutTitle, keywords: "lock timeout 锁 超时"),
         .init(id: "cardBookmarkButton", category: .appearance, title: .showIllustCardBookmarkButtonSetting, keywords: "heart bookmark 卡片 收藏 爱心"),
         .init(id: "scrollEdgeHaptic", category: .appearance, title: .settingsScrollEdgeHaptic, keywords: "scroll edge haptic 滚动 边缘 振动"),
+        .init(id: "tabletDetailSwapSides", category: .appearance, title: .tabletDetailSwapSides, keywords: "iPad tablet artwork right left 平板 详情 左右 互换"),
         // Appearance
         .init(id: "themeMode", category: .appearance, title: .stThemeMode, keywords: "theme dark light system 主题 深色 浅色"),
         .init(id: "themeColor", category: .appearance, title: .stThemeColor, keywords: "accent palette color 主题色 配色"),
@@ -162,6 +163,7 @@ private enum SettingsCatalog {
         .init(id: "bubbleDetector", category: .ai, title: .stBubbleModel, keywords: "bubble detector manga 气泡 检测 漫画"),
         .init(id: "ocr", category: .ai, title: .stOcrModel, keywords: "ocr text recognition 文字 识别 漫画"),
         .init(id: "aiTranslate", category: .ai, title: .stAITranslate, description: .stAITranslateHint, keywords: "openai translation api comment manga AI 翻译 评论 漫画"),
+        .init(id: "translateTargetLanguage", category: .ai, title: .translateTargetLanguageTitle, keywords: "target translation language 翻译 目标 语言"),
 
         // Data
         .init(id: "webdav", category: .data, title: .webdavSettingsTitle, description: .webdavSettingsEntryDesc, keywords: "webdav 坚果云 nextcloud pcloud NAS backup 备份 同步 自动备份"),
@@ -674,6 +676,8 @@ private struct SettingsCategoryView: View {
                 .settingRow("cardBookmarkButton", highlightID)
             hintToggle(l10n.t(.settingsScrollEdgeHaptic), l10n.t(.settingsScrollEdgeHapticDesc), isOn: $st.scrollEdgeHapticEnable)
                 .settingRow("scrollEdgeHaptic", highlightID)
+            hintToggle(l10n.t(.tabletDetailSwapSides), l10n.t(.tabletDetailSwapSidesDescription), isOn: $st.tabletDetailSwapSides)
+                .settingRow("tabletDetailSwapSides", highlightID)
             Toggle(l10n.t(.stShowNovelTags), isOn: $st.showNovelCardTags).settingRow("novelTags", highlightID)
             // Present on Android's category page but intentionally absent from
             // its SettingsCatalog, so it is likewise not searchable here.
@@ -869,6 +873,14 @@ private struct SettingsCategoryView: View {
                 .settingRow("ocr", highlightID)
             actionRow(l10n.t(.stAITranslate), hint: l10n.t(.stAITranslateHint), value: l10n.t(.stNotAvailable)) { showNotAvailable = true }
                 .settingRow("aiTranslate", highlightID)
+            Picker(l10n.t(.translateTargetLanguageTitle), selection: Bindable(st).translateTargetLanguage) {
+                Text(l10n.t(.translateTargetLanguageFollowApp)).tag("")
+                ForEach(AppLocales.supportedTags + ["id"], id: \.self) { tag in
+                    Text(tag == "id" ? "Bahasa Indonesia" : AppLocales.displayName(tag))
+                        .tag(translateTargetLang(appTag: tag))
+                }
+            }
+            .settingRow("translateTargetLanguage", highlightID)
         }
     }
 

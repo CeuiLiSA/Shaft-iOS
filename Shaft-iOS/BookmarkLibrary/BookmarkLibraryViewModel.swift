@@ -27,6 +27,10 @@ enum BookmarkLibraryRepo {
         try await db.rawCount(BookmarkMirrorQuery.count(filter))
     }
 
+    static func targetIDs(_ filter: BookmarkFilter) async throws -> [Int64] {
+        try await db.rawTargetIDs(BookmarkMirrorQuery.targetIDs(filter))
+    }
+
     static func tagFacets(_ filter: BookmarkFilter) async throws -> [BookmarkTagFacet] {
         let startedAt = Date()
         let facets = try await db.rawTagFacets(BookmarkMirrorQuery.tagFacets(filter, limit: tagFacetLimit))

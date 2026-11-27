@@ -41,6 +41,7 @@
 		E5F0588C6A5F75A3A35B1676 /* ShaftBackupBridge.swift */ = {isa = PBXBuildFile; fileRef = A8A9898AC05CB2F5B9E9AC30; };
 		6DB6B7F2EF4925B2E939EF92 /* BackupPreferenceSchema.swift */ = {isa = PBXBuildFile; fileRef = ECD21C9EC008E9B08E1F8310; };
 		480B43DC3C556DD4843FA7BD /* OctoberPortStrings.swift */ = {isa = PBXBuildFile; fileRef = E70AC7064373194DDA0CA6F7; };
+		2DAAD8DBB3654E1F95D89B24 /* NovemberPortStrings.swift */ = {isa = PBXBuildFile; fileRef = 0D362C3408CF41F1BC054D22; };
 		2CDC3F843BEA9B34985D48BC /* DownloadNotices.swift */ = {isa = PBXBuildFile; fileRef = 10082E654E21F1E271F4F619; };
 		600A2026ACCC95696FF3A869 /* AppLock.swift */ = {isa = PBXBuildFile; fileRef = A215A5CC37CAEC540B731EE0; };
 		5158B709F68651E96E918059 /* ScrollEdgeFeedback.swift */ = {isa = PBXBuildFile; fileRef = 6C4C1CB95D90AA958DA193B9; };
@@ -119,6 +120,7 @@
 		A1000000000000000000B1D4 /* BookmarkMirrorDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F1D4 /* BookmarkMirrorDatabase.swift */; };
 		A1000000000000000000B1D5 /* BookmarkShelfFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F1D5 /* BookmarkShelfFetcher.swift */; };
 		A1000000000000000000B1D6 /* BookmarkMirrorService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F1D6 /* BookmarkMirrorService.swift */; };
+		C0105542AB2F4F1A8BD9FEA9 /* MirrorCleanupQueue.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B155BCD9E4840BF88663DA4 /* MirrorCleanupQueue.swift */; };
 		A1000000000000000000B1D7 /* BookmarkMirrorReadyBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F1D7 /* BookmarkMirrorReadyBanner.swift */; };
 		A1000000000000000000B1D8 /* BookmarkLibraryViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F1D8 /* BookmarkLibraryViewModel.swift */; };
 		A1000000000000000000B1D9 /* BookmarkLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F1D9 /* BookmarkLibraryView.swift */; };
@@ -160,6 +162,7 @@
 		A1000000000000000000B034 /* UserListsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F034 /* UserListsViews.swift */; };
 		A1000000000000000000B035 /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F035 /* SearchView.swift */; };
 		A1000000000000000000B103 /* PinnedTagsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F103 /* PinnedTagsView.swift */; };
+		1A9397EBA73C4E82A993A921 /* PinnedContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 884534E69F4244338951BDFF /* PinnedContentView.swift */; };
 		A1000000000000000000B036 /* RankingDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F036 /* RankingDetailView.swift */; };
 		A1000000000000000000B037 /* DiscoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F037 /* DiscoverView.swift */; };
 		A1000000000000000000B038 /* WhatsNewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F038 /* WhatsNewView.swift */; };
@@ -174,6 +177,9 @@
 		A1000000000000000000B046 /* RecommendUsersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F046 /* RecommendUsersView.swift */; };
 		A1000000000000000000B047 /* LatestWorksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F047 /* LatestWorksView.swift */; };
 		A1000000000000000000B117 /* DiscoverDestinations.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F117 /* DiscoverDestinations.swift */; };
+		44F6915CFA294E5F99008263 /* ArtlistDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F00EC810687C4CA9BDF56632 /* ArtlistDetailView.swift */; };
+		F02F6177C5154227AB390DD2 /* ArtlistCatalogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 262542F898E14ABCA1FA5627 /* ArtlistCatalogView.swift */; };
+		7FAADC6A0B054FBFB54F6364 /* ArtlistService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E095A351AB24427B8A60697 /* ArtlistService.swift */; };
 		A1000000000000000000B048 /* WebArticleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F048 /* WebArticleView.swift */; };
 		A1000000000000000000B067 /* ProgressRing.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F067 /* ProgressRing.swift */; };
 		A1000000000000000000B0C1 /* BookmarkFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F0C1 /* BookmarkFeedback.swift */; };
@@ -233,6 +239,7 @@
 		A1000000000000000000B906 /* ChatThreadId.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F906 /* ChatThreadId.swift */; };
 		A1000000000000000000B907 /* ChatFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F907 /* ChatFrame.swift */; };
 		A1000000000000000000B908 /* ChatModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F908 /* ChatModels.swift */; };
+		D0ACABA41798493F98C058D6 /* ChatPhotos.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8610A9CD0ECC47BB87D8F11A /* ChatPhotos.swift */; };
 		A1000000000000000000B909 /* ShaftChatAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F909 /* ShaftChatAPI.swift */; };
 		A1000000000000000000B910 /* ShaftChatGateway.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F910 /* ShaftChatGateway.swift */; };
 		A1000000000000000000B911 /* ChatRoomListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F911 /* ChatRoomListView.swift */; };
@@ -288,6 +295,7 @@
 		A8A9898AC05CB2F5B9E9AC30 /* ShaftBackupBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Backup/ShaftBackupBridge.swift"; sourceTree = "<group>"; };
 		ECD21C9EC008E9B08E1F8310 /* BackupPreferenceSchema.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Backup/BackupPreferenceSchema.swift"; sourceTree = "<group>"; };
 		E70AC7064373194DDA0CA6F7 /* OctoberPortStrings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Localization/OctoberPortStrings.swift"; sourceTree = "<group>"; };
+		0D362C3408CF41F1BC054D22 /* NovemberPortStrings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Localization/NovemberPortStrings.swift"; sourceTree = "<group>"; };
 		10082E654E21F1E271F4F619 /* DownloadNotices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Download/DownloadNotices.swift"; sourceTree = "<group>"; };
 		A215A5CC37CAEC540B731EE0 /* AppLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "More/AppLock.swift"; sourceTree = "<group>"; };
 		6C4C1CB95D90AA958DA193B9 /* ScrollEdgeFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Common/ScrollEdgeFeedback.swift"; sourceTree = "<group>"; };
@@ -367,6 +375,7 @@
 		A1000000000000000000F1D4 /* BookmarkMirrorDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookmarkMirrorDatabase.swift; sourceTree = "<group>"; };
 		A1000000000000000000F1D5 /* BookmarkShelfFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookmarkShelfFetcher.swift; sourceTree = "<group>"; };
 		A1000000000000000000F1D6 /* BookmarkMirrorService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookmarkMirrorService.swift; sourceTree = "<group>"; };
+		0B155BCD9E4840BF88663DA4 /* MirrorCleanupQueue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MirrorCleanupQueue.swift; sourceTree = "<group>"; };
 		A1000000000000000000F1D7 /* BookmarkMirrorReadyBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookmarkMirrorReadyBanner.swift; sourceTree = "<group>"; };
 		A1000000000000000000F1D8 /* BookmarkLibraryViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookmarkLibraryViewModel.swift; sourceTree = "<group>"; };
 		A1000000000000000000F1D9 /* BookmarkLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookmarkLibraryView.swift; sourceTree = "<group>"; };
@@ -408,6 +417,7 @@
 		A1000000000000000000F034 /* UserListsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserListsViews.swift; sourceTree = "<group>"; };
 		A1000000000000000000F035 /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
 		A1000000000000000000F103 /* PinnedTagsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedTagsView.swift; sourceTree = "<group>"; };
+		884534E69F4244338951BDFF /* PinnedContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedContentView.swift; sourceTree = "<group>"; };
 		A1000000000000000000F036 /* RankingDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RankingDetailView.swift; sourceTree = "<group>"; };
 		A1000000000000000000F037 /* DiscoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoverView.swift; sourceTree = "<group>"; };
 		A1000000000000000000F038 /* WhatsNewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhatsNewView.swift; sourceTree = "<group>"; };
@@ -422,6 +432,9 @@
 		A1000000000000000000F046 /* RecommendUsersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecommendUsersView.swift; sourceTree = "<group>"; };
 		A1000000000000000000F047 /* LatestWorksView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LatestWorksView.swift; sourceTree = "<group>"; };
 		A1000000000000000000F117 /* DiscoverDestinations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoverDestinations.swift; sourceTree = "<group>"; };
+		F00EC810687C4CA9BDF56632 /* ArtlistDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtlistDetailView.swift; sourceTree = "<group>"; };
+		262542F898E14ABCA1FA5627 /* ArtlistCatalogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtlistCatalogView.swift; sourceTree = "<group>"; };
+		3E095A351AB24427B8A60697 /* ArtlistService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtlistService.swift; sourceTree = "<group>"; };
 		A1000000000000000000F048 /* WebArticleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebArticleView.swift; sourceTree = "<group>"; };
 		A1000000000000000000F067 /* ProgressRing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressRing.swift; sourceTree = "<group>"; };
 		A1000000000000000000F0C1 /* BookmarkFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookmarkFeedback.swift; sourceTree = "<group>"; };
@@ -481,6 +494,7 @@
 		A1000000000000000000F906 /* ChatThreadId.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatThreadId.swift; sourceTree = "<group>"; };
 		A1000000000000000000F907 /* ChatFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatFrame.swift; sourceTree = "<group>"; };
 		A1000000000000000000F908 /* ChatModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatModels.swift; sourceTree = "<group>"; };
+		8610A9CD0ECC47BB87D8F11A /* ChatPhotos.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatPhotos.swift; sourceTree = "<group>"; };
 		A1000000000000000000F909 /* ShaftChatAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShaftChatAPI.swift; sourceTree = "<group>"; };
 		A1000000000000000000F910 /* ShaftChatGateway.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShaftChatGateway.swift; sourceTree = "<group>"; };
 		A1000000000000000000F911 /* ChatRoomListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatRoomListView.swift; sourceTree = "<group>"; };
@@ -575,6 +589,7 @@
 				A8A9898AC05CB2F5B9E9AC30 /* ShaftBackupBridge.swift */,
 				ECD21C9EC008E9B08E1F8310 /* BackupPreferenceSchema.swift */,
 				E70AC7064373194DDA0CA6F7 /* OctoberPortStrings.swift */,
+				0D362C3408CF41F1BC054D22 /* NovemberPortStrings.swift */,
 				10082E654E21F1E271F4F619 /* DownloadNotices.swift */,
 				A215A5CC37CAEC540B731EE0 /* AppLock.swift */,
 				6C4C1CB95D90AA958DA193B9 /* ScrollEdgeFeedback.swift */,
@@ -756,6 +771,7 @@
 			children = (
 				A1000000000000000000F035 /* SearchView.swift */,
 				A1000000000000000000F103 /* PinnedTagsView.swift */,
+				884534E69F4244338951BDFF /* PinnedContentView.swift */,
 				A1000000000000000000F053 /* SearchHistoryStore.swift */,
 				A1000000000000000000F056 /* SearchFilter.swift */,
 				A1000000000000000000F057 /* SearchFilterSheet.swift */,
@@ -784,6 +800,9 @@
 				A1000000000000000000F037 /* DiscoverView.swift */,
 				A1000000000000000000F047 /* LatestWorksView.swift */,
 				A1000000000000000000F117 /* DiscoverDestinations.swift */,
+				F00EC810687C4CA9BDF56632 /* ArtlistDetailView.swift */,
+				262542F898E14ABCA1FA5627 /* ArtlistCatalogView.swift */,
+				3E095A351AB24427B8A60697 /* ArtlistService.swift */,
 				A1000000000000000000F118 /* CenterRecommendViews.swift */,
 			);
 			path = Discover;
@@ -881,6 +900,7 @@
 				A1000000000000000000F1D4 /* BookmarkMirrorDatabase.swift */,
 				A1000000000000000000F1D5 /* BookmarkShelfFetcher.swift */,
 				A1000000000000000000F1D6 /* BookmarkMirrorService.swift */,
+				0B155BCD9E4840BF88663DA4 /* MirrorCleanupQueue.swift */,
 				A1000000000000000000F1D7 /* BookmarkMirrorReadyBanner.swift */,
 				A1000000000000000000F1D8 /* BookmarkLibraryViewModel.swift */,
 				A1000000000000000000F1D9 /* BookmarkLibraryView.swift */,
@@ -987,6 +1007,7 @@
 				A1000000000000000000F906 /* ChatThreadId.swift */,
 				A1000000000000000000F907 /* ChatFrame.swift */,
 				A1000000000000000000F908 /* ChatModels.swift */,
+				8610A9CD0ECC47BB87D8F11A /* ChatPhotos.swift */,
 				A1000000000000000000F909 /* ShaftChatAPI.swift */,
 				A1000000000000000000F910 /* ShaftChatGateway.swift */,
 			);
@@ -1100,6 +1121,7 @@
 				E5F0588C6A5F75A3A35B1676 /* ShaftBackupBridge.swift */,
 				6DB6B7F2EF4925B2E939EF92 /* BackupPreferenceSchema.swift */,
 				480B43DC3C556DD4843FA7BD /* OctoberPortStrings.swift */,
+				2DAAD8DBB3654E1F95D89B24 /* NovemberPortStrings.swift */,
 				2CDC3F843BEA9B34985D48BC /* DownloadNotices.swift */,
 				600A2026ACCC95696FF3A869 /* AppLock.swift */,
 				5158B709F68651E96E918059 /* ScrollEdgeFeedback.swift */,
@@ -1147,6 +1169,7 @@
 				A1000000000000000000B906 /* ChatThreadId.swift in Sources */,
 				A1000000000000000000B907 /* ChatFrame.swift in Sources */,
 				A1000000000000000000B908 /* ChatModels.swift in Sources */,
+				D0ACABA41798493F98C058D6 /* ChatPhotos.swift in Sources */,
 				A1000000000000000000B909 /* ShaftChatAPI.swift in Sources */,
 				A1000000000000000000B910 /* ShaftChatGateway.swift in Sources */,
 				A1000000000000000000B002 /* ContentView.swift in Sources */,
@@ -1210,6 +1233,7 @@
 				A1000000000000000000B1D4 /* BookmarkMirrorDatabase.swift in Sources */,
 				A1000000000000000000B1D5 /* BookmarkShelfFetcher.swift in Sources */,
 				A1000000000000000000B1D6 /* BookmarkMirrorService.swift in Sources */,
+				C0105542AB2F4F1A8BD9FEA9 /* MirrorCleanupQueue.swift in Sources */,
 				A1000000000000000000B1D7 /* BookmarkMirrorReadyBanner.swift in Sources */,
 				A1000000000000000000B1D8 /* BookmarkLibraryViewModel.swift in Sources */,
 				A1000000000000000000B1D9 /* BookmarkLibraryView.swift in Sources */,
@@ -1252,6 +1276,7 @@
 				A1000000000000000000B034 /* UserListsViews.swift in Sources */,
 				A1000000000000000000B035 /* SearchView.swift in Sources */,
 				A1000000000000000000B103 /* PinnedTagsView.swift in Sources */,
+				1A9397EBA73C4E82A993A921 /* PinnedContentView.swift in Sources */,
 				A1000000000000000000B036 /* RankingDetailView.swift in Sources */,
 				A1000000000000000000B037 /* DiscoverView.swift in Sources */,
 				A1000000000000000000B038 /* WhatsNewView.swift in Sources */,
@@ -1268,6 +1293,9 @@
 				A1000000000000000000B046 /* RecommendUsersView.swift in Sources */,
 				A1000000000000000000B047 /* LatestWorksView.swift in Sources */,
 				A1000000000000000000B117 /* DiscoverDestinations.swift in Sources */,
+				44F6915CFA294E5F99008263 /* ArtlistDetailView.swift in Sources */,
+				F02F6177C5154227AB390DD2 /* ArtlistCatalogView.swift in Sources */,
+				7FAADC6A0B054FBFB54F6364 /* ArtlistService.swift in Sources */,
 				A1000000000000000000B048 /* WebArticleView.swift in Sources */,
 				A1000000000000000000B067 /* ProgressRing.swift in Sources */,
 				A1000000000000000000B0C1 /* BookmarkFeedback.swift in Sources */,

@@ -160,56 +160,7 @@ struct PinnedTag: Codable, Hashable, Identifiable, Sendable {
 
 // MARK: - List screen
 
-/// "置顶标签" list page — 1:1 with `PinnedTagsFragment`. Cards mirror the prime-tag
-/// cell (translated name as title, original as subtitle, up to three square
-/// previews); tapping opens search results, long-press unpins, and the toolbar
-/// clears all (with confirmation, like upstream's QMUIDialog).
-struct PinnedTagsView: View {
-    @State private var store = PinnedTagsStore.shared
-    @State private var showClear = false
-    @Environment(OnboardingStore.self) private var l10n
-
-    var body: some View {
-        ScrollView {
-            if store.tags.isEmpty {
-                ContentUnavailableView(l10n.t(.nothingHere), systemImage: "pin")
-                    .padding(.top, 100)
-            } else {
-                LazyVStack(spacing: 10) {
-                    ForEach(store.tags) { tag in
-                        NavigationLink(value: AppRoute.searchResults(word: tag.name)) {
-                            PinnedTagCard(tag: tag) { store.unpin(tag.name) }
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button(role: .destructive) { store.unpin(tag.name) } label: {
-                                Label(l10n.t(.actionUnpinTag), systemImage: "pin.slash")
-                            }
-                        }
-                    }
-                }
-                .padding(12)
-            }
-        }
-        .navigationTitle(l10n.t(.pinnedTagsTitle))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if !store.tags.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(role: .destructive) { showClear = true } label: {
-                        Image(systemName: "trash")
-                    }
-                }
-            }
-        }
-        .confirmationDialog(l10n.t(.pinnedClearMessage), isPresented: $showClear, titleVisibility: .visible) {
-            Button(l10n.t(.actionClear), role: .destructive) { store.clear() }
-            Button(l10n.t(.actionCancel), role: .cancel) {}
-        }
-    }
-}
-
-private struct PinnedTagCard: View {
+struct PinnedTagCard: View {
     let tag: PinnedTag
     let onUnpin: () -> Void
     @Environment(OnboardingStore.self) private var l10n
@@ -286,6 +237,6 @@ private struct PinnedTagCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 14))
+        .background(Theme.v3CardFill, in: .rect(cornerRadius: 22))
     }
 }

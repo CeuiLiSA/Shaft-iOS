@@ -66,6 +66,7 @@ enum AppRoute: Hashable, Codable, Sendable {
     case primeTags
     case primeTagDetail(file: String, title: String)
     case pinnedTags
+    case pinnedHistory
     case watchLater
     // shaft-api-v2 self-hosted feeds
     case currentHot
@@ -81,6 +82,8 @@ enum AppRoute: Hashable, Codable, Sendable {
     case niceFriendWorks
     case followingNovels
     case corpusLibrary
+    case artlists(mine: Bool)
+    case artlistDetail(Int64)
     case corpusTagDetail(tag: String)
     case dailyRecommendations
     case artistRank(mode: String)        // "total" 画师榜 / "avg" 画师均分榜

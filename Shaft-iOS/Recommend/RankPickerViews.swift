@@ -265,21 +265,8 @@ private struct RankPickerTabsView: View {
 
 // MARK: - 标签专区 (TagRankFragment)
 
-/// Options: /discover/tags?type= top-50 (translated first, original as sublabel);
-/// feed: discover/most-bookmarked?type=&tag=.
 struct TagRankView: View {
-    var body: some View {
-        RankPickerTabsView(
-            titleKey: .tagRankTitle, pickKey: .tagRankPick, loadFailedKey: .tagRankLoadFailed,
-            fetchOptions: { type in
-                try await ShaftApiV2Client.shared.discoverTags(type: type, limit: 50).tags.map {
-                    RankPickerOption(key: $0.tag, label: $0.translated ?? $0.tag,
-                                     sublabel: $0.translated != nil ? $0.tag : "", count: $0.count)
-                }
-            },
-            makeSource: { type, key in .bookmark(RankQuery(type: type, tag: key)) }
-        )
-    }
+    var body: some View { CorpusLibraryView(ranked: true) }
 }
 
 // MARK: - 年代榜 (YearRankFragment)

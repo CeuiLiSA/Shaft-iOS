@@ -238,6 +238,7 @@ struct IllustDetailView: View {
     @State private var translateText: String?
     @State private var showTranslate = false
     @State private var shareItem: ShareTarget?
+    @State private var artlistSelection: ArtlistSelection?
     @State private var descExpanded = false
     @State private var mute = MuteStore.shared
     @State private var actionBarVisible = true
@@ -327,6 +328,9 @@ struct IllustDetailView: View {
             V3MenuRow(title: l10n.t(.artworkV3CopyWorkLink), icon: "arrow.up.forward.app") {
                 UIPasteboard.general.string = pixivURL.absoluteString
             },
+            V3MenuRow(title: l10n.t(.artlistAdd), icon: "rectangle.stack.badge.plus") {
+                artlistSelection = ArtlistSelection(workIDs: [illust.id])
+            },
             V3MenuRow(title: l10n.t(.artworkV3MuteSettings), icon: "gearshape") {
                 showMuteSettings = true
             },
@@ -396,7 +400,7 @@ struct IllustDetailView: View {
 
     // MARK: Tablet (ArtworkTabletStage, #1087)
 
-    /// Window wider than tall: stage leading, info column trailing (36 % of the
+    /// Window wider than tall: stage and info column side by side (36 % of the
     /// window, clamped 400–520pt, never more than half). Otherwise the stage
     /// takes the top 52 % and the info column sits below. The column is the page
     /// colour at 92 % over the blurred ambient artwork, rounded 28pt on the side
@@ -404,12 +408,12 @@ struct IllustDetailView: View {
     @ViewBuilder
     private func tabletBody(illust: Illust, size: CGSize) -> some View {
         let sideBySide = size.width > size.height
+        let swapped = AppSettingsStore.shared.tabletDetailSwapSides
         let infoWidth = min(max(size.width * 0.36, 400), 520, size.width / 2)
         let stage = ArtworkTabletStage(
             illust: illust,
             pages: IllustPages.pages(for: illust),
             forceOriginal: vm.forceOriginalPreview,
-            sideBySide: sideBySide,
             onBack: { dismiss() },
             onMore: { showMenu = true },
             onOpenReader: { showComicReader = true },
@@ -418,11 +422,12 @@ struct IllustDetailView: View {
         ZStack {
             ArtworkTabletBackdrop(url: illust.imageUrls?.squareMedium.flatMap(URL.init(string:)))
             if sideBySide {
+                let panel = UnevenRoundedRectangle(topLeadingRadius: swapped ? 0 : 28, bottomLeadingRadius: swapped ? 0 : 28,
+                                                   bottomTrailingRadius: swapped ? 28 : 0, topTrailingRadius: swapped ? 28 : 0)
                 HStack(spacing: 0) {
+                    if swapped { tabletInfoColumn(illust: illust, panel: panel).frame(width: infoWidth) }
                     stage
-                    tabletInfoColumn(illust: illust, panel: UnevenRoundedRectangle(
-                        topLeadingRadius: 28, bottomLeadingRadius: 28, style: .continuous))
-                        .frame(width: infoWidth)
+                    if !swapped { tabletInfoColumn(illust: illust, panel: panel).frame(width: infoWidth) }
                 }
             } else {
                 VStack(spacing: 0) {
@@ -617,6 +622,9 @@ struct IllustDetailView: View {
         .v3MenuDialog(isPresented: $showMenu, rows: menuRows)
         .sheet(item: $shareItem) { target in
             V3ShareSheet(items: target.items)
+        }
+        .sheet(item: $artlistSelection) { selection in
+            NavigationStack { ArtlistCatalogView(isMine: true, selection: selection) }
         }
     }
 

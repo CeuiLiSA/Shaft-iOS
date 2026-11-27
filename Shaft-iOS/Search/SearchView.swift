@@ -239,10 +239,12 @@ struct SearchView: View {
     private var historySection: some View {
         VStack(alignment: .leading, spacing: 0) {
             sectionHeader(l10n.t(.searchHistoryTitle)) {
+                Button(l10n.t(.actionViewAll)) { pushRoute(.pinnedHistory) }
+                    .font(.footnote)
                 Button(l10n.t(.actionClear)) { dialog = .clearHistory }
             }
             FlowLayout(spacing: 8) {
-                ForEach(history.entries) { entry in
+                ForEach(history.recentEntries) { entry in
                     // 删除先二次确认，正文写明目标；确认前不改数据（#1146）。
                     HistoryChip(text: entry.keyword, pinned: false) {
                         pendingHistoryDelete = entry
@@ -504,13 +506,13 @@ struct SearchView: View {
 
     /// Toggling `pinned` on a row moves it between the two sections.
     private func pinFromHistory(_ entry: SearchHistoryEntry) {
-        pinned.pin(name: entry.keyword, translatedName: nil)
+        pinned.pin(name: entry.keyword, translatedName: entry.translatedName)
         history.remove(entry)
     }
 
     private func unpinToHistory(_ tag: PinnedTag) {
         pinned.unpin(tag.name)
-        history.record(tag.name, kind: .keyword)
+        history.record(tag.name, kind: .keyword, translatedName: tag.translatedName)
     }
 
     // MARK: Dialogs
@@ -568,7 +570,9 @@ struct SearchView: View {
             }
             Button(l10n.t(.actionCancel), role: .cancel) {}
         case .historyAction(let entry):
-            Button(l10n.t(.actionPinTag)) { pinFromHistory(entry) }
+            if entry.kind == .keyword {
+                Button(l10n.t(.actionPinTag)) { pinFromHistory(entry) }
+            }
             Button(l10n.t(.actionCopy)) { UIPasteboard.general.string = entry.keyword }
             Button(l10n.t(.actionCancel), role: .cancel) {}
         case .pinnedAction(let tag):

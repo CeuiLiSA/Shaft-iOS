@@ -128,14 +128,14 @@ final class NovelDetailViewModel {
 }
 
 /// V3-style novel detail: cover hero (square_medium card on a tinted bg),
-/// metadata block, series chip, action bar at bottom. Tap hero/Read → opens
-/// the reader (placeholder for now).
+/// metadata block, series chip, and reader action at the bottom.
 struct NovelDetailView: View {
     let novelId: Int64
     @State private var vm: NovelDetailViewModel
     @State private var showReader = false
     @State private var showBookmarkSheet = false
     @State private var toolbarTitleVisible = false
+    @State private var readerProgress = ReaderProgressStore.shared
     @Environment(OnboardingStore.self) private var l10n
     @Environment(\.openURL) private var openURL
     @Environment(\.pushRoute) private var pushRoute
@@ -366,7 +366,9 @@ struct NovelDetailView: View {
             Button {
                 showReader = true
             } label: {
-                Label(l10n.t(.novelRead), systemImage: "book.fill")
+                let percent = readerProgress.readingPercent(novelId: novelId, textLength: vm.novel?.textLength)
+                let title = percent.map { String(format: l10n.t(.novelContinueReading), $0) } ?? l10n.t(.novelRead)
+                Label(title, systemImage: "book.fill")
                     .font(.headline)
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)

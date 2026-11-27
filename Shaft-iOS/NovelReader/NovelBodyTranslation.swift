@@ -163,11 +163,19 @@ enum GoogleGtx {
 
 /// App 语言 tag → gtx 的 `tl`（upstream `appTranslateTargetLang`）：中文按繁简分流，
 /// 其余与 Google 的语言代码一一对得上。
-func translateTargetLang(appTag: String) -> String {
-    switch appTag {
-    case "zh-Hans": return "zh-CN"
-    case "zh-Hant": return "zh-TW"
-    case "": return "en"
-    default: return appTag
+func translateTargetLang(appTag: String, configured: String? = nil) -> String {
+    normalizedTranslationTarget(configured) ?? normalizedTranslationTarget(appTag) ?? "en"
+}
+
+func normalizedTranslationTarget(_ raw: String?) -> String? {
+    let parts = raw?.trimmingCharacters(in: .whitespacesAndNewlines)
+        .replacingOccurrences(of: "_", with: "-").lowercased().split(separator: "-") ?? []
+    switch parts.first {
+    case "zh":
+        let traditional = parts.dropFirst().contains { ["hant", "tw", "hk", "mo"].contains($0) }
+        return traditional ? "zh-TW" : "zh-CN"
+    case "id", "in": return "id"
+    case "en", "ja", "ko", "ru", "tr": return parts.first.map(String.init)
+    default: return nil
     }
 }

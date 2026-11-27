@@ -47,9 +47,9 @@ enum PlazaPhotoFiles {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("plaza-drafts/\(uid)/\(draft)", isDirectory: true)
     }
-    static func importFile(_ source: URL, directory: URL) throws -> PlazaAttachment {
+    static func importFile(_ source: URL, directory: URL, byteLimit: Int = maxBytes) throws -> PlazaAttachment {
         let values = try source.resourceValues(forKeys: [.fileSizeKey])
-        guard let size = values.fileSize, size > 0, size <= maxBytes else { throw PlazaFailure(key: "media_size_error") }
+        guard let size = values.fileSize, size > 0, size <= byteLimit else { throw PlazaFailure(key: "media_size_error") }
         guard let image = CGImageSourceCreateWithURL(source as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
               let type = CGImageSourceGetType(image) else { throw PlazaFailure(key: "media_bounds_error") }
         let mime = UTType(type as String)?.preferredMIMEType ?? ""
