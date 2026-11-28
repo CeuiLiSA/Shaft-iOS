@@ -24,6 +24,8 @@ struct Shaft_iOSApp: App {
                     ImageFilterPreview()
                 } else if ProcessInfo.processInfo.arguments.contains("--scroll-edge-preview") {
                     ScrollEdgePreview()
+                } else if ProcessInfo.processInfo.arguments.contains("--home-shell-preview") {
+                    HomeShellPreview()
                 } else { RootView() }
                 #else
                 RootView()

@@ -1,89 +1,360 @@
 import SwiftUI
 
-/// "More" sheet — what Shaft Android shows in the navigation drawer:
-/// downloads, history, mute, settings, about. Plus self-profile shortcut and
-/// log-out from `LoggedInView`.
-struct MoreView: View {
-    @Bindable var auth: AuthViewModel
+struct HomeDrawer: View {
+    let user: PixivOAuthUser?
+    let accountInfo: BorrowedRemoteConfig?
+    let onSelect: (AppRoute) -> Void
+    let onDismiss: () -> Void
+
     @Environment(OnboardingStore.self) private var l10n
+    @State private var mute = MuteStore.shared
+    @ScaledMetric(relativeTo: .body) private var rowTextSize = 15.0
 
     var body: some View {
-        List {
-            if let me = auth.token?.user {
-                NavigationLink(value: AppRoute.userProfile(me.id)) {
-                    HStack(spacing: 12) {
-                        MyAvatarView(userId: me.id, size: 44)
-                        VStack(alignment: .leading) {
-                            Text(me.name).font(.headline)
-                            Text("@\(me.account)").font(.caption).foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let user {
+                    accountHeader(user)
+                    section(.drawerMine, first: true) {
+                        row(.drawerIllustBookmarks, "drawer-illust", .userBookmarks(userId: user.id))
+                        row(.drawerNovelBookmarks, "drawer-novel", .userNovelBookmarks(userId: user.id))
+                        row(.watchLaterTitle, "drawer-watch-later", .watchLater)
+                        row(.artlistMineTitle, "drawer-artlists", .artlists(mine: true))
+                        row(.pinnedContent, "drawer-pinned", .pinnedTags)
+                        row(.watchlistTitle, "drawer-watchlist", .watchlist)
+                        row(.novelMarkersTitle, "drawer-markers", .novelMarkers)
+                        row(.drawerFollowing, "drawer-following", .userFollowing(userId: user.id))
+                        row(.drawerFollowers, "drawer-followers", .userFollower(userId: user.id))
+                    }
+                    section(.drawerSearchUsage) {
+                        row(.drawerUsageTitle, "drawer-usage", .searchUsage, badge: "NEW")
+                        if accountInfo?.referralEnabled == true {
+                            row(ReferralCopy(tag: l10n.activeTag).text("entry"), "drawer-referral", .referral(), badge: "NEW")
                         }
                     }
-                    .padding(.vertical, 4)
+                }
+                section(.drawerRecords, first: user == nil) {
+                    row(.historyTitle, "drawer-history", .history)
+                    row(.downloadsTitle, "drawer-downloads", .downloads)
+                    row(.drawerAnnouncements, "drawer-notifications", .notifications)
+                    row(.mutedTitle, "drawer-muted", .mute)
+                    row(.eventHistory, "drawer-events", .eventHistory)
+                }
+                section(.drawerOther) {
+                    row(.settingsTitle, "drawer-settings", .settings)
+                    row(.aboutTitle, "drawer-about", .about)
                 }
             }
+            .padding(.horizontal, 12)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .accessibilityIdentifier("home-drawer")
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape, onDismiss)
+    }
 
-            Section {
-                NavigationLink(value: AppRoute.referral()) {
-                    Label(ReferralCopy(tag: l10n.activeTag).text("entry"), systemImage: "ticket")
-                }
-                NavigationLink(value: AppRoute.notifications) {
-                    Label(l10n.t(.notificationsTitle), systemImage: "bell")
-                }
-                NavigationLink(value: AppRoute.history) {
-                    Label(l10n.t(.historyTitle), systemImage: "clock.arrow.circlepath")
-                }
-                NavigationLink(value: AppRoute.watchLater) {
-                    Label(l10n.t(.watchLaterTitle), systemImage: "clock.badge.checkmark")
-                }
-                NavigationLink(value: AppRoute.downloads) {
-                    Label(l10n.t(.downloadsTitle), systemImage: "arrow.down.circle")
-                }
-                NavigationLink(value: AppRoute.mute) {
-                    Label(l10n.t(.mutedTitle), systemImage: "speaker.slash")
-                }
-                if let me = auth.token?.user {
-                    NavigationLink(value: AppRoute.userBookmarks(userId: me.id)) {
-                        Label(l10n.t(.profileBookmarks), systemImage: "heart")
+    private func accountHeader(_ user: PixivOAuthUser) -> some View {
+        HStack(spacing: 2) {
+            MyAvatarView(userId: user.id, size: 56, borderWidth: 1.5)
+                .onTapGesture { onSelect(.userProfile(user.id)) }
+                .onLongPressGesture(perform: toggleTemporaryR18)
+                .accessibilityHidden(true)
+                .padding(.trailing, 12)
+
+            Button { onSelect(.userProfile(user.id)) } label: {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 8) {
+                        Text(user.name)
+                            .font(.montserratBold(19))
+                            .foregroundStyle(Theme.v3Text1)
+                        Spacer(minLength: 0)
+                        if let badge = accountInfo?.plan?.badge {
+                            Text(badge)
+                                .font(.montserratBold(10, relativeTo: .caption2))
+                                .foregroundStyle(Theme.v3TextAccent)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .overlay(Capsule().strokeBorder(Theme.brand.opacity(0.5)))
+                                .fixedSize()
+                        }
                     }
-                    NavigationLink(value: AppRoute.userFollowing(userId: me.id)) {
-                        Label(l10n.t(.profileFollowing), systemImage: "person.2")
-                    }
-                    NavigationLink(value: AppRoute.artlists(mine: true)) {
-                        Label(l10n.t(.artlistMineTitle), systemImage: "rectangle.stack")
-                    }
+                    Text("@\(user.account)")
+                        .font(.custom("Montserrat-Medium", size: 12, relativeTo: .caption))
+                        .foregroundStyle(Theme.v3Text2)
                 }
-                NavigationLink(value: AppRoute.watchlist) {
-                    Label(l10n.t(.watchlistTitle), systemImage: "sparkles.tv")
-                }
-                NavigationLink(value: AppRoute.novelMarkers) {
-                    Label(l10n.t(.novelMarkersTitle), systemImage: "bookmark")
-                }
-                NavigationLink(value: AppRoute.pinnedTags) {
-                    Label(l10n.t(.pinnedContent), systemImage: "pin")
-                }
-                NavigationLink(value: AppRoute.eventHistory) {
-                    Label(l10n.t(.eventHistory), systemImage: "clock.arrow.circlepath")
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("drawer-profile")
+            .accessibilityAction(named: l10n.t(.stR18DefaultFilter), toggleTemporaryR18)
+
+            Button { onSelect(.accountManagement) } label: {
+                icon("drawer-account")
+                    .foregroundStyle(Theme.v3Text2)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(DrawerPressStyle())
+            .accessibilityLabel(l10n.t(.stAccountManage))
+            .accessibilityIdentifier("drawer-account")
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .padding(.vertical, 14)
+    }
+
+    private func toggleTemporaryR18() {
+        mute.toggleTemporaryR18()
+        UIAccessibility.post(notification: .announcement,
+                             argument: l10n.t(mute.hideR18 ? .filterSafeOnly : .filterAll))
+    }
+
+    @ViewBuilder
+    private func section<Content: View>(_ key: LocalizedKey, first: Bool = false, @ViewBuilder content: () -> Content) -> some View {
+        if !first {
+            Theme.v3Border2.frame(height: 1)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .accessibilityHidden(true)
+        }
+        Text(l10n.t(key))
+            .font(.montserratBold(13, relativeTo: .footnote))
+            .foregroundStyle(Theme.v3TextAccent)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.leading, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 6)
+        content()
+    }
+
+    private func row(_ key: LocalizedKey, _ image: String, _ route: AppRoute, badge: String? = nil) -> some View {
+        row(l10n.t(key), image, route, badge: badge)
+    }
+
+    private func row(_ title: String, _ image: String, _ route: AppRoute, badge: String?) -> some View {
+        Button { onSelect(route) } label: {
+            HStack(spacing: 12) {
+                icon(image).foregroundStyle(Theme.v3Text2)
+                Text(title)
+                    .font(.system(size: rowTextSize))
+                    .foregroundStyle(Theme.v3Text1)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if let badge {
+                    Text(badge)
+                        .font(.montserratBold(10, relativeTo: .caption2))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Theme.brand, in: .capsule)
                 }
             }
+            .padding(.leading, 16)
+            .padding(.trailing, 24)
+            .padding(.vertical, 8)
+            .frame(minHeight: 56)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(DrawerPressStyle())
+        .accessibilityIdentifier(image)
+    }
 
-            Section {
-                NavigationLink(value: AppRoute.settings) {
-                    Label(l10n.t(.settingsTitle), systemImage: "gear")
+    private func icon(_ name: String) -> some View {
+        Image(name).renderingMode(.template).resizable()
+            .frame(width: 24, height: 24)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct DrawerPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Theme.brand.opacity(configuration.isPressed ? 0.12 : 0), in: .capsule)
+    }
+}
+
+struct SearchUsageView: View {
+    let user: PixivOAuthUser?
+
+    @Environment(OnboardingStore.self) private var l10n
+    @State private var usage: BorrowedSearchUsage?
+    @State private var receivedAt = ContinuousClock.now
+    @State private var loading = false
+    @State private var failed = false
+    @State private var retry = 0
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(l10n.t(.drawerUsageSection))
+                    .font(.montserratBold(20))
+                    .foregroundStyle(Theme.v3Text1)
+                    .accessibilityAddTraits(.isHeader)
+                if (user?.id ?? 0) <= 0 {
+                    Text(l10n.t(.drawerUsageLoginRequired)).foregroundStyle(Theme.v3Text2)
+                } else if user?.isPremium == true {
+                    usageCard(title: l10n.t(.drawerUsagePremium), detail: l10n.t(.drawerUsagePremiumHint), percent: nil)
+                } else if let usage {
+                    TimelineView(.periodic(from: .now, by: 30)) { _ in
+                        VStack(spacing: 2) {
+                            ForEach(Array(usage.quotas.enumerated()), id: \.offset) { _, window in
+                                usageCard(title: title(for: window), detail: resetDescription(window, usage: usage), percent: window.percent)
+                            }
+                        }
+                        .clipShape(.rect(cornerRadius: 20))
+                    }
                 }
-                NavigationLink(value: AppRoute.about) {
-                    Label(l10n.t(.aboutTitle), systemImage: "info.circle")
+                if !failed && usage == nil && (user?.id ?? 0) > 0 && user?.isPremium != true {
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+                }
+                if failed {
+                    Text(l10n.t(.drawerUsageError)).foregroundStyle(Theme.v3Text2)
+                    Button(l10n.t(.drawerUsageRetry)) { retry += 1 }.buttonStyle(.bordered)
                 }
             }
+            .frame(maxWidth: 680, alignment: .leading)
+            .padding(16)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Theme.v3Bg)
+        .settingsToolbar(l10n.t(.drawerUsageTitle))
+        .refreshable { await load() }
+        .task(id: retry) { await load() }
+    }
 
-            Section {
-                Button(role: .destructive) { auth.logout() } label: {
-                    Label(l10n.t(.actionLogOut), systemImage: "rectangle.portrait.and.arrow.right")
-                        .foregroundStyle(.red)
+    private func load() async {
+        guard let user, user.id > 0, user.isPremium != true else { return }
+        guard !loading else { return }
+        loading = true
+        failed = false
+        defer { loading = false }
+        do {
+            let result = try await PixshaftAccountClient.shared.usage(uid: user.id)
+            try Task.checkCancellation()
+            receivedAt = .now
+            usage = result
+        } catch {
+            if !Task.isCancelled { failed = true }
+        }
+    }
+
+    private func title(for window: BorrowedSearchUsage.Window) -> String {
+        switch window.key {
+        case "session": return l10n.t(.drawerUsageSession)
+        case "weekly": return l10n.t(.drawerUsageWeekly)
+        default: return String(format: l10n.t(.drawerUsageWindow), window.windowHours)
+        }
+    }
+
+    private func resetDescription(_ window: BorrowedSearchUsage.Window, usage: BorrowedSearchUsage) -> String {
+        guard let resetsAt = window.resetsAt else { return l10n.t(.drawerUsageIdle) }
+        let elapsed = receivedAt.duration(to: .now).components.seconds
+        let serverTime = usage.serverTime.map { Double($0) / 1000 + Double(elapsed) } ?? Date.now.timeIntervalSince1970
+        let seconds = Double(resetsAt) / 1000 - serverTime
+        guard seconds >= 60 else { return l10n.t(.drawerUsageResetting) }
+        let formatter = DateComponentsFormatter()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = l10n.currentLocale
+        formatter.calendar = calendar
+        formatter.allowedUnits = seconds >= 86_400 ? [.day, .hour] : [.hour, .minute]
+        formatter.unitsStyle = .abbreviated
+        let duration = formatter.string(from: seconds) ?? ""
+        return l10n.t(.drawerUsageResets, duration)
+    }
+
+    private func usageCard(title: String, detail: String, percent: Int?) -> some View {
+        let accent = percent.map { $0 >= 95 ? Color.red : $0 >= 80 ? Color.orange : Theme.v3TextAccent } ?? Theme.v3Text2
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).font(.system(.body, weight: .semibold))
+                Spacer(minLength: 12)
+                if let percent {
+                    Text(l10n.t(.drawerUsageUsed)).font(.caption).foregroundStyle(Theme.v3Text2)
+                    Text(percent, format: .percent.scale(1)).font(.montserratBold(24))
+                        .foregroundStyle(accent)
+                } else {
+                    Text(l10n.t(.drawerUsageUnlimited)).foregroundStyle(Theme.v3Text2)
                 }
+            }
+            Text(detail).font(.footnote).foregroundStyle(Theme.v3Text2)
+            if let percent {
+                ProgressView(value: Double(percent), total: 100).tint(accent)
+                    .accessibilityHidden(true)
             }
         }
-        .navigationTitle(l10n.t(.moreTitle))
-        .navigationBarTitleDisplayMode(.inline)
+        .foregroundStyle(Theme.v3Text1)
+        .padding(16)
+        .background(Theme.v3CardFill)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct AccountManagementView: View {
+    let auth: AuthViewModel
+
+    @Environment(OnboardingStore.self) private var l10n
+    @State private var confirmsLogout = false
+
+    var body: some View {
+        ScrollView {
+            if let user = auth.token?.user {
+                HStack(spacing: 14) {
+                    NavigationLink(value: AppRoute.userProfile(user.id)) {
+                        HStack(spacing: 14) {
+                            MyAvatarView(userId: user.id, size: 64)
+                                .overlay(alignment: .bottomTrailing) {
+                                    if user.isPremium == true {
+                                        Image(systemName: "star.fill")
+                                            .font(.system(size: 10))
+                                            .foregroundStyle(Theme.ink)
+                                            .frame(width: 22, height: 22)
+                                            .background(Theme.v3Gold, in: .circle)
+                                            .accessibilityLabel("Premium")
+                                    }
+                                }
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(user.name)
+                                    .font(.montserratBold(19))
+                                    .foregroundStyle(Theme.v3Text1)
+                                Text("@\(user.account)")
+                                    .font(.custom("Montserrat-Medium", size: 12, relativeTo: .caption))
+                                    .foregroundStyle(Theme.v3Text2)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    Menu {
+                        Button(l10n.t(.actionCopy)) { UIPasteboard.general.string = user.account }
+                        Button(l10n.t(.actionLogOut), role: .destructive) { confirmsLogout = true }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .foregroundStyle(Theme.v3Text2)
+                            .frame(width: 44, height: 44)
+                            .contentShape(.circle)
+                    }
+                    .accessibilityLabel(l10n.t(.chatActionMore))
+                }
+                .padding(18)
+                .background(Theme.v3CardFill, in: .rect(cornerRadius: 22))
+                .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.v3CardHairline, lineWidth: 0.5))
+                .frame(maxWidth: 688)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .background(Theme.v3Bg)
+        .settingsToolbar(l10n.t(.stAccountManage))
+        .confirmationDialog(l10n.t(.stLogoutConfirmTitle), isPresented: $confirmsLogout, titleVisibility: .visible) {
+            Button(l10n.t(.actionLogOut), role: .destructive) { auth.logout() }
+            Button(l10n.t(.actionCancel), role: .cancel) {}
+        }
     }
 }
 
@@ -95,31 +366,32 @@ struct MoreView: View {
 final class MyAvatarStore {
     static let shared = MyAvatarStore()
 
-    private static let cacheKey = "my_avatar_url_v1"
-
-    private(set) var url: URL?
-    @ObservationIgnored private var requestedFor: Int64?
+    private var urls: [Int64: URL] = [:]
+    @ObservationIgnored private var loading: Set<Int64> = []
     @ObservationIgnored private let api = PixivAPI.make(tokenProvider: AuthTokenProvider.shared)
 
-    private init() {
-        if let cached = UserDefaults.standard.string(forKey: Self.cacheKey) {
-            url = URL(string: cached)
-        }
+    private init() {}
+
+    private func cacheKey(_ userId: Int64) -> String { "my_avatar_url_v2_\(userId)" }
+
+    func url(for userId: Int64?) -> URL? {
+        guard let userId else { return nil }
+        return urls[userId] ?? UserDefaults.standard.string(forKey: cacheKey(userId)).flatMap(URL.init(string:))
     }
 
     func loadIfNeeded(userId: Int64) {
-        guard requestedFor != userId else { return }
-        requestedFor = userId
+        guard urls[userId] == nil, KeychainTokenStore.shared.load()?.user?.id == userId,
+              loading.insert(userId).inserted else { return }
+        // The toolbar, drawer and account page share this request.
         Task {
-            guard let detail = try? await api.userDetail(userId) else {
-                requestedFor = nil  // allow a retry on next appearance
-                return
-            }
-            let urls = detail.user.profileImageUrls
-            guard let raw = urls?.medium ?? urls?.px170x170 ?? urls?.px50x50,
+            defer { loading.remove(userId) }
+            guard let detail = try? await api.userDetail(userId),
+                  KeychainTokenStore.shared.load()?.user?.id == userId else { return }
+            let images = detail.user.profileImageUrls
+            guard let raw = images?.medium ?? images?.px170x170 ?? images?.px50x50,
                   let parsed = URL(string: raw) else { return }
-            url = parsed
-            UserDefaults.standard.set(raw, forKey: Self.cacheKey)
+            urls[userId] = parsed
+            UserDefaults.standard.set(raw, forKey: cacheKey(userId))
         }
     }
 }
@@ -129,12 +401,13 @@ final class MyAvatarStore {
 struct MyAvatarView: View {
     let userId: Int64?
     let size: CGFloat
+    var borderWidth: CGFloat? = nil
 
     @State private var store = MyAvatarStore.shared
 
     var body: some View {
         Group {
-            if let url = store.url {
+            if let url = store.url(for: userId) {
                 PixivAsyncImage(url: url, showsProgress: false)
             } else {
                 Image(systemName: "person.crop.circle.fill")
@@ -144,8 +417,8 @@ struct MyAvatarView: View {
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
-        .overlay(Circle().strokeBorder(Theme.brand, lineWidth: size >= 40 ? 2 : 1.5))
-        .task {
+        .overlay(Circle().strokeBorder(Theme.brand, lineWidth: borderWidth ?? (size >= 40 ? 2 : 1.5)))
+        .task(id: userId) {
             if let userId {
                 store.loadIfNeeded(userId: userId)
             }

@@ -16,6 +16,7 @@ final class RecommendViewModel {
     var tagError: String?
 
     @ObservationIgnored private let api: PixivAPI
+    @ObservationIgnored private var recommendedGeneration = 0
 
     init() {
         self.api = PixivAPI.make(tokenProvider: AuthTokenProvider.shared)
@@ -32,7 +33,7 @@ final class RecommendViewModel {
                 group.addTask { @MainActor [weak self] in await self?.loadRanking() }
             }
             if recommendedIllusts.isEmpty && !isLoadingRecommended {
-                group.addTask { @MainActor [weak self] in await self?.loadRecommended() }
+                group.addTask { @MainActor [weak self] in await self?.loadRecommended(restoring: true) }
             }
         }
     }
@@ -56,27 +57,45 @@ final class RecommendViewModel {
         }
     }
 
-    func loadRecommended() async {
+    func loadRecommended(restoring: Bool = false) async {
+        guard !isLoadingRecommended else { return }
+        recommendedGeneration += 1
         isLoadingRecommended = true
         recommendedError = nil
         defer { isLoadingRecommended = false }
+        let uid = KeychainTokenStore.shared.load()?.user?.id
+        if restoring, let uid, let cached = await HomeRecommendationCache.shared.read(uid),
+           !Task.isCancelled, KeychainTokenStore.shared.load()?.user?.id == uid {
+            recommendedIllusts = cached.illusts
+            recommendedNext = cached.nextUrl
+            if !AppSettingsStore.shared.autoRefreshHomeFeed { return }
+        }
+        guard !Task.isCancelled else { return }
         do {
             async let adult = WebHomeRecommendations.fetch(type: "illust")
             let resp = try await api.recommendedIllusts()
             let extra = await adult
+            try Task.checkCancellation()
+            guard KeychainTokenStore.shared.load()?.user?.id == uid else { return }
             let ids = Set(extra.map(\.id))
             recommendedIllusts = extra + resp.illusts.filter { !ids.contains($0.id) }
             recommendedNext = resp.nextUrl
+            if let uid {
+                // The web-session supplement can have a different lifetime from the app feed.
+                await HomeRecommendationCache.shared.write(.init(illusts: resp.illusts, nextUrl: resp.nextUrl), for: uid)
+            }
         } catch {
-            recommendedError = error.localizedDescription
+            if !Task.isCancelled, recommendedIllusts.isEmpty { recommendedError = error.localizedDescription }
         }
     }
 
     func loadMoreRecommended() async {
-        guard let url = recommendedNext, !isLoadingMoreRecommended else { return }
+        guard let url = recommendedNext, !isLoadingRecommended, !isLoadingMoreRecommended else { return }
+        let generation = recommendedGeneration
         isLoadingMoreRecommended = true
         defer { isLoadingMoreRecommended = false }
-        if let r: HomeIllustResponse = try? await api.nextPage(url) {
+        if let r: HomeIllustResponse = try? await api.nextPage(url),
+           !Task.isCancelled, !isLoadingRecommended, recommendedGeneration == generation {
             recommendedIllusts.append(contentsOf: r.illusts)
             recommendedNext = r.nextUrl
         }
@@ -100,6 +119,32 @@ final class RecommendViewModel {
             tagError = error.localizedDescription
         }
     }
+}
+
+private actor HomeRecommendationCache {
+    static let shared = HomeRecommendationCache()
+
+    struct Page: Codable {
+        let illusts: [Illust]
+        let nextUrl: String?
+    }
+
+    private let directory = URL.cachesDirectory.appending(path: "HomeRecommendations", directoryHint: .isDirectory)
+
+    func read(_ uid: Int64) -> Page? {
+        guard let bytes = try? Data(contentsOf: file(uid)),
+              let page = try? JSONDecoder().decode(Page.self, from: bytes),
+              !page.illusts.isEmpty else { return nil }
+        return page
+    }
+
+    func write(_ page: Page, for uid: Int64) {
+        guard !Task.isCancelled, !page.illusts.isEmpty, let bytes = try? JSONEncoder().encode(page) else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? bytes.write(to: file(uid), options: .atomic)
+    }
+
+    private func file(_ uid: Int64) -> URL { directory.appending(path: "\(uid).json") }
 }
 
 struct RecommendView: View {

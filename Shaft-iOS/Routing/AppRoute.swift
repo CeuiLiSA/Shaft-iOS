@@ -5,6 +5,7 @@ import Foundation
 enum AppRoute: Hashable, Codable, Sendable {
     case illustDetail(Int64)
     case novelDetail(Int64)
+    case novelReader(Int64)
     case userProfile(Int64)
     /// `kind` = "illust" / "manga" / "novel" — which ranking board opens
     /// (upstream `RankActivity` `dataType` 插画/漫画/小说). Mode strings overlap
@@ -50,7 +51,8 @@ enum AppRoute: Hashable, Codable, Sendable {
     case latestWorks
     case mangaRecommend
     case novelRecommend
-    case more
+    case accountManagement
+    case searchUsage
     case referral(code: String? = nil)
     case history
     case downloads
@@ -112,6 +114,16 @@ enum AppRoute: Hashable, Codable, Sendable {
     enum CommentTarget: Hashable, Codable, Sendable {
         case illust(Int64)
         case novel(Int64)
+    }
+}
+
+extension AppRoute {
+    @MainActor
+    var novelListDestination: AppRoute {
+        if case .novelDetail(let id) = self, AppSettingsStore.shared.novelListDirectToReader {
+            return .novelReader(id)
+        }
+        return self
     }
 }
 

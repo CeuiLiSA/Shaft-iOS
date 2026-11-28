@@ -17,8 +17,9 @@ struct ImageViewerView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(OnboardingStore.self) private var l10n
+    @State private var settings = AppSettingsStore.shared
     @State private var saveStatus: SaveStatus = .idle
-    @State private var showControls = true
+    @State private var showControls = !AppSettingsStore.shared.immersiveWhenViewImage
     @State private var filterPage: FilterPage?
 
     private struct FilterPage: Identifiable {
@@ -64,7 +65,7 @@ struct ImageViewerView: View {
             // out in its own bounds, so a safe-area-constrained TabView gives
             // every page letterboxed (island + home bar) black bands no matter
             // what the pages ignore.
-            .ignoresSafeArea()
+            .ignoresSafeArea(.container, edges: settings.keepStatusBarWhenViewImage ? [.horizontal, .bottom] : .all)
 
             HStack(spacing: 12) {
                 if pages.count > 1 {
@@ -144,14 +145,15 @@ struct ImageViewerView: View {
             }
         }
         .preferredColorScheme(.dark)
-        .statusBarHidden(true)
+        .statusBarHidden(!showControls)
         .fullScreenCover(item: $filterPage) { target in
             if let illust = filterIllust {
                 NavigationStack {
                     ImageFilterView(illust: illust, page: target.id) { filterPage = nil }
                 }
-                // 滤镜页跟随系统深浅色，不继承看图页强制的深色（屏幕的 trait 才是系统设置）。
-                .preferredColorScheme(UIScreen.main.traitCollection.userInterfaceStyle == .dark ? .dark : .light)
+                // 看图页固定使用深色。滤镜页恢复应用的主题选择。
+                .preferredColorScheme(settings.preferredColorScheme
+                    ?? (UIScreen.main.traitCollection.userInterfaceStyle == .dark ? .dark : .light))
             }
         }
         .onAppear {
@@ -287,10 +289,8 @@ private struct ZoomableUgoiraPage: View {
 
     var body: some View {
         GeometryReader { geo in
-            UgoiraView(illustId: illustId, fallbackURL: fallbackURL, contentMode: .fit)
-                .allowsHitTesting(false)
-                .scaleEffect(scale)
-                .offset(offset)
+            UgoiraView(illustId: illustId, fallbackURL: fallbackURL, contentMode: .fit,
+                       scale: scale, offset: offset)
                 .frame(width: geo.size.width, height: geo.size.height)
                 .contentShape(.rect)
                 .gesture(

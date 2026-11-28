@@ -3,6 +3,114 @@ import UIKit
 import SQLite3
 @testable import Shaft_iOS
 
+final class SettingsPortRegressionTests: XCTestCase {
+    @MainActor
+    func testCancelledUgoiraLoadDoesNotResetItsReplacement() async throws {
+        let firstStarted = expectation(description: "first playback request")
+        let secondStarted = expectation(description: "replacement playback request")
+        var requests: [CheckedContinuation<UgoiraAnimation, Error>] = []
+        let loader = UgoiraLoader {
+            try await withCheckedThrowingContinuation { continuation in
+                requests.append(continuation)
+                if requests.count == 1 { firstStarted.fulfill() }
+                else { secondStarted.fulfill() }
+            }
+        }
+
+        let first = Task { await loader.load(request: 0) }
+        await fulfillment(of: [firstStarted], timeout: 2)
+        first.cancel()
+        let second = Task { await loader.load(request: 0) }
+        await fulfillment(of: [secondStarted], timeout: 2)
+
+        let cancelled = try XCTUnwrap(requests.first)
+        cancelled.resume(throwing: CancellationError())
+        await first.value
+        if case .loading = loader.state {} else { XCTFail("Replacement must remain in progress") }
+        let replacement = try XCTUnwrap(requests.dropFirst().first)
+        replacement.resume(returning: UgoiraAnimation(frames: [.init(image: UIImage(), duration: 0.1)]))
+        await second.value
+        if case .ready(let animation) = loader.state {
+            XCTAssertEqual(animation.frames.count, 1)
+        } else {
+            XCTFail("Replacement must publish the animation")
+        }
+    }
+
+    @MainActor
+    func testCommentPaginationCanRetryAfterAnEntirePageIsFiltered() async throws {
+        let settings = AppSettingsStore.shared
+        let saved = settings.filterComment
+        settings.filterComment = true
+        defer { settings.filterComment = saved }
+
+        let first = try decodeComments(#"{"comments":[{"id":1,"comment":"https://discord.gg/example"}],"next_url":"next"}"#)
+        let second = try decodeComments(#"{"comments":[{"id":1,"comment":"https://discord.gg/example"},{"id":2,"comment":"Nice drawing!"}]}"#)
+        var nextAttempts = 0
+        let model = CommentsViewModel(target: .novel(123)) { cursor in
+            guard let cursor else { return first }
+            XCTAssertEqual(cursor, "next")
+            nextAttempts += 1
+            if nextAttempts == 1 { throw URLError(.networkConnectionLost) }
+            return second
+        }
+        await model.load()
+        XCTAssertTrue(CommentSpamFilter.visible(model.comments).isEmpty)
+        await model.loadMore()
+        XCTAssertNotNil(model.paginationError)
+        XCTAssertEqual(model.nextUrl, "next")
+        await model.loadMore()
+        XCTAssertNil(model.paginationError)
+        XCTAssertNil(model.nextUrl)
+        XCTAssertEqual(model.comments.map(\.id), [1, 2])
+        XCTAssertEqual(CommentSpamFilter.visible(model.comments).map(\.id), [2])
+    }
+
+    @MainActor
+    func testNovelLimitsRejectOutOfRangeThresholdsAndLeaveSharedMuteUnchanged() throws {
+        let decoder = JSONDecoder()
+        let short = try decoder.decode(Novel.self, from: Data(#"{"id":1,"text_length":100}"#.utf8))
+        let unstated = try decoder.decode(Novel.self, from: Data(#"{"id":2}"#.utf8))
+        let settings = AppSettingsStore.shared
+        let saved = settings.novelFilterMinTextLength
+        let savedMaximum = settings.novelFilterMaxTextLength
+        settings.novelFilterMinTextLength = 500
+        settings.novelFilterMaxTextLength = 0
+        defer {
+            settings.novelFilterMinTextLength = saved
+            settings.novelFilterMaxTextLength = savedMaximum
+        }
+        XCTAssertFalse(settings.novelLimits.includes(short))
+        XCTAssertTrue(settings.novelLimits.includes(unstated))
+        XCTAssertEqual(MuteStore().filter([short]).map(\.id), [1])
+        let invalid = NovelLimits(minimumLength: 500, maximumLength: 100, maximumTagLength: .max)
+        XCTAssertEqual(invalid.maximumTagLength, 0)
+        XCTAssertTrue(invalid.includes(short))
+    }
+
+    @MainActor
+    func testRestoredNovelLimitsAreNormalizedBeforeAnotherBackup() {
+        let defaults = UserDefaults.standard
+        let fields = ["st_novelFilterMinTextLength", "st_novelFilterMaxTextLength", "st_novelFilterMaxTagNameLength"]
+        let original = fields.map { defaults.object(forKey: $0) }
+        let settings = AppSettingsStore.shared
+        defer {
+            for (field, value) in zip(fields, original) { defaults.set(value, forKey: field) }
+            settings.reload()
+        }
+        for (field, value) in zip(fields, [500, 100, Int(Int32.max) + 1]) {
+            defaults.set(value, forKey: field)
+        }
+        settings.reload()
+        XCTAssertEqual(fields.map { defaults.integer(forKey: $0) }, [0, 0, 0])
+        XCTAssertEqual(settings.novelLimits.maximumTagLength, 0)
+    }
+
+    private func decodeComments(_ json: String) throws -> CommentsResponse {
+        try JSONDecoder().decode(CommentsResponse.self, from: Data(json.utf8))
+    }
+}
+
 /// Pure-logic checks for the 2026-09 Android sync (TTS text, following-mirror
 /// paging, pinned combos, APCA, HSV).
 final class AndroidSyncPortTests: XCTestCase {

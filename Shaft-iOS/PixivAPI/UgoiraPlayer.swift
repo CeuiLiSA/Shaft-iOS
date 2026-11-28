@@ -39,57 +39,71 @@ final class UgoiraLoader {
     }
     private(set) var state: LoadState = .idle
 
-    @ObservationIgnored private let api: PixivAPI
-    @ObservationIgnored private let illustId: Int64
+    @ObservationIgnored private let loadAnimation: @MainActor () async throws -> UgoiraAnimation
+    @ObservationIgnored private var loadID: UUID?
+    @ObservationIgnored private var lastRequest: Int?
 
-    init(illustId: Int64) {
-        self.illustId = illustId
-        self.api = PixivAPI.make(tokenProvider: AuthTokenProvider.shared)
+    convenience init(illustId: Int64) {
+        let api = PixivAPI.make(tokenProvider: AuthTokenProvider.shared)
+        self.init { try await Self.fetchAnimation(illustId: illustId, api: api) }
     }
 
-    var isReady: Bool { if case .ready = state { return true } else { return false } }
-
-    func loadIfNeeded() async {
-        if case .idle = state { await load() }
+    init(loadAnimation: @escaping @MainActor () async throws -> UgoiraAnimation) {
+        self.loadAnimation = loadAnimation
     }
 
-    func load() async {
+    func load(request: Int) async {
+        guard !Task.isCancelled else { return }
+        if case .ready = state { return }
+        if case .failed = state, lastRequest == request { return }
+
+        // The view task owns this request. A new appearance can start before
+        // the cancelled task finishes unwinding, so only the latest load commits.
+        let id = UUID()
+        loadID = id
+        lastRequest = request
         state = .loading
         do {
-            let meta = try await api.ugoiraMetadata(illustId).ugoiraMetadata
-            guard let zipString = meta.zipUrls?.medium
-                    ?? meta.zipUrls?.large
-                    ?? meta.zipUrls?.original,
-                  let zipURL = URL(string: zipString) else {
-                state = .failed("No ugoira zip")
-                return
-            }
-            let order = meta.frames.map {
-                UgoiraFrameRef(file: $0.file ?? "", delayMs: $0.delay ?? 100)
-            }
-            // Decode AND pre-rasterize off the main actor: playback swaps
-            // bitmaps every few frames, and a commit-time JPEG decode on the
-            // main thread would hitch the first loop through the animation.
-            let frames = try await Task.detached(priority: .userInitiated) {
-                let frameDatas = try await UgoiraLoader.fetchAndUnpack(zipURL: zipURL, order: order)
-                return frameDatas.compactMap { fd -> UgoiraAnimation.Frame? in
-                    guard let img = UIImage(data: fd.data) else { return nil }
-                    return .init(image: img.preparingForDisplay() ?? img, duration: fd.duration)
-                }
-            }.value
-            guard !frames.isEmpty else { state = .failed("No frames"); return }
-            state = .ready(UgoiraAnimation(frames: frames))
+            let animation = try await loadAnimation()
+            try Task.checkCancellation()
+            guard loadID == id else { return }
+            state = animation.frames.isEmpty ? .failed("No frames") : .ready(animation)
         } catch {
-            state = .failed(error.localizedDescription)
+            guard loadID == id else { return }
+            state = Task.isCancelled ? .idle : .failed(error.localizedDescription)
+        }
+    }
+
+    private static func fetchAnimation(illustId: Int64, api: PixivAPI) async throws -> UgoiraAnimation {
+        let meta = try await api.ugoiraMetadata(illustId).ugoiraMetadata
+        try Task.checkCancellation()
+        guard let zipString = meta.zipUrls?.medium ?? meta.zipUrls?.large ?? meta.zipUrls?.original,
+              let zipURL = URL(string: zipString) else { throw URLError(.badURL) }
+        let order = meta.frames.map { UgoiraFrameRef(file: $0.file ?? "", delayMs: $0.delay ?? 100) }
+        // Pre-rasterize off the main actor so playback only swaps bitmaps.
+        let decode = Task.detached(priority: .userInitiated) {
+            let frameDatas = try await fetchAndUnpack(zipURL: zipURL, order: order)
+            let frames = try frameDatas.compactMap { frame -> UgoiraAnimation.Frame? in
+                try Task.checkCancellation()
+                guard let image = UIImage(data: frame.data) else { return nil }
+                return .init(image: image.preparingForDisplay() ?? image, duration: frame.duration)
+            }
+            return UgoiraAnimation(frames: frames)
+        }
+        return try await withTaskCancellationHandler {
+            try await decode.value
+        } onCancel: {
+            decode.cancel()
         }
     }
 
     /// Download the zip and unpack the frames named in `order`, off the main
     /// actor. Returns frames in playback order.
-    private static func fetchAndUnpack(zipURL: URL, order: [UgoiraFrameRef]) async throws -> [UgoiraFrameData] {
+    private nonisolated static func fetchAndUnpack(zipURL: URL, order: [UgoiraFrameRef]) async throws -> [UgoiraFrameData] {
         let (data, _) = try await DirectConnection.data(
             for: .pixivImage(zipURL), using: DirectConnection.shared,
             directConnect: DirectConnection.imageDirectConnectAtLaunch)
+        try Task.checkCancellation()
         let files = try ZipReader.unpackAll(data)
         return order.compactMap { ref in
             guard let bytes = files[ref.file] else { return nil }
@@ -221,50 +235,79 @@ struct UgoiraView: View {
     let illustId: Int64
     let fallbackURL: URL?
     var contentMode: ContentMode = .fit
-    var onTap: () -> Void = {}
+    let scale: CGFloat
+    let offset: CGSize
+    let onTap: (() -> Void)?
 
+    @Environment(OnboardingStore.self) private var l10n
+    @State private var settings = AppSettingsStore.shared
     @State private var loader: UgoiraLoader
+    @State private var playRequest = 0
 
     init(
         illustId: Int64,
         fallbackURL: URL?,
         contentMode: ContentMode = .fit,
-        onTap: @escaping () -> Void = {}
+        scale: CGFloat = 1,
+        offset: CGSize = .zero,
+        onTap: (() -> Void)? = nil
     ) {
         self.illustId = illustId
         self.fallbackURL = fallbackURL
         self.contentMode = contentMode
+        self.scale = scale
+        self.offset = offset
         self.onTap = onTap
         _loader = State(wrappedValue: UgoiraLoader(illustId: illustId))
     }
 
     var body: some View {
+        let autoPlay = settings.autoPlayUgoira
+        let request = autoPlay || playRequest > 0 ? playRequest : nil
+        let alignment: Alignment = settings.ugoiraPlayButtonPosition == 1 ? .bottom : .center
         ZStack {
-            switch loader.state {
-            case .ready(let anim):
-                AnimatedUgoiraView(animation: anim, contentMode: contentMode)
-            default:
-                PixivAsyncImage(url: fallbackURL, contentMode: contentMode)
+            Group {
+                switch loader.state {
+                case .ready(let anim):
+                    AnimatedUgoiraView(animation: anim, contentMode: contentMode)
+                default:
+                    PixivAsyncImage(url: fallbackURL, contentMode: contentMode)
+                }
             }
+            .scaleEffect(scale)
+            .offset(offset)
+            .allowsHitTesting(false)
 
-            if case .loading = loader.state {
+            switch loader.state {
+            case .loading:
                 ProgressView()
                     .padding(8)
                     .background(.black.opacity(0.35), in: .circle)
-            }
-
-            if !loader.isReady {
-                Text("UGOIRA")
-                    .font(.caption2.bold())
-                    .padding(.horizontal, 6).padding(.vertical, 3)
-                    .background(.black.opacity(0.55), in: .capsule)
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                    .padding(8)
+                    .allowsHitTesting(false)
+            case .idle where !autoPlay, .failed:
+                playButton(alignment) { playRequest += 1 }
+            default:
+                EmptyView()
             }
         }
         .contentShape(.rect)
-        .onTapGesture { onTap() }
-        .task { await loader.loadIfNeeded() }
+        .gesture(TapGesture().onEnded { onTap?() }, including: onTap == nil ? .none : .all)
+        .task(id: request) {
+            if let request { await loader.load(request: request) }
+        }
+    }
+
+    private func playButton(_ alignment: Alignment, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "play.fill")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 56, height: 56)
+                .background(.black.opacity(0.6), in: .circle)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(l10n.t(.slideshowPlay))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+        .padding(.bottom, alignment == .bottom ? 24 : 0)
     }
 }

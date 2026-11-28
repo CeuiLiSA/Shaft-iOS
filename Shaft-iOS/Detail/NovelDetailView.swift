@@ -239,11 +239,12 @@ struct NovelDetailView: View {
                             .padding(.horizontal, 16)
                         }
 
+                        let comments = CommentSpamFilter.visible(vm.comments)
                         if !vm.comments.isEmpty {
                             SectionLabel(title: l10n.t(.commentsTitle))
                                 .padding(.horizontal, 16)
                             VStack(spacing: 12) {
-                                ForEach(vm.comments.prefix(5)) { CommentRowMin(comment: $0) }
+                                ForEach(comments.prefix(5)) { CommentRowMin(comment: $0) }
                                 NavigationLink(value: AppRoute.comments(target: .novel(novelId))) {
                                     Text(l10n.t(.viewAllComments)).font(.footnote).foregroundStyle(.tint)
                                 }

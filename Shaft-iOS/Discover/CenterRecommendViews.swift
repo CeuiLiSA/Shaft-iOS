@@ -218,6 +218,7 @@ private struct RecmdNovelFeedView: View {
         let visible = mute.filter(vm.novels)
         // Same as the manga page: mute list only, no R-18 taste filter on the board.
         let rankVisible = mute.filter(vm.rankingNovels, applyR18: false)
+            .filter(AppSettingsStore.shared.novelLimits.includes)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if vm.novels.isEmpty, let err = vm.errorMessage {
@@ -393,7 +394,7 @@ private struct RankNovelHeroStrip: View {
         ScrollView(.horizontal) {
             LazyHStack(spacing: 8) {
                 ForEach(novels) { novel in
-                    NavigationLink(value: AppRoute.novelDetail(novel.id)) {
+                    NavigationLink(value: AppRoute.novelDetail(novel.id).novelListDestination) {
                         RankNovelHeroCard(novel: novel)
                     }
                     .buttonStyle(.plain)

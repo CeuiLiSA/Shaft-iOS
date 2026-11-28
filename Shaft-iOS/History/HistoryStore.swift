@@ -37,6 +37,7 @@ final class HistoryStore {
     }
 
     func record(illust: Illust) {
+        guard AppSettingsStore.shared.saveViewHistory else { return }
         let entry = Entry(
             kind: .illust, id: illust.id,
             title: illust.title ?? "",
@@ -48,6 +49,7 @@ final class HistoryStore {
     }
 
     func record(novel: Novel) {
+        guard AppSettingsStore.shared.saveViewHistory else { return }
         let entry = Entry(
             kind: .novel, id: novel.id,
             title: novel.title ?? "",
@@ -59,6 +61,7 @@ final class HistoryStore {
     }
 
     func record(user: PixivUser) {
+        guard AppSettingsStore.shared.saveViewHistory else { return }
         let entry = Entry(
             kind: .user, id: user.id,
             title: user.name ?? "",

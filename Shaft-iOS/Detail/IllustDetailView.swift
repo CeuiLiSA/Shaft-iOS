@@ -139,7 +139,7 @@ final class IllustDetailViewModel {
             // Locally-posted comments stay in front, de-duped by id — upstream
             // `ArtworkCommentsItem.withComments`.
             let known = Set(comments.map(\.id))
-            comments += resp.comments.prefix(3).filter { !known.contains($0.id) }
+            comments += resp.comments.filter { !known.contains($0.id) }
             totalComments = resp.totalComments
             commentsFailedMessage = nil
         } catch {
@@ -158,7 +158,7 @@ final class IllustDetailViewModel {
         // the shared client models it as `EmptyResponse`; re-reading page 1 is
         // both cheap and authoritative.
         if let resp = try? await api.illustComments(illustId) {
-            comments = Array(resp.comments.prefix(3))
+            comments = resp.comments
             totalComments = resp.totalComments
             commentsLoaded = true
         }
@@ -1610,13 +1610,14 @@ private struct V3CommentsSection: View {
             .buttonStyle(.plain)
             .padding(.bottom, 14)
 
+            let comments = CommentSpamFilter.visible(vm.comments)
             if !vm.commentsLoaded {
                 ProgressView()
                     .controlSize(.large)            // 36dp indeterminate
                     .tint(Theme.v3Text3)            // indeterminateTint=v3_text_3
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 50)
-            } else if vm.comments.isEmpty {
+            } else if comments.isEmpty {
                 // One label carries both states: "还没有评论" on a successful
                 // empty read, the server message on a conclusive failure (#592).
                 Text(vm.commentsFailedMessage ?? l10n.t(.artworkV3NoCommentsYet))
@@ -1627,7 +1628,7 @@ private struct V3CommentsSection: View {
                     .frame(maxWidth: .infinity, minHeight: 160)
             } else {
                 VStack(spacing: 8) {
-                    ForEach(vm.comments.prefix(3)) { comment in
+                    ForEach(comments.prefix(3)) { comment in
                         V3CommentPreviewCard(
                             comment: comment,
                             isAuthor: comment.user?.id == illustAuthorId,

@@ -27,7 +27,12 @@ final class MuteStore {
     var mutedTags: Set<String> = []
     var mutedIllustIDs: Set<Int64> = []
     var mutedNovelIDs: Set<Int64> = []
-    var hideR18: Bool = true
+    private(set) var defaultHideR18 = true
+    private var temporaryHideR18: Bool?
+    var hideR18: Bool {
+        get { temporaryHideR18 ?? defaultHideR18 }
+        set { temporaryHideR18 = newValue }
+    }
     var waterfallColumns: Int = 2
 
     init() {
@@ -46,7 +51,7 @@ final class MuteStore {
             mutedNovelIDs = Set(arr.map { Int64($0) })
         }
         if defaults.object(forKey: hideR18Key) != nil {
-            hideR18 = defaults.bool(forKey: hideR18Key)
+            defaultHideR18 = defaults.bool(forKey: hideR18Key)
         }
         let storedCols = defaults.integer(forKey: waterfallColumnsKey)
         if storedCols >= 1 && storedCols <= 4 {
@@ -55,8 +60,17 @@ final class MuteStore {
     }
 
     func setHideR18(_ value: Bool) {
-        hideR18 = value
+        defaultHideR18 = value
+        temporaryHideR18 = nil
         defaults.set(value, forKey: hideR18Key)
+    }
+
+    func toggleTemporaryR18() {
+        temporaryHideR18 = !hideR18
+    }
+
+    func resetTemporaryR18() {
+        temporaryHideR18 = nil
     }
 
     func mergeBackup(users: Set<Int64>, tags: Set<String>, illusts: Set<Int64>, novels: Set<Int64>) {
@@ -138,6 +152,34 @@ final class MuteStore {
             }
             return true
         }
+    }
+}
+
+struct NovelLimits {
+    let minimumLength: Int
+    let maximumLength: Int
+    let maximumTagLength: Int
+
+    init(minimumLength: Int, maximumLength: Int, maximumTagLength: Int) {
+        let minimum = Self.normalized(minimumLength)
+        let maximum = Self.normalized(maximumLength)
+        let validRange = maximum == 0 || minimum <= maximum
+        self.minimumLength = validRange ? minimum : 0
+        self.maximumLength = validRange ? maximum : 0
+        self.maximumTagLength = Self.normalized(maximumTagLength)
+    }
+
+    private static func normalized(_ value: Int) -> Int {
+        (0...Int(Int32.max)).contains(value) ? value : 0
+    }
+
+    func includes(_ novel: Novel) -> Bool {
+        if let length = novel.textLength, length > 0 {
+            if minimumLength > 0, length < minimumLength { return false }
+            if maximumLength > 0, length > maximumLength { return false }
+        }
+        guard maximumTagLength > 0, let tags = novel.tags else { return true }
+        return !tags.contains { ($0.name?.utf16.count ?? 0) > maximumTagLength }
     }
 }
 

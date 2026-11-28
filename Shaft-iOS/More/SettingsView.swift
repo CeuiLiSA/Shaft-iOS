@@ -27,16 +27,16 @@ private enum SettingsCategory: String, CaseIterable, Identifiable, Hashable {
 
     var icon: String {
         switch self {
-        case .account:      return "person.fill"
-        case .network:      return "globe"
-        case .appearance:   return "paintpalette.fill"
-        case .browsing:     return "magnifyingglass"
-        case .viewing:      return "photo.fill"
-        case .bookmarks:    return "heart.fill"
-        case .download:     return "arrow.down.circle.fill"
-        case .ai:           return "sparkles"
-        case .data:         return "externaldrive.fill"
-        case .experimental: return "flask.fill"
+        case .account:      return "settings-person"
+        case .network:      return "settings-globe"
+        case .appearance:   return "settings-palette"
+        case .browsing:     return "settings-search"
+        case .viewing:      return "settings-photo"
+        case .bookmarks:    return "settings-heart"
+        case .download:     return "settings-download"
+        case .ai:           return "settings-sparkle"
+        case .data:         return "settings-backup"
+        case .experimental: return "settings-science"
         }
     }
 }
@@ -62,6 +62,8 @@ private enum SettingsCatalog {
         .init(id: "workspace", category: .account, title: .stWorkspace, keywords: "workspace 作业环境 电脑 手绘板"),
         .init(id: "r18Setting", category: .account, title: .stR18Setting, keywords: "adult r18 r18g 成人 限制级"),
         .init(id: "premium", category: .account, title: .stPremiumSetting, keywords: "premium member 会员 订阅"),
+        .init(id: "appLock", category: .account, title: .appLockTitle, description: .appLockDesc, keywords: "lock biometric faceid touchid 锁 生物识别 隐私"),
+        .init(id: "appLockTimeout", category: .account, title: .appLockTimeoutTitle, description: .appLockTimeoutDesc, keywords: "lock timeout 锁 超时"),
         .init(id: "logout", category: .account, title: .actionLogOut, keywords: "logout sign out 退出 登出"),
 
         // Network
@@ -73,11 +75,6 @@ private enum SettingsCatalog {
 
         .init(id: "readTimeout", category: .network, title: .settingReadTimeoutTitle, keywords: "stall timeout retry 断流 超时 重试"),
         .init(id: "imageStallRetry", category: .network, title: .settingReadTimeoutStallRetry, keywords: "image retry 图片 重试"),
-        .init(id: "appLock", category: .account, title: .appLockTitle, keywords: "lock biometric faceid touchid 锁 生物识别 隐私"),
-        .init(id: "appLockTimeout", category: .account, title: .appLockTimeoutTitle, keywords: "lock timeout 锁 超时"),
-        .init(id: "cardBookmarkButton", category: .appearance, title: .showIllustCardBookmarkButtonSetting, keywords: "heart bookmark 卡片 收藏 爱心"),
-        .init(id: "scrollEdgeHaptic", category: .appearance, title: .settingsScrollEdgeHaptic, keywords: "scroll edge haptic 滚动 边缘 振动"),
-        .init(id: "tabletDetailSwapSides", category: .appearance, title: .tabletDetailSwapSides, keywords: "iPad tablet artwork right left 平板 详情 左右 互换"),
         // Appearance
         .init(id: "themeMode", category: .appearance, title: .stThemeMode, keywords: "theme dark light system 主题 深色 浅色"),
         .init(id: "themeColor", category: .appearance, title: .stThemeColor, keywords: "accent palette color 主题色 配色"),
@@ -88,6 +85,8 @@ private enum SettingsCatalog {
         .init(id: "homeR18", category: .appearance, title: .stMainViewR18, keywords: "home r18 首页"),
         .init(id: "columns", category: .appearance, title: .stLineCount, keywords: "columns grid 列数 网格 瀑布流"),
         .init(id: "layoutMode", category: .appearance, title: .illustListLayout, keywords: "layout staggered linear 布局 瀑布流 列表"),
+        .init(id: "cardBookmarkButton", category: .appearance, title: .showIllustCardBookmarkButtonSetting, keywords: "heart bookmark 卡片 收藏 爱心"),
+        .init(id: "tabletDetailSwapSides", category: .appearance, title: .tabletDetailSwapSides, keywords: "iPad tablet artwork right left 平板 详情 左右 互换"),
         .init(id: "novelTags", category: .appearance, title: .stShowNovelTags, keywords: "novel tags 小说 标签 卡片"),
         .init(id: "widgetRefresh", category: .appearance, title: .stWidgetRefreshInterval, keywords: "widget refresh interval 小组件 刷新 间隔"),
 
@@ -107,6 +106,7 @@ private enum SettingsCatalog {
         .init(id: "searchFilter", category: .browsing, title: .stSearchFilter, keywords: "search bookmarks filter 搜索 收藏量 筛选"),
         .init(id: "searchSort", category: .browsing, title: .stSearchSort, keywords: "search sort popular date 搜索 排序 热门 时间"),
         .init(id: "searchExitConfirm", category: .browsing, title: .stSearchExitConfirm, description: .stSearchExitConfirmHint, keywords: "search exit back confirm 搜索 退出 返回 确认"),
+        .init(id: "scrollEdgeHaptic", category: .browsing, title: .settingsScrollEdgeHaptic, description: .settingsScrollEdgeHapticDesc, keywords: "scroll edge haptic 滚动 边缘 振动"),
         .init(id: "searchBookmarked", category: .browsing, title: .stDeleteStarFeed, keywords: "following feed bookmarked hide 动态 已收藏 过滤 去重"),
         .init(id: "synonymEnable", category: .browsing, title: .stSynonymEnable, keywords: "synonym dictionary 同义词 词典 别名"),
         .init(id: "synonymDictionary", category: .browsing, title: .stSynonymDict, keywords: "synonym dictionary import export 同义词 词典 管理"),
@@ -120,7 +120,9 @@ private enum SettingsCatalog {
         .init(id: "transition", category: .viewing, title: .stTransformMode, keywords: "page transition animation 翻页 动画 过渡"),
         .init(id: "ugoiraRife", category: .viewing, title: .stUgoiraRife, description: .stUgoiraRifeHint, keywords: "ugoira rife ai frame interpolation 动图 插帧 补帧"),
         .init(id: "ugoiraAutoPlay", category: .viewing, title: .stUgoiraAutoPlay, keywords: "ugoira autoplay animated 动图 自动播放"),
+        .init(id: "ugoiraPlayPosition", category: .viewing, title: .settingsUgoiraPlayPosition, keywords: "ugoira play position 动图 播放 按钮 位置"),
         .init(id: "statusBar", category: .viewing, title: .stKeepStatusBar, keywords: "status bar fullscreen 状态栏 全屏 沉浸"),
+        .init(id: "immersiveImage", category: .viewing, title: .settingsImmersiveImage, keywords: "immersive fullscreen 沉浸 全屏 大图 看图"),
         .init(id: "keepScreenOn", category: .viewing, title: .stKeepScreenOn, keywords: "screen awake 常亮 息屏"),
         .init(id: "customZoom", category: .viewing, title: .stCustomDoubleTapZoom, keywords: "double tap zoom 双击 放大 缩放"),
         .init(id: "zoomScale", category: .viewing, title: .stZoomScale, description: .stZoomScaleHint, keywords: "zoom scale 倍率 缩放 增量"),
@@ -233,65 +235,55 @@ struct SettingsView: View {
             : SettingsCatalog.search(trimmedQuery) { l10n.t($0) }
 
         ScrollView {
-            LazyVStack(spacing: 2) {
+            VStack(spacing: 12) {
                 SettingsSearchField(text: $query, placeholder: l10n.t(.settingsSearchHint))
-                    .padding(.bottom, 10)
 
                 if trimmedQuery.isEmpty {
-                    LazyVStack(spacing: 0) {
-                        ForEach(SettingsCategory.allCases) { category in
+                    VStack(spacing: 2) {
+                        ForEach(Array(SettingsCategory.allCases.enumerated()), id: \.element) { index, category in
                             NavigationLink {
                                 SettingsCategoryView(category: category, auth: auth)
                             } label: {
-                                SettingsCategoryRow(
-                                    icon: category.icon,
-                                    title: l10n.t(category.titleKey),
-                                    subtitle: subtitle(for: category),
-                                    showsDivider: category != SettingsCategory.allCases.last
-                                )
+                                SettingsCategoryRow(icon: category.icon, title: l10n.t(category.titleKey),
+                                                    subtitle: subtitle(for: category))
                             }
                             .buttonStyle(.plain)
+                            .settingsSegment(index, of: SettingsCategory.allCases.count)
+                            .accessibilityIdentifier("settings-category-\(category.rawValue)")
                         }
                     }
-                    .background(Theme.v3Surface, in: .rect(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.v3Border, lineWidth: 0.5))
                 } else if searchResults.isEmpty {
-                    VStack(spacing: 10) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.title2)
-                            .foregroundStyle(Theme.v3Text3)
-                        Text(l10n.t(.settingsSearchEmpty))
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.v3Text2)
-                    }
+                    Text(l10n.t(.settingsSearchEmpty))
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.v3Text2)
                         .frame(maxWidth: .infinity)
-                        .padding(.top, 40)
+                        .padding(.top, 20)
                 } else {
-                    LazyVStack(spacing: 0) {
+                    VStack(spacing: 2) {
                         ForEach(Array(searchResults.enumerated()), id: \.element.id) { index, entry in
                             NavigationLink {
                                 SettingsCategoryView(category: entry.category, auth: auth, highlightID: entry.id)
                             } label: {
-                                SettingsSearchResultRow(
-                                    title: l10n.t(entry.title),
-                                    path: searchPath(for: entry),
-                                    showsDivider: index < searchResults.count - 1
-                                )
+                                SettingsSearchResultRow(title: l10n.t(entry.title), path: searchPath(for: entry))
                             }
                             .buttonStyle(.plain)
+                            .settingsSegment(index, of: searchResults.count)
+                            .accessibilityIdentifier("settings-result-\(entry.id)")
                         }
                     }
-                    .background(Theme.v3Surface, in: .rect(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.v3Border, lineWidth: 0.5))
                 }
             }
+            .frame(maxWidth: 688)
             .padding(.horizontal, 16)
             .padding(.top, 12)
             .padding(.bottom, 32)
+            .frame(maxWidth: .infinity)
         }
+        .scrollDismissesKeyboard(.interactively)
+        .scrollIndicators(.hidden)
         .background(Theme.v3Bg)
-        .navigationTitle(l10n.t(.settingsTitle))
-        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("settings-hub")
+        .settingsToolbar(l10n.t(.settingsTitle))
     }
 
     private func subtitle(for category: SettingsCategory) -> String {
@@ -314,27 +306,36 @@ struct SettingsView: View {
 private struct SettingsSearchField: View {
     @Binding var text: String
     let placeholder: String
+    @Environment(OnboardingStore.self) private var l10n
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(Theme.v3Text3)
-            TextField(placeholder, text: $text)
+            Image("settings-search").renderingMode(.template).resizable()
+                .frame(width: 20, height: 20)
+                .foregroundStyle(Theme.v3Text2)
+                .accessibilityHidden(true)
+            TextField(placeholder, text: $text, prompt: Text(placeholder).foregroundStyle(Theme.v3Text2))
+                .font(.system(.subheadline))
+                .foregroundStyle(Theme.v3Text1)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
+                .accessibilityIdentifier("settings-search")
             if !text.isEmpty {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(Theme.v3Text3)
+                        .foregroundStyle(Theme.v3Text2)
+                        .frame(width: 44, height: 44)
+                        .contentShape(.circle)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(l10n.t(.actionClear))
             }
         }
-        .padding(.horizontal, 14)
-        .frame(height: 46)
-        .background(Theme.v3Surface, in: .capsule)
-        .overlay(Capsule().strokeBorder(Theme.v3Border, lineWidth: 0.5))
+        .padding(.leading, 14)
+        .padding(.trailing, 4)
+        .frame(minHeight: 46)
+        .background(Theme.v3CardFill, in: .capsule)
     }
 }
 
@@ -342,65 +343,121 @@ private struct SettingsCategoryRow: View {
     let icon: String
     let title: String
     let subtitle: String
-    let showsDivider: Bool
+
+    @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .body) private var titleSize = 16.0
+    @ScaledMetric(relativeTo: .footnote) private var subtitleSize = 13.0
 
     var body: some View {
         HStack(spacing: 15) {
-            Image(systemName: icon)
-                .font(.system(size: 19, weight: .semibold))
+            Image(icon).renderingMode(.template).resizable()
+                .frame(width: 22, height: 22)
                 .foregroundStyle(Theme.brand)
                 .frame(width: 42, height: 42)
-                .background(Theme.brand.opacity(0.14), in: .circle)
+                .background(Theme.brand.opacity(colorScheme == .dark ? 0.16 : 0.14), in: .circle)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: 16))
-                    .foregroundStyle(Theme.v3Text1)
-                Text(subtitle)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.v3Text2)
-                    .lineLimit(2)
+                Text(title).font(.system(size: titleSize)).foregroundStyle(Theme.v3Text1)
+                Text(subtitle).font(.system(size: subtitleSize)).foregroundStyle(Theme.v3Text2).lineLimit(2)
             }
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Theme.v3Text3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            settingsChevron
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, 14)
+        .padding(.trailing, 18)
         .padding(.vertical, 13)
         .frame(minHeight: 72)
         .contentShape(.rect)
-        .overlay(alignment: .bottom) {
-            if showsDivider {
-                Rectangle().fill(Theme.v3Border).frame(height: 0.5).padding(.leading, 70)
-            }
-        }
+        .accessibilityElement(children: .combine)
     }
 }
 
 private struct SettingsSearchResultRow: View {
     let title: String
     let path: String
-    let showsDivider: Bool
+
+    @ScaledMetric(relativeTo: .subheadline) private var titleSize = 15.0
+    @ScaledMetric(relativeTo: .footnote) private var pathSize = 12.5
 
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 15)).foregroundStyle(Theme.v3Text1)
-                Text(path).font(.system(size: 12.5)).foregroundStyle(Theme.v3Text2).lineLimit(2)
+                Text(title).font(.system(size: titleSize)).foregroundStyle(Theme.v3Text1)
+                Text(path).font(.system(size: pathSize)).foregroundStyle(Theme.v3Text2).lineLimit(2)
             }
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Theme.v3Text3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            settingsChevron
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
         .frame(minHeight: 60)
         .contentShape(.rect)
-        .overlay(alignment: .bottom) {
-            if showsDivider {
-                Rectangle().fill(Theme.v3Border).frame(height: 0.5).padding(.leading, 18)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+@MainActor
+private var settingsChevron: some View {
+    Image("settings-chevron").renderingMode(.template).resizable()
+        .frame(width: 24, height: 24)
+        .foregroundStyle(Theme.v3Text3)
+        .flipsForRightToLeftLayoutDirection(true)
+        .accessibilityHidden(true)
+}
+
+private struct SettingsToolbar: ViewModifier {
+    let title: String
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(OnboardingStore.self) private var l10n
+    @ScaledMetric(relativeTo: .headline) private var titleSize = 18.0
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(title)
+            .toolbar(.hidden, for: .navigationBar)
+            .background(SwipeBackEnabler())
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Text(title)
+                    .font(.system(size: titleSize))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 56)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .accessibilityAddTraits(.isHeader)
+                    .background(alignment: .leading) {
+                        Button { dismiss() } label: {
+                            Image(systemName: "arrow.left")
+                                .font(.system(size: 22))
+                                .foregroundStyle(.white)
+                                .flipsForRightToLeftLayoutDirection(true)
+                                .frame(width: 56, height: 56)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(l10n.t(.chatActionBack))
+                        .accessibilityIdentifier("settings-back")
+                    }
+                    .background(Theme.brand.ignoresSafeArea(edges: .top))
             }
+    }
+}
+
+extension View {
+    func settingsToolbar(_ title: String) -> some View { modifier(SettingsToolbar(title: title)) }
+}
+
+private extension View {
+    func settingsSegment(_ index: Int, of count: Int, highlighted: Bool = false) -> some View {
+        let top: CGFloat = index == 0 ? 20 : 5
+        let bottom: CGFloat = index == count - 1 ? 20 : 5
+        let shape = UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom,
+                                           bottomTrailingRadius: bottom, topTrailingRadius: top)
+        return background {
+            shape.fill(Theme.v3CardFill)
+                .overlay { shape.fill(Theme.brand.opacity(highlighted ? 0.20 : 0)) }
+                .overlay { shape.strokeBorder(Theme.v3CardHairline, lineWidth: 0.5) }
         }
     }
 }
@@ -430,6 +487,8 @@ private struct SettingsCategoryView: View {
     @State private var showDownloadNotices = false
     @State private var showAIExemptAuthors = false
     @State private var appLock = AppLockController.shared
+    @State private var novelFilter: NovelFilter?
+    @State private var novelFilterDraft = ""
 
     private static let r18SettingURL = URL(string: "https://www.pixiv.net/settings/viewing")!
     private static let premiumSettingURL = URL(string: "https://www.pixiv.net/premium.php#premium-payment")!
@@ -443,9 +502,33 @@ private struct SettingsCategoryView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            Form { categoryContent }
+            ScrollView {
+                VStack(spacing: 16) {
+                    ForEach(sections: categoryContent) { section in
+                        VStack(spacing: 2) {
+                            ForEach(Array(section.content.enumerated()), id: \.element.id) { index, row in
+                                let id = row.containerValues.settingsRowID
+                                row
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 6)
+                                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                                    .settingsSegment(index, of: section.content.count,
+                                                     highlighted: id != nil && id == highlightID)
+                                    .id(id.map(SettingsScrollTarget.setting) ?? .row(row.id))
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: 688)
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+                .padding(.bottom, 32)
+                .frame(maxWidth: .infinity)
+            }
+                .foregroundStyle(Theme.v3Text1)
+                .tint(Theme.brand)
+                .scrollIndicators(.hidden)
                 .scrollEdgeFeedback()
-                .scrollContentBackground(.hidden)
                 .background(Theme.v3Bg)
                 .task(id: requestedHighlightID) {
                     highlightID = nil
@@ -456,18 +539,30 @@ private struct SettingsCategoryView: View {
                     guard !Task.isCancelled else { return }
                     highlightID = id
                     withAnimation(.easeInOut(duration: 0.35)) {
-                        proxy.scrollTo(id, anchor: .center)
+                        proxy.scrollTo(SettingsScrollTarget.setting(id), anchor: .center)
                     }
                     try? await Task.sleep(for: .seconds(1.4))
                     guard !Task.isCancelled else { return }
                     withAnimation(.easeOut(duration: 0.35)) { highlightID = nil }
                 }
         }
-        .navigationTitle(l10n.t(category.titleKey))
-        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("settings-page-\(category.rawValue)")
+        .settingsToolbar(l10n.t(category.titleKey))
         .sheet(isPresented: $showIllustLayoutPicker) { IllustListLayoutPicker() }
         .sheet(isPresented: $showAIExemptAuthors) { AIExemptAuthorsView() }
         .sheet(isPresented: $showDownloadNotices) { DownloadNoticeSettingsView() }
+        .alert(novelFilter.map { l10n.t($0.title) } ?? "", isPresented: Binding(
+            get: { novelFilter != nil }, set: { if !$0 { novelFilter = nil } }
+        ), presenting: novelFilter) { filter in
+            TextField(l10n.t(.settingsNovelFilterInput), text: $novelFilterDraft)
+                .keyboardType(.numberPad)
+            Button(l10n.t(.actionCancel), role: .cancel) {}
+            Button(l10n.t(.stSure)) { st[keyPath: filter.preference] = novelFilterValue }
+                .disabled(!validNovelFilter(filter, value: novelFilterValue))
+        } message: { filter in
+            Text(l10n.t(validNovelFilter(filter, value: novelFilterValue)
+                        ? .settingsNovelFilterInput : .settingsNovelFilterInvalid))
+        }
         .sheet(isPresented: $showTagLegibility) {
             TagLegibilitySheet().presentationDetents([.medium, .large])
         }
@@ -524,6 +619,9 @@ private struct SettingsCategoryView: View {
     private func isInitiallyVisible(_ id: String) -> Bool {
         switch id {
         case "secureDNS": return st.directConnect
+        case "aiExemptAuthors": return st.deleteAIIllust
+        case "appLockTimeout": return appLock.enabled
+        case "ugoiraPlayPosition": return !st.autoPlayUgoira
         case "synonymDictionary": return st.synonymDictEnabled
         case "fabPosition", "autoExpand": return st.useArtworkV3
         case "fabOrder": return st.useArtworkV3 && st.resolvedFabPosition == AppSettingsStore.fabPositionCenter
@@ -550,6 +648,24 @@ private struct SettingsCategoryView: View {
 
     @ViewBuilder private var accountContent: some View {
         Section {
+            NavigationLink(value: AppRoute.accountManagement) {
+                HStack {
+                    Text(l10n.t(.stAccountManage))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    settingsChevron
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .settingRow("accountManage")
+            subPageRow(l10n.t(.stEditAccount)).settingRow("editAccount")
+            subPageRow(l10n.t(.stEmailBackup)).settingRow("emailBackup")
+            subPageRow(l10n.t(.stEditProfile)).settingRow("editProfile")
+            subPageRow(l10n.t(.stWorkspace)).settingRow("workspace")
+            actionRow(l10n.t(.stR18Setting)) { openURL(Self.r18SettingURL) }.settingRow("r18Setting")
+            actionRow(l10n.t(.stPremiumSetting)) { openURL(Self.premiumSettingURL) }.settingRow("premium")
+        }
+        Section {
             Toggle(isOn: Binding(get: { appLock.enabled }, set: { value in
                 Task { await appLock.setEnabled(value, reason: l10n.t(.applockEnablePromptSubtitle)) }
             })) {
@@ -557,25 +673,17 @@ private struct SettingsCategoryView: View {
                     Text(l10n.t(.appLockTitle))
                     Text(l10n.t(.appLockDesc)).font(.caption).foregroundStyle(Theme.v3Text2)
                 }
-            }.disabled(appLock.authenticating).settingRow("appLock", highlightID)
+            }.disabled(appLock.authenticating).settingRow("appLock")
             if appLock.enabled {
-                Picker(l10n.t(.appLockTimeoutTitle), selection: Binding(get: { appLock.timeout }, set: { appLock.timeout = $0 })) {
-                    ForEach(AppLockTimeout.allCases) { Text(l10n.t($0.label)).tag($0) }
-                }.settingRow("appLockTimeout", highlightID)
+                pickerRow(l10n.t(.appLockTimeoutTitle),
+                          selection: Binding(get: { appLock.timeout }, set: { appLock.timeout = $0 }),
+                          choices: AppLockTimeout.allCases.map { ($0, l10n.t($0.label)) })
+                    .settingRow("appLockTimeout")
             }
             if let error = appLock.errorMessage { Text(error).font(.caption).foregroundStyle(Theme.v3Text2) }
         }
         Section {
-            subPageRow(l10n.t(.stAccountManage)).settingRow("accountManage", highlightID)
-            subPageRow(l10n.t(.stEditAccount)).settingRow("editAccount", highlightID)
-            subPageRow(l10n.t(.stEmailBackup)).settingRow("emailBackup", highlightID)
-            subPageRow(l10n.t(.stEditProfile)).settingRow("editProfile", highlightID)
-            subPageRow(l10n.t(.stWorkspace)).settingRow("workspace", highlightID)
-            actionRow(l10n.t(.stR18Setting)) { openURL(Self.r18SettingURL) }.settingRow("r18Setting", highlightID)
-            actionRow(l10n.t(.stPremiumSetting)) { openURL(Self.premiumSettingURL) }.settingRow("premium", highlightID)
-        }
-        Section {
-            actionRow(l10n.t(.actionLogOut)) { showLogoutDialog = true }.settingRow("logout", highlightID)
+            actionRow(l10n.t(.actionLogOut)) { showLogoutDialog = true }.settingRow("logout")
         }
     }
 
@@ -592,35 +700,31 @@ private struct SettingsCategoryView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .settingRow("directConnect", highlightID)
+            .settingRow("directConnect")
             if st.directConnect {
                 hintToggle(l10n.t(.stSecureDns), l10n.t(.stSecureDnsHint), isOn: $st.useSecureDns)
-                    .settingRow("secureDNS", highlightID)
+                    .settingRow("secureDNS")
             }
             actionRow(l10n.t(.stImageHost), value: imageHostSummary) { showImageHostPicker = true }
-                .settingRow("imageHost", highlightID)
+                .settingRow("imageHost")
         }
         Section {
-            Picker(l10n.t(.settingReadTimeoutTitle), selection: Binding(get: {
-                let maximum = st.directConnect ? 30 : 10
-                return (1..<maximum).contains(st.imageReadTimeoutSeconds) ? st.imageReadTimeoutSeconds : 0
-            }, set: { st.imageReadTimeoutSeconds = $0 })) {
-                let maximum = st.directConnect ? 30 : 10
-                Text(String(format: l10n.t(.settingReadTimeoutDefaultValue), maximum)).tag(0)
-                ForEach(1..<maximum, id: \.self) { seconds in
-                    Text(String(format: l10n.t(.settingReadTimeoutSeconds), seconds)).tag(seconds)
-                }
-            }
-            .tint(Theme.brand).settingRow("readTimeout", highlightID)
-            Text(l10n.t(.settingReadTimeoutDialogHint)).font(.caption).foregroundStyle(Theme.v3Text2)
+            let maximum = st.directConnect ? 30 : 10
+            pickerRow(l10n.t(.settingReadTimeoutTitle), hint: l10n.t(.settingReadTimeoutDialogHint),
+                      selection: Binding(get: {
+                          (1..<maximum).contains(st.imageReadTimeoutSeconds) ? st.imageReadTimeoutSeconds : 0
+                      }, set: { st.imageReadTimeoutSeconds = $0 }),
+                      options: [String(format: l10n.t(.settingReadTimeoutDefaultValue), maximum)]
+                          + (1..<maximum).map { String(format: l10n.t(.settingReadTimeoutSeconds), $0) })
+                .settingRow("readTimeout")
             Toggle(l10n.t(.settingReadTimeoutStallRetry), isOn: $st.imageLoadRetryOnStall)
-                .settingRow("imageStallRetry", highlightID)
+                .settingRow("imageStallRetry")
         }
         Section {
             hintToggle(l10n.t(.stLargeThumbnail), l10n.t(.stOriginalHint), isOn: $st.showLargeThumbnailImage)
-                .settingRow("largeThumbnail", highlightID)
+                .settingRow("largeThumbnail")
             hintToggle(l10n.t(.stShowOriginalPreview), l10n.t(.stOriginalHint), isOn: $st.showOriginalPreviewImage)
-                .settingRow("originalPreview", highlightID)
+                .settingRow("originalPreview")
         }
     }
 
@@ -628,121 +732,109 @@ private struct SettingsCategoryView: View {
         Section {
             pickerRow(l10n.t(.stThemeMode), selection: $st.themeType, options: [
                 l10n.t(.stOptThemeSystem), l10n.t(.stOptThemeLight), l10n.t(.stOptThemeDark),
-            ]).settingRow("themeMode", highlightID)
-            subPageRow(l10n.t(.stThemeColor)).settingRow("themeColor", highlightID)
+            ]).settingRow("themeMode")
+            subPageRow(l10n.t(.stThemeColor)).settingRow("themeColor")
             // 标签原文亮暗度：白天 / 黑暗各一条，右侧同时显示两条（白天「压暗」、黑暗「提亮」）
             actionRow(l10n.t(.tagLegibilityBoost), value: String(format: "%@ · %@",
                 TagLegibilitySheet.label(dark: false, value: tagLegibility.light, l10n: l10n),
                 TagLegibilitySheet.label(dark: true, value: tagLegibility.dark, l10n: l10n))) { showTagLegibility = true }
-                .settingRow("tagLegibility", highlightID)
-            Picker(l10n.t(.settingsLanguage), selection: Binding(
+                .settingRow("tagLegibility")
+            pickerRow(l10n.t(.settingsLanguage), selection: Binding(
                 get: { l10n.chosenTag ?? "system" },
                 set: { tag in
-                    if tag == "system" {
-                        l10n.chosenTag = nil
-                    } else {
-                        l10n.apply(tag: tag)
-                    }
+                    if tag == "system" { l10n.chosenTag = nil }
+                    else { l10n.apply(tag: tag) }
                 }
-            )) {
-                Text(l10n.t(.stOptFollowSystem)).tag("system")
-                ForEach(AppLocales.supportedTags, id: \.self) { tag in
-                    Text(AppLocales.displayName(tag)).tag(tag)
-                }
-            }
-            .pickerStyle(.menu)
-            .tint(Theme.brand)
-            .settingRow("language", highlightID)
+            ), choices: [("system", l10n.t(.stOptFollowSystem))] + AppLocales.supportedTags.map {
+                ($0, AppLocales.displayName($0))
+            })
+            .settingRow("language")
         }
         Section {
             pickerRow(l10n.t(.stNavInitPosition), selection: $st.navigationInitPosition, options: navInitOptions)
-                .settingRow("startPage", highlightID)
+                .settingRow("startPage")
             pickerRow(l10n.t(.stBottomBarOrder), selection: $st.bottomBarOrder, options: bottomOrderOptions)
-                .settingRow("tabOrder", highlightID)
-            Toggle(l10n.t(.stMainViewR18), isOn: $st.mainViewR18).settingRow("homeR18", highlightID)
+                .settingRow("tabOrder")
+            Toggle(l10n.t(.stMainViewR18), isOn: $st.mainViewR18).settingRow("homeR18")
         }
         Section {
-            Picker(l10n.t(.stLineCount), selection: Binding(
+            pickerRow(l10n.t(.stLineCount), selection: Binding(
                 get: { mute.waterfallColumns }, set: { mute.setWaterfallColumns($0) }
-            )) {
-                ForEach(2...4, id: \.self) { n in Text(l10n.t(.stOptColumnsFmt, "\(n)")).tag(n) }
-            }
-            .pickerStyle(.menu)
-            .tint(Theme.brand)
-            .settingRow("columns", highlightID)
+            ), choices: (1...4).map { ($0, l10n.t(.stOptColumnsFmt, "\($0)")) })
+            .settingRow("columns")
             actionRow(l10n.t(.illustListLayout), value: l10n.t(IllustListLayout.current.title)) { showIllustLayoutPicker = true }
-            .settingRow("layoutMode", highlightID)
+            .settingRow("layoutMode")
             Toggle(l10n.t(.showIllustCardBookmarkButtonSetting), isOn: $st.showIllustCardBookmarkButton)
-                .settingRow("cardBookmarkButton", highlightID)
-            hintToggle(l10n.t(.settingsScrollEdgeHaptic), l10n.t(.settingsScrollEdgeHapticDesc), isOn: $st.scrollEdgeHapticEnable)
-                .settingRow("scrollEdgeHaptic", highlightID)
+                .settingRow("cardBookmarkButton")
             hintToggle(l10n.t(.tabletDetailSwapSides), l10n.t(.tabletDetailSwapSidesDescription), isOn: $st.tabletDetailSwapSides)
-                .settingRow("tabletDetailSwapSides", highlightID)
-            Toggle(l10n.t(.stShowNovelTags), isOn: $st.showNovelCardTags).settingRow("novelTags", highlightID)
+                .settingRow("tabletDetailSwapSides")
+            Toggle(l10n.t(.stShowNovelTags), isOn: $st.showNovelCardTags).settingRow("novelTags")
             // Present on Android's category page but intentionally absent from
             // its SettingsCatalog, so it is likewise not searchable here.
             Toggle(l10n.t(.stCollapseNovelTags), isOn: $st.collapseNovelCardTags)
-                .listRowBackground(Theme.v3Surface)
         }
         Section {
             actionRow(l10n.t(.stWidgetRefreshInterval), value: l10n.t(.stNotAvailable)) { showNotAvailable = true }
-                .settingRow("widgetRefresh", highlightID)
+                .settingRow("widgetRefresh")
         }
     }
 
     @ViewBuilder private var browsingContent: some View {
         Section {
-            actionRow(
-                l10n.t(.stAutoRefreshHome),
-                hint: l10n.t(.stAutoRefreshHomeHint),
-                value: l10n.t(.stNotAvailable)
-            ) { showNotAvailable = true }
-            .settingRow("autoRefreshHome", highlightID)
+            hintToggle(l10n.t(.stAutoRefreshHome), l10n.t(.stAutoRefreshHomeHint), isOn: $st.autoRefreshHomeFeed)
+            .settingRow("autoRefreshHome")
         }
         Section {
-            Toggle(l10n.t(.stSaveViewHistory), isOn: $st.saveViewHistory).settingRow("saveHistory", highlightID)
-            Toggle(l10n.t(.stCloudHistorySync), isOn: $st.cloudHistorySync).settingRow("cloudHistory", highlightID)
-            actionRow(l10n.t(.stClearCloudHistory)) { showNotAvailable = true }.settingRow("clearCloudHistory", highlightID)
+            Toggle(l10n.t(.stSaveViewHistory), isOn: $st.saveViewHistory).settingRow("saveHistory")
+            Toggle(l10n.t(.stCloudHistorySync), isOn: $st.cloudHistorySync).settingRow("cloudHistory")
+            actionRow(l10n.t(.stClearCloudHistory)) { showNotAvailable = true }.settingRow("clearCloudHistory")
         }
         Section {
-            Toggle(l10n.t(.stFilterComment), isOn: $st.filterComment).settingRow("filterComments", highlightID)
+            Toggle(l10n.t(.stFilterComment), isOn: $st.filterComment).settingRow("filterComments")
             hintToggle(l10n.t(.stR18DefaultFilter), l10n.t(.stR18DefaultFilterHint), isOn: Binding(
-                get: { mute.hideR18 }, set: { mute.setHideR18($0) }
-            )).settingRow("filterR18", highlightID)
-            Toggle(l10n.t(.stDeleteAIIllust), isOn: $st.deleteAIIllust).settingRow("hideAI", highlightID)
-            actionRow(l10n.t(.aiBlockExemptAuthors), value: String(format: l10n.t(.aiBlockExemptCountPartial), st.aiBlockExemptAuthorIds.count,
-                AIExemptAuthors.enabled(ids: st.aiBlockExemptAuthorIds, disabled: st.aiBlockExemptDisabledIds).count)) { showAIExemptAuthors = true }
-                .settingRow("aiExemptAuthors", highlightID)
-            Toggle(l10n.t(.stFilterRankBookmarked), isOn: $st.filterRankBookmarked).settingRow("rankBookmarked", highlightID)
+                get: { mute.defaultHideR18 }, set: { mute.setHideR18($0) }
+            )).settingRow("filterR18")
+            Toggle(l10n.t(.stDeleteAIIllust), isOn: $st.deleteAIIllust).settingRow("hideAI")
+            if st.deleteAIIllust {
+                actionRow(l10n.t(.aiBlockExemptAuthors), value: String(format: l10n.t(.aiBlockExemptCountPartial), st.aiBlockExemptAuthorIds.count,
+                    AIExemptAuthors.enabled(ids: st.aiBlockExemptAuthorIds, disabled: st.aiBlockExemptDisabledIds).count)) { showAIExemptAuthors = true }
+                    .settingRow("aiExemptAuthors")
+            }
+            Toggle(l10n.t(.stFilterRankBookmarked), isOn: $st.filterRankBookmarked).settingRow("rankBookmarked")
         }
         Section {
-            actionRow(l10n.t(.stNovelMinLength), hint: l10n.t(.stNovelMinLengthHint), value: l10n.t(.stNotAvailable)) { showNotAvailable = true }
-                .settingRow("novelMinLength", highlightID)
-            actionRow(l10n.t(.stNovelMaxLength), hint: l10n.t(.stNovelMaxLengthHint), value: l10n.t(.stNotAvailable)) { showNotAvailable = true }
-                .settingRow("novelMaxLength", highlightID)
-            actionRow(l10n.t(.stNovelMaxTagLength), hint: l10n.t(.stNovelMaxTagLengthHint), value: l10n.t(.stNotAvailable)) { showNotAvailable = true }
-                .settingRow("novelMaxTagLength", highlightID)
+            ForEach(NovelFilter.allCases) { filter in
+                let value = st[keyPath: filter.preference]
+                actionRow(l10n.t(filter.title), hint: l10n.t(filter.hint),
+                          value: value > 0 ? String(format: l10n.t(.settingsNovelFilterChars), value) : l10n.t(.settingsNovelFilterOff)) {
+                    novelFilterDraft = value > 0 ? String(value) : filter.suggested
+                    novelFilter = filter
+                }
+                .settingRow(filter.rawValue)
+            }
         }
         Section {
             pickerRow(l10n.t(.stSearchFilter), selection: $st.searchFilterIndex, options: searchFilterOptions)
-                .settingRow("searchFilter", highlightID)
+                .settingRow("searchFilter")
             pickerRow(l10n.t(.stSearchSort), selection: $st.searchSortIndex, options: searchSortOptions)
-                .settingRow("searchSort", highlightID)
+                .settingRow("searchSort")
             actionRow(l10n.t(.stSearchExitConfirm), hint: l10n.t(.stSearchExitConfirmHint), value: l10n.t(.stNotAvailable)) { showNotAvailable = true }
-                .settingRow("searchExitConfirm", highlightID)
-            Toggle(l10n.t(.stDeleteStarFeed), isOn: $st.deleteStarIllust).settingRow("searchBookmarked", highlightID)
+                .settingRow("searchExitConfirm")
+            Toggle(l10n.t(.stDeleteStarFeed), isOn: $st.deleteStarIllust).settingRow("searchBookmarked")
+            hintToggle(l10n.t(.settingsScrollEdgeHaptic), l10n.t(.settingsScrollEdgeHapticDesc), isOn: $st.scrollEdgeHapticEnable)
+                .settingRow("scrollEdgeHaptic")
         }
         Section {
-            Toggle(l10n.t(.stSynonymEnable), isOn: $st.synonymDictEnabled).settingRow("synonymEnable", highlightID)
+            Toggle(l10n.t(.stSynonymEnable), isOn: $st.synonymDictEnabled).settingRow("synonymEnable")
             if st.synonymDictEnabled {
-                subPageRow(l10n.t(.stSynonymDict)).settingRow("synonymDictionary", highlightID)
+                subPageRow(l10n.t(.stSynonymDict)).settingRow("synonymDictionary")
             }
         }
     }
 
     @ViewBuilder private var viewingContent: some View {
         Section {
-            Toggle(l10n.t(.stIllustDetailV3), isOn: $st.useArtworkV3).settingRow("detailV3", highlightID)
+            Toggle(l10n.t(.stIllustDetailV3), isOn: $st.useArtworkV3).settingRow("detailV3")
             if st.useArtworkV3 {
                 // V3详情页 悬浮胶囊位置（issue #1090）：居中 / 靠左 / 靠右
                 pickerRow(l10n.t(.artworkV3FabPositionTitle), hint: l10n.t(.artworkV3FabPositionDesc), selection: Binding(
@@ -751,67 +843,70 @@ private struct SettingsCategoryView: View {
                 ), options: [
                     l10n.t(.artworkV3FabPositionCenter), l10n.t(.artworkV3FabPositionLeft), l10n.t(.artworkV3FabPositionRight),
                 ])
-                .settingRow("fabPosition", highlightID)
+                .settingRow("fabPosition")
                 // 胶囊靠边时收藏心固定在外侧，顺序设置不生效，只在居中时露出（#1090）
                 if st.resolvedFabPosition == AppSettingsStore.fabPositionCenter {
                     pickerRow(l10n.t(.stFabOrder), selection: Binding(
                         get: { st.artworkV3FabDownloadOnLeft ? 0 : 1 },
                         set: { st.artworkV3FabDownloadOnLeft = $0 == 0 }
                     ), options: [l10n.t(.stOptFabDownloadLeft), l10n.t(.stOptFabBookmarkLeft)])
-                    .settingRow("fabOrder", highlightID)
+                    .settingRow("fabOrder")
                 }
                 Toggle(l10n.t(.stCommentJumpButton), isOn: $st.artworkV3ShowCommentJumpFab)
-                    .listRowBackground(Theme.v3Surface)
-                // V3详情页 多图作品自动展开剩余页（issue #1090），默认关闭
+                    // V3详情页 多图作品自动展开剩余页（issue #1090），默认关闭
                 hintToggle(l10n.t(.artworkV3AutoExpandTitle), l10n.t(.artworkV3AutoExpandDesc),
                            isOn: $st.artworkV3AutoExpandMultiPage, hintColor: Theme.v3Text2)
-                    .settingRow("autoExpand", highlightID)
+                    .settingRow("autoExpand")
                 Toggle(l10n.t(.artworkV3DetailPanelCollapsed), isOn: $st.detailPanelCollapsedByDefault)
-                    .listRowBackground(Theme.v3Surface)
-            }
-            actionRow(l10n.t(.stNovelDirectReader), hint: l10n.t(.stNovelDirectReaderHint), value: l10n.t(.stNotAvailable)) { showNotAvailable = true }
-                .settingRow("novelDirectReader", highlightID)
+                }
+            hintToggle(l10n.t(.stNovelDirectReader), l10n.t(.stNovelDirectReaderHint), isOn: $st.novelListDirectToReader)
+                .settingRow("novelDirectReader")
             pickerRow(l10n.t(.stTransformMode), selection: $st.transformerIndex, options: AppSettingsStore.transformerNames)
-                .settingRow("transition", highlightID)
+                .settingRow("transition")
             actionRow(l10n.t(.stUgoiraRife), hint: l10n.t(.stUgoiraRifeHint), value: l10n.t(.stNotAvailable)) { showNotAvailable = true }
-                .settingRow("ugoiraRife", highlightID)
-            actionRow(l10n.t(.stUgoiraAutoPlay), value: l10n.t(.stNotAvailable)) { showNotAvailable = true }
-                .settingRow("ugoiraAutoPlay", highlightID)
-            Toggle(l10n.t(.stKeepStatusBar), isOn: $st.keepStatusBarWhenViewImage).settingRow("statusBar", highlightID)
-            Toggle(l10n.t(.stKeepScreenOn), isOn: $st.illustDetailKeepScreenOn).settingRow("keepScreenOn", highlightID)
-            Toggle(l10n.t(.stCustomDoubleTapZoom), isOn: $st.useCustomDoubleTapZoom).settingRow("customZoom", highlightID)
+                .settingRow("ugoiraRife")
+            Toggle(l10n.t(.stUgoiraAutoPlay), isOn: $st.autoPlayUgoira).settingRow("ugoiraAutoPlay")
+            if !st.autoPlayUgoira {
+                pickerRow(l10n.t(.settingsUgoiraPlayPosition), selection: $st.ugoiraPlayButtonPosition,
+                          options: [l10n.t(.settingsUgoiraPlayCenter), l10n.t(.settingsUgoiraPlayBottom)])
+                    .settingRow("ugoiraPlayPosition")
+            }
+            Toggle(l10n.t(.stKeepStatusBar), isOn: $st.keepStatusBarWhenViewImage).settingRow("statusBar")
+            Toggle(l10n.t(.settingsImmersiveImage), isOn: $st.immersiveWhenViewImage).settingRow("immersiveImage")
+            Toggle(l10n.t(.stKeepScreenOn), isOn: $st.illustDetailKeepScreenOn).settingRow("keepScreenOn")
+            Toggle(l10n.t(.stCustomDoubleTapZoom), isOn: $st.useCustomDoubleTapZoom).settingRow("customZoom")
         }
         if st.useCustomDoubleTapZoom {
             Section {
-                zoomScaleRow.settingRow("zoomScale", highlightID)
+                zoomScaleRow.settingRow("zoomScale")
                 hintToggle(l10n.t(.stThreeLevelZoom), l10n.t(.stThreeLevelZoomHint), isOn: $st.useThreeLevelZoom)
-                    .settingRow("threeZoom", highlightID)
+                    .settingRow("threeZoom")
                 hintToggle(l10n.t(.stLongPressReset), l10n.t(.stLongPressResetHint), isOn: $st.useCustomLongPressReset)
-                    .settingRow("longPressReset", highlightID)
+                    .settingRow("longPressReset")
             }
         }
     }
 
     private var bookmarksContent: some View {
         Section {
-            Toggle(l10n.t(.stPrivateStar), isOn: $st.privateStar).settingRow("privateBookmark", highlightID)
-            Toggle(l10n.t(.stPrivateFollow), isOn: $st.privateFollow).settingRow("privateFollow", highlightID)
-            Toggle(l10n.t(.stHideStarButton), isOn: $st.hideStarButtonAtMyCollection).settingRow("hideBookmarkButton", highlightID)
+            Toggle(l10n.t(.stPrivateStar), isOn: $st.privateStar).settingRow("privateBookmark")
+            Toggle(l10n.t(.stPrivateFollow), isOn: $st.privateFollow).settingRow("privateFollow")
+            Toggle(l10n.t(.stHideStarButton), isOn: $st.hideStarButtonAtMyCollection).settingRow("hideBookmarkButton")
             // 收藏和取消收藏共用的触感反馈开关。
             hintToggle(l10n.t(.settingsLikeHaptic), l10n.t(.settingsLikeHapticDesc), isOn: $st.likeHapticEnable, hintColor: Theme.v3Text2)
-                .settingRow("likeHaptic", highlightID)
-            Toggle(l10n.t(.stFilterInvalidBookmarks), isOn: $st.filterInvalidBookmarks).settingRow("invalidBookmarks", highlightID)
+                .settingRow("likeHaptic")
+            Toggle(l10n.t(.stFilterInvalidBookmarks), isOn: $st.filterInvalidBookmarks).settingRow("invalidBookmarks")
             // 收藏库本地镜像。开回来时主动踢一脚引擎，用户不用等下一个空闲心跳。
             Toggle(l10n.t(.settingsBookmarkMirror), isOn: $st.bookmarkMirrorEnabled)
-                .settingRow("bookmarkMirror", highlightID)
+                .settingRow("bookmarkMirror")
                 .onChange(of: st.bookmarkMirrorEnabled) { _, enabled in
                     if enabled { BookmarkMirrorService.shared.kick("settings toggled on") }
                 }
-            Toggle(l10n.t(.stSelectAllTags), isOn: $st.starWithTagSelectAll).settingRow("selectAllTags", highlightID)
-            Toggle(l10n.t(.stShowRelatedWhenStar), isOn: $st.showRelatedWhenStar).settingRow("relatedAfterBookmark", highlightID)
-            Toggle(l10n.t(.stAutoFollowAfterStar), isOn: $st.autoFollowAfterStar).settingRow("followAfterBookmark", highlightID)
-            Toggle(l10n.t(.stAutoDownloadAfterStar), isOn: $st.autoDownloadAfterStar).settingRow("downloadAfterBookmark", highlightID)
-            Toggle(l10n.t(.stAutoLikeWhenDownload), isOn: $st.autoPostLikeWhenDownload).settingRow("bookmarkAfterDownload", highlightID)
+            Toggle(l10n.t(.stSelectAllTags), isOn: $st.starWithTagSelectAll).settingRow("selectAllTags")
+            Toggle(l10n.t(.stShowRelatedWhenStar), isOn: $st.showRelatedWhenStar).settingRow("relatedAfterBookmark")
+            Toggle(l10n.t(.stAutoFollowAfterStar), isOn: $st.autoFollowAfterStar).settingRow("followAfterBookmark")
+            Toggle(l10n.t(.stAutoDownloadAfterStar), isOn: $st.autoDownloadAfterStar).settingRow("downloadAfterBookmark")
+            Toggle(l10n.t(.stAutoLikeWhenDownload), isOn: $st.autoPostLikeWhenDownload).settingRow("bookmarkAfterDownload")
         }
     }
 
@@ -819,101 +914,98 @@ private struct SettingsCategoryView: View {
         Section {
             pickerRow(l10n.t(.stStorageChoice), selection: $st.storageChoice, options: [
                 l10n.t(.stOptStoragePictures), l10n.t(.stOptStorageDownloads), l10n.t(.stOptStorageSaf),
-            ]).settingRow("storage", highlightID)
-            subPageRow(l10n.t(.stCustomFileName), hint: l10n.t(.stTapToSet)).settingRow("filename", highlightID)
+            ]).settingRow("storage")
+            subPageRow(l10n.t(.stCustomFileName), hint: l10n.t(.stTapToSet)).settingRow("filename")
             pickerRow(l10n.t(.stOverwritePolicy), selection: $st.overwritePolicy, options: [
                 l10n.t(.stOptPolicySkip), l10n.t(.stOptPolicyReplace), l10n.t(.stOptPolicyRename),
-            ]).settingRow("overwrite", highlightID)
+            ]).settingRow("overwrite")
             pickerRow(l10n.t(.stPageIndex), selection: Binding(
                 get: { st.pageIndexFrom1 ? 1 : 0 }, set: { st.pageIndexFrom1 = $0 == 1 }
             ), options: [l10n.t(.stOptPageFrom0), l10n.t(.stOptPageFrom1)])
-            .settingRow("pageIndex", highlightID)
+            .settingRow("pageIndex")
         }
         Section {
             pickerRow(l10n.t(.stImageResolution), selection: $st.defaultImageResolutionIndex, options: [
                 l10n.t(.stOptResOriginal), l10n.t(.stOptResLarge), l10n.t(.stOptResMedium), l10n.t(.stOptResSquareMedium),
-            ]).settingRow("imageResolution", highlightID)
+            ]).settingRow("imageResolution")
             actionRow(l10n.t(.stWriteExif), hint: l10n.t(.stWriteExifHint), value: l10n.t(.stNotAvailable)) { showNotAvailable = true }
-                .settingRow("writeExif", highlightID)
+                .settingRow("writeExif")
             pickerRow(l10n.t(.stNovelFormat), selection: $st.defaultNovelFormatIndex, options: [
                 l10n.t(.stOptAlwaysAsk), l10n.t(.stOptFormatTxt), "Markdown", l10n.t(.stOptFormatEpub), "PDF",
-            ]).settingRow("novelFormat", highlightID)
-            subPageRow(l10n.t(.stNovelHeader), hint: l10n.t(.stNovelHeaderDesc)).settingRow("novelHeader", highlightID)
+            ]).settingRow("novelFormat")
+            subPageRow(l10n.t(.stNovelHeader), hint: l10n.t(.stNovelHeaderDesc)).settingRow("novelHeader")
         }
         Section {
             pickerRow(l10n.t(.stDownloadLimitType), selection: $st.downloadLimitType, options: [
                 l10n.t(.stOptNoLimit), l10n.t(.stOptWifiOnly), l10n.t(.stOptNoAutoDownload),
-            ]).settingRow("downloadLimit", highlightID)
+            ]).settingRow("downloadLimit")
             pickerRow(l10n.t(.stMaxConcurrent), selection: Binding(
                 get: { st.maxConcurrentDownloads - 1 }, set: { st.maxConcurrentDownloads = $0 + 1 }
-            ), options: concurrentOptions).settingRow("concurrency", highlightID)
-            Toggle(l10n.t(.stLongPressDownload), isOn: $st.illustLongPressDownload).settingRow("longPressDownload", highlightID)
+            ), options: concurrentOptions).settingRow("concurrency")
+            Toggle(l10n.t(.stLongPressDownload), isOn: $st.illustLongPressDownload).settingRow("longPressDownload")
             actionRow(l10n.t(.downloadToastEntryTitle), value: String(format: l10n.t(.downloadToastEntrySummary), st.mutedDownloadToasts.count)) {
                 showDownloadNotices = true
-            }.settingRow("downloadNotice", highlightID)
+            }.settingRow("downloadNotice")
             actionRow(l10n.t(.stSilentDownload), hint: l10n.t(.stSilentDownloadHint), value: l10n.t(.stNotAvailable)) { showNotAvailable = true }
-                .settingRow("silentDownload", highlightID)
+                .settingRow("silentDownload")
         }
         Section {
-            subPageRow(l10n.t(.stAria2Title), hint: l10n.t(.stAria2Desc)).settingRow("aria2", highlightID)
+            subPageRow(l10n.t(.stAria2Title), hint: l10n.t(.stAria2Desc)).settingRow("aria2")
         }
     }
 
     private var aiContent: some View {
         Section {
             actionRow(l10n.t(.stUpscaleModel), value: l10n.t(.stNotSet)) { showNotAvailable = true }
-                .settingRow("upscale", highlightID)
+                .settingRow("upscale")
             actionRow(l10n.t(.stRembgModel), value: l10n.t(.stNotSet)) { showNotAvailable = true }
-                .settingRow("removeBackground", highlightID)
+                .settingRow("removeBackground")
             actionRow(l10n.t(.stRifeModel), value: l10n.t(.stNotAvailable)) { showNotAvailable = true }
-                .settingRow("rifeModel", highlightID)
+                .settingRow("rifeModel")
             actionRow(l10n.t(.stBubbleModel), value: l10n.t(.stModelNotReadyFmt, "57MB")) { showNotAvailable = true }
-                .settingRow("bubbleDetector", highlightID)
+                .settingRow("bubbleDetector")
             actionRow(l10n.t(.stOcrModel), value: l10n.t(.stModelNotReadyFmt, "91MB")) { showNotAvailable = true }
-                .settingRow("ocr", highlightID)
+                .settingRow("ocr")
             actionRow(l10n.t(.stAITranslate), hint: l10n.t(.stAITranslateHint), value: l10n.t(.stNotAvailable)) { showNotAvailable = true }
-                .settingRow("aiTranslate", highlightID)
-            Picker(l10n.t(.translateTargetLanguageTitle), selection: Bindable(st).translateTargetLanguage) {
-                Text(l10n.t(.translateTargetLanguageFollowApp)).tag("")
-                ForEach(AppLocales.supportedTags + ["id"], id: \.self) { tag in
-                    Text(tag == "id" ? "Bahasa Indonesia" : AppLocales.displayName(tag))
-                        .tag(translateTargetLang(appTag: tag))
-                }
-            }
-            .settingRow("translateTargetLanguage", highlightID)
+                .settingRow("aiTranslate")
+            pickerRow(l10n.t(.translateTargetLanguageTitle), selection: Bindable(st).translateTargetLanguage,
+                      choices: [("", l10n.t(.translateTargetLanguageFollowApp))] + (AppLocales.supportedTags + ["id"]).map { tag in
+                          (translateTargetLang(appTag: tag), tag == "id" ? "Bahasa Indonesia" : AppLocales.displayName(tag))
+                      })
+            .settingRow("translateTargetLanguage")
         }
     }
 
     @ViewBuilder private var dataContent: some View {
         Section {
-            NavigationLink { LocalBackupSettingsView() } label: { Text(l10n.t(.stBackup)) }.settingRow("backup", highlightID)
-            NavigationLink { LocalBackupSettingsView(startRestoring: true) } label: { Text(l10n.t(.stRestore)) }.settingRow("restore", highlightID)
+            NavigationLink { LocalBackupSettingsView() } label: { Text(l10n.t(.stBackup)) }.settingRow("backup")
+            NavigationLink { LocalBackupSettingsView(startRestoring: true) } label: { Text(l10n.t(.stRestore)) }.settingRow("restore")
             NavigationLink { WebDAVSettingsView() } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(l10n.t(.webdavSettingsTitle))
                     Text(l10n.t(.webdavSettingsEntryDesc)).font(.caption).foregroundStyle(Theme.v3Text2)
                 }
-            }.settingRow("webdav", highlightID)
-            actionRow(l10n.t(.stMoonUpload)) { showNotAvailable = true }.settingRow("cloudUpload", highlightID)
-            actionRow(l10n.t(.stMoonSync)) { showNotAvailable = true }.settingRow("cloudSync", highlightID)
+            }.settingRow("webdav")
+            actionRow(l10n.t(.stMoonUpload)) { showNotAvailable = true }.settingRow("cloudUpload")
+            actionRow(l10n.t(.stMoonSync)) { showNotAvailable = true }.settingRow("cloudSync")
         }
         Section {
             actionRow(l10n.t(.stClearImageCache), value: "0.00MB") { showNotAvailable = true }
-                .settingRow("imageCache", highlightID)
+                .settingRow("imageCache")
             actionRow(l10n.t(.stClearGifCache), value: "0.00MB") { showNotAvailable = true }
-                .settingRow("gifCache", highlightID)
+                .settingRow("gifCache")
             actionRow(l10n.t(.stClearBulkData), value: "0.00MB") { showNotAvailable = true }
-                .settingRow("bulkCache", highlightID)
+                .settingRow("bulkCache")
         }
     }
 
     @ViewBuilder private var experimentalContent: some View {
         Section {
             Toggle(l10n.t(.stChatRoomPushBanner), isOn: $st.showChatRoomPushBanner)
-                .settingRow("chatBanner", highlightID)
+                .settingRow("chatBanner")
         }
         Section {
-            Toggle(l10n.t(.stFirebase), isOn: $st.isFirebaseEnable).settingRow("analytics", highlightID)
+            Toggle(l10n.t(.stFirebase), isOn: $st.isFirebaseEnable).settingRow("analytics")
         }
     }
 
@@ -954,62 +1046,62 @@ private struct SettingsCategoryView: View {
     }
 
     private var bottomOrderOptions: [String] {
-        let r = l10n.t(.tabRecommend), d = l10n.t(.tabDiscover), w = l10n.t(.tabWhatsNew)
-        return ["\(r) - \(d) - \(w)", "\(r) - \(w) - \(d)", "\(d) - \(r) - \(w)",
-                "\(d) - \(w) - \(r)", "\(w) - \(r) - \(d)", "\(w) - \(d) - \(r)"]
+        HomeTab.orders.map { $0.map { l10n.t($0.titleKey) }.joined(separator: " - ") }
     }
 
     private var navInitOptions: [String] {
-        [l10n.t(.stOptNavLastClosed), l10n.t(.tabRecommend), l10n.t(.tabDiscover), l10n.t(.tabWhatsNew), "R"]
+        [l10n.t(.stOptNavLastClosed)] + HomeTab.allCases.map { l10n.t($0.titleKey) }
     }
 
     private var concurrentOptions: [String] {
         [l10n.t(.stOptSerialOne)] + (2...5).map { l10n.t(.stOptConcurrentFmt, "\($0)") }
     }
 
-    private func pickerRow(_ title: String, selection: Binding<Int>, options: [String]) -> some View {
-        Picker(title, selection: selection) {
-            ForEach(options.indices, id: \.self) { i in Text(options[i]).tag(i) }
-        }
-        .pickerStyle(.menu)
-        .tint(Theme.brand)
+    private func pickerRow(_ title: String, hint: String? = nil, selection: Binding<Int>, options: [String]) -> some View {
+        pickerRow(title, hint: hint, selection: selection, choices: options.enumerated().map { ($0.offset, $0.element) })
     }
 
-    /// 带说明行的选择行（M3SetTitle + M3SetDesc + 右侧当前值）。
-    private func pickerRow(_ title: String, hint: String, selection: Binding<Int>, options: [String]) -> some View {
-        Picker(selection: selection) {
-            ForEach(options.indices, id: \.self) { i in Text(options[i]).tag(i) }
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                Text(hint).font(.caption).foregroundStyle(Theme.v3Text2)
+    private func pickerRow<Value: Hashable>(
+        _ title: String, hint: String? = nil, selection: Binding<Value>, choices: [(value: Value, label: String)]
+    ) -> some View {
+        let label = choices.first { $0.value == selection.wrappedValue }?.label
+        return Menu {
+            ForEach(choices, id: \.value) { choice in
+                Button { selection.wrappedValue = choice.value } label: {
+                    if choice.value == selection.wrappedValue {
+                        Label(choice.label, systemImage: "checkmark")
+                    } else {
+                        Text(choice.label)
+                    }
+                }
             }
+        } label: {
+            rowLabel(title, hint: hint, value: label)
         }
-        .pickerStyle(.menu)
-        .tint(Theme.brand)
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(label ?? "")
     }
 
     private func hintToggle(
         _ title: String,
         _ hint: String,
         isOn: Binding<Bool>,
-        hintColor: Color = Theme.brand
+        hintColor: Color = Theme.v3Text2
     ) -> some View {
         Toggle(isOn: isOn) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                Text(hint).font(.caption).foregroundStyle(hintColor)
+                Text(hint).font(.footnote).foregroundStyle(hintColor)
             }
         }
     }
 
     private func subPageRow(_ title: String, hint: String? = nil) -> some View {
         NavigationLink(value: AppRoute.settingsSub(title: title)) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                if let hint { Text(hint).font(.caption).foregroundStyle(Theme.brand) }
-            }
+            rowLabel(title, hint: hint)
         }
+        .buttonStyle(.plain)
     }
 
     private func actionRow(
@@ -1019,23 +1111,32 @@ private struct SettingsCategoryView: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).foregroundStyle(.primary)
-                    if let hint { Text(hint).font(.caption).foregroundStyle(Theme.brand) }
-                }
-                Spacer()
-                if let value {
-                    Text(value)
-                        .foregroundStyle(Theme.brand)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
+            rowLabel(title, hint: hint, value: value)
         }
+        .buttonStyle(.plain)
+    }
+
+    private func rowLabel(_ title: String, hint: String? = nil, value: String? = nil) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).foregroundStyle(Theme.v3Text1)
+                if let hint { Text(hint).font(.footnote).foregroundStyle(Theme.v3Text2) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let value {
+                Text(value)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.v3TextAccent)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.trailing)
+                    .frame(maxWidth: 150, alignment: .trailing)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            settingsChevron
+        }
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(.rect)
     }
 
     private var imageHostSummary: String {
@@ -1076,23 +1177,74 @@ private struct SettingsCategoryView: View {
         st.imageHostMode = ImageHostMode.custom.rawValue
         showImageHostRestart = true
     }
-}
 
-// MARK: - Search destination highlight
+    private var novelFilterValue: Int {
+        Int(max(0, Int32(novelFilterDraft.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0))
+    }
 
-private struct SettingsRowModifier: ViewModifier {
-    let id: String
-    let highlightedID: String?
-
-    func body(content: Content) -> some View {
-        content
-            .id(id)
-            .listRowBackground(id == highlightedID ? Theme.brand.opacity(0.20) : Theme.v3Surface)
+    private func validNovelFilter(_ filter: NovelFilter, value: Int) -> Bool {
+        guard value > 0 else { return true }
+        switch filter {
+        case .novelMinLength:
+            return st.novelFilterMaxTextLength == 0 || value <= st.novelFilterMaxTextLength
+        case .novelMaxLength:
+            return st.novelFilterMinTextLength == 0 || value >= st.novelFilterMinTextLength
+        case .novelMaxTagLength:
+            return true
+        }
     }
 }
 
+private enum NovelFilter: String, CaseIterable, Identifiable {
+    case novelMinLength, novelMaxLength, novelMaxTagLength
+
+    var id: String { rawValue }
+
+    var title: LocalizedKey {
+        switch self {
+        case .novelMinLength: return .stNovelMinLength
+        case .novelMaxLength: return .stNovelMaxLength
+        case .novelMaxTagLength: return .stNovelMaxTagLength
+        }
+    }
+
+    var hint: LocalizedKey {
+        switch self {
+        case .novelMinLength: return .stNovelMinLengthHint
+        case .novelMaxLength: return .stNovelMaxLengthHint
+        case .novelMaxTagLength: return .stNovelMaxTagLengthHint
+        }
+    }
+
+    var suggested: String {
+        switch self {
+        case .novelMinLength: return "500"
+        case .novelMaxLength: return ""
+        case .novelMaxTagLength: return "16"
+        }
+    }
+
+    @MainActor var preference: ReferenceWritableKeyPath<AppSettingsStore, Int> {
+        switch self {
+        case .novelMinLength: return \.novelFilterMinTextLength
+        case .novelMaxLength: return \.novelFilterMaxTextLength
+        case .novelMaxTagLength: return \.novelFilterMaxTagNameLength
+        }
+    }
+}
+
+private enum SettingsScrollTarget: Hashable {
+    case setting(String)
+    case row(Subview.ID)
+}
+
+private extension ContainerValues {
+    @Entry var settingsRowID: String? = nil
+}
+
 private extension View {
-    func settingRow(_ id: String, _ highlightedID: String?) -> some View {
-        modifier(SettingsRowModifier(id: id, highlightedID: highlightedID))
+    func settingRow(_ id: String) -> some View {
+        containerValue(\.settingsRowID, id)
+            .accessibilityIdentifier("setting-\(id)")
     }
 }

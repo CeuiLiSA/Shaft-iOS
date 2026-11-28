@@ -5,6 +5,7 @@ import SwiftUI
 /// pushed onto its `path` resolves to the right view.
 struct RouteHost: ViewModifier {
     let auth: AuthViewModel
+    @Environment(\.pushRoute) private var pushRoute
     @State private var mirror = BookmarkMirrorObserved.shared
 
     func body(content: Content) -> some View {
@@ -35,6 +36,9 @@ struct RouteHost: ViewModifier {
                 IllustDetailView(illustId: id)
             case .novelDetail(let id):
                 NovelDetailView(novelId: id)
+            case .novelReader(let id):
+                NovelReaderV3View(novelId: id, showDetails: { pushRoute(.novelDetail($0)) })
+                    .toolbar(.hidden, for: .navigationBar)
             case .userProfile(let id):
                 UserProfileView(userId: id)
             case .ranking(let mode, let kind):
@@ -64,16 +68,20 @@ struct RouteHost: ViewModifier {
                     UserBookmarksView(userId: userId)
                 }
             case .userNovelBookmarks(let userId, let classic):
-                if !classic, userId == BookmarkMirrorService.loggedInUid(), mirror.canOpenLibrary(contentType: .novel) {
-                    BookmarkLibraryView(contentType: .novel, restrict: .public)
-                } else {
-                    UserNovelBookmarksView(userId: userId)
+                Group {
+                    if !classic, userId == BookmarkMirrorService.loggedInUid(), mirror.canOpenLibrary(contentType: .novel) {
+                        BookmarkLibraryView(contentType: .novel, restrict: .public)
+                    } else {
+                        UserNovelBookmarksView(userId: userId)
+                    }
                 }
+                .environment(\.filtersNovelSpam, false)
             case .bookmarkLibrary(let contentType, let restrict):
                 BookmarkLibraryView(
                     contentType: MirrorContentType.of(contentType) ?? .illust,
                     restrict: MirrorRestrict.ofApiValue(restrict)
                 )
+                .environment(\.filtersNovelSpam, false)
             case .userNovels(let userId):
                 UserNovelsView(userId: userId)
             case .illustSeries(let seriesId):
@@ -111,8 +119,10 @@ struct RouteHost: ViewModifier {
                 MangaRecommendView()
             case .novelRecommend:
                 NovelRecommendView()
-            case .more:
-                MoreView(auth: auth)
+            case .accountManagement:
+                AccountManagementView(auth: auth)
+            case .searchUsage:
+                SearchUsageView(user: auth.token?.user)
             case .referral(let code):
                 ReferralPlanView(initialCode: code)
             case .plaza:

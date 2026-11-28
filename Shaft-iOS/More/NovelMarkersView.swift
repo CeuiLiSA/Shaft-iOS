@@ -67,7 +67,7 @@ struct NovelMarkersView: View {
     var body: some View {
         List {
             ForEach(vm.items) { item in
-                NavigationLink(value: AppRoute.novelDetail(item.novel.id)) {
+                NavigationLink(value: AppRoute.novelDetail(item.novel.id).novelListDestination) {
                     HStack(alignment: .top, spacing: 12) {
                         PixivAsyncImage(url: coverURL(item.novel))
                             .frame(width: 64, height: 88)

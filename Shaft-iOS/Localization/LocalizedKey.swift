@@ -15,7 +15,7 @@ enum LocalizedKey: String, CaseIterable, Sendable {
     case homeNavTitle, subRecommendedWorks, subPopularTags, rankingTodayTitle
 
     // Account / actions
-    case account, actionDone, actionLogOut, actionRefresh, actionRetry
+    case account, actionDone, actionLogOut, actionRefresh, actionRetry, actionLoadMore
     case actionShare, actionCopyLink, actionOpenInBrowser, actionMuteArtist
     case actionMuteUser, actionUnmuteUser
 
@@ -182,6 +182,38 @@ enum LocalizedKey: String, CaseIterable, Sendable {
 
     // More / settings / about
     case moreTitle
+    case settingsNovelFilterOff
+    case settingsNovelFilterInvalid
+    case settingsNovelFilterInput
+    case settingsNovelFilterChars
+    case drawerMine
+    case drawerRecords
+    case drawerSearchUsage
+    case drawerOther
+    case drawerIllustBookmarks
+    case drawerNovelBookmarks
+    case drawerFollowing
+    case drawerFollowers
+    case drawerUsageLoginRequired
+    case drawerAnnouncements
+    case drawerUsageTitle
+    case drawerUsageSection
+    case drawerUsageSession
+    case drawerUsageWeekly
+    case drawerUsageWindow
+    case drawerUsageUsed
+    case drawerUsageUnlimited
+    case drawerUsagePremium
+    case drawerUsagePremiumHint
+    case drawerUsageResets
+    case drawerUsageIdle
+    case drawerUsageResetting
+    case drawerUsageError
+    case drawerUsageRetry
+    case settingsImmersiveImage
+    case settingsUgoiraPlayPosition
+    case settingsUgoiraPlayCenter
+    case settingsUgoiraPlayBottom
     case historyTitle, downloadsTitle, mutedTitle
     case historyAll
     case settingsTitle, aboutTitle

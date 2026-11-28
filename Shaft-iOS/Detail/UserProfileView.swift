@@ -676,6 +676,7 @@ struct UserProfileView: View {
                 illustFeed: vm.bookmarkIllustFeed,
                 novelFeed: vm.bookmarkNovelFeed
             )
+            .environment(\.filtersNovelSpam, false)
         case .request:
             UserV3RequestTab(feed: vm.requestFeed)
         case .info:
@@ -777,7 +778,7 @@ private struct V3ProfileHeader: View {
                     // A novel-cover banner opens that novel; a real profile
                     // banner opens the image viewer (upstream 图片详情).
                     if let novel = novelBannerNovel {
-                        NavigationLink(value: AppRoute.novelDetail(novel.id)) { image }
+                        NavigationLink(value: AppRoute.novelDetail(novel.id).novelListDestination) { image }
                             .buttonStyle(.plain)
                     } else {
                         image.onTapGesture { onShowImage(banner) }
@@ -1130,23 +1131,61 @@ struct NovelListContent: View {
     let novels: [Novel]
     let hasMore: Bool
     let onLoadMore: (() async -> Void)?
+    @Environment(\.filtersNovelSpam) private var filtersNovelSpam
+    @Environment(OnboardingStore.self) private var l10n
 
     var body: some View {
+        let visible = filtersNovelSpam ? novels.filter(AppSettingsStore.shared.novelLimits.includes) : novels
         LazyVStack(spacing: 0) {
-            ForEach(novels) { novel in
-                NavigationLink(value: AppRoute.novelDetail(novel.id)) {
+            ForEach(visible) { novel in
+                NavigationLink(value: AppRoute.novelDetail(novel.id).novelListDestination) {
                     NovelRow(novel: novel)
                 }
                 .buttonStyle(.plain)
-                .novelCardMenu(novel: novel) { novels }
+                .novelCardMenu(novel: novel) { visible }
             }
-            if hasMore, !novels.isEmpty {
+            if visible.isEmpty, !novels.isEmpty {
+                if hasMore, let onLoadMore {
+                    NovelNextPageButton(load: onLoadMore)
+                } else {
+                    ContentUnavailableView(l10n.t(.nothingHere), systemImage: "book")
+                }
+            } else if hasMore, !visible.isEmpty {
                 Color.clear
                     .frame(height: 40)
                     .onAppear { Task { await onLoadMore?() } }
             }
         }
         .cardMenuHost()
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var filtersNovelSpam = true
+}
+
+struct NovelNextPageButton: View {
+    let load: () async -> Void
+
+    @Environment(OnboardingStore.self) private var l10n
+    @State private var loading = false
+
+    var body: some View {
+        Button {
+            loading = true
+            Task {
+                await load()
+                loading = false
+            }
+        } label: {
+            if loading {
+                ProgressView()
+            } else {
+                Text(l10n.t(.actionLoadMore))
+            }
+        }
+        .disabled(loading)
+        .frame(maxWidth: .infinity, minHeight: 44)
     }
 }
 

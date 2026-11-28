@@ -3,9 +3,7 @@ import Observation
 
 /// Backing state for the Settings page — a 1:1 port of Pixiv-Shaft's
 /// `Settings.java` fields (classic branch). Every key keeps the upstream
-/// SharedPreferences field name with an `st_` prefix and the same default,
-/// so the page renders exactly like Android. Most values are stored-only for
-/// now: the page UI is the port target; feature wiring comes later.
+/// SharedPreferences field name with an `st_` prefix where possible.
 @MainActor
 @Observable
 final class AppSettingsStore {
@@ -27,6 +25,7 @@ final class AppSettingsStore {
 
     // MARK: General (常规)
     var saveViewHistory = true { didSet { save(saveViewHistory, "st_saveViewHistory") } }
+    var autoRefreshHomeFeed = true { didSet { save(autoRefreshHomeFeed, "st_autoRefreshHomeFeed") } }
     var cloudHistorySync = true { didSet { save(cloudHistorySync, "st_cloudHistorySync") } }
     var deleteStarIllust = false { didSet { save(deleteStarIllust, "st_deleteStarIllust") } }
     var filterRankBookmarked = true { didSet { save(filterRankBookmarked, "st_filterRankBookmarked") } }
@@ -50,6 +49,14 @@ final class AppSettingsStore {
     /// Permutations of 推荐/发现/动态 — string_343…348
     var bottomBarOrder = 0 { didSet { save(bottomBarOrder, "st_bottomBarOrder") } }
     var filterComment = false { didSet { save(filterComment, "st_filterComment") } }
+    var novelFilterMinTextLength = 0 { didSet { save(novelFilterMinTextLength, "st_novelFilterMinTextLength") } }
+    var novelFilterMaxTextLength = 0 { didSet { save(novelFilterMaxTextLength, "st_novelFilterMaxTextLength") } }
+    var novelFilterMaxTagNameLength = 0 { didSet { save(novelFilterMaxTagNameLength, "st_novelFilterMaxTagNameLength") } }
+    var novelListDirectToReader = false { didSet { save(novelListDirectToReader, "st_novelListDirectToReader") } }
+    var novelLimits: NovelLimits {
+        NovelLimits(minimumLength: novelFilterMinTextLength, maximumLength: novelFilterMaxTextLength,
+                    maximumTagLength: novelFilterMaxTagNameLength)
+    }
 
     // MARK: Interface (界面)
     var mainViewR18 = false { didSet { save(mainViewR18, "st_mainViewR18") } }
@@ -119,6 +126,9 @@ final class AppSettingsStore {
     var likeHapticEnable = true { didSet { save(likeHapticEnable, "st_likeHapticEnable") } }
     var starWithTagSelectAll = false { didSet { save(starWithTagSelectAll, "st_starWithTagSelectAll") } }
     var keepStatusBarWhenViewImage = false { didSet { save(keepStatusBarWhenViewImage, "st_keepStatusBarWhenViewImage") } }
+    var immersiveWhenViewImage = false { didSet { save(immersiveWhenViewImage, "st_immersiveWhenViewImage") } }
+    var autoPlayUgoira = true { didSet { save(autoPlayUgoira, "st_autoPlayUgoira") } }
+    var ugoiraPlayButtonPosition = 0 { didSet { save(ugoiraPlayButtonPosition, "st_ugoiraPlayButtonPosition") } }
     var synonymDictEnabled = false { didSet { save(synonymDictEnabled, "st_synonymDictEnabled") } }
     /// Index into `Self.transformerNames` — upstream default 5 (CubeOut, "3D盒子")
     var transformerIndex = 5 { didSet { save(transformerIndex, "st_transformerType") } }
@@ -158,6 +168,7 @@ final class AppSettingsStore {
         showLargeThumbnailImage = bool("st_showLargeThumbnailImage", false)
         showOriginalPreviewImage = bool("st_showOriginalPreviewImage", false)
         saveViewHistory = bool("st_saveViewHistory", true)
+        autoRefreshHomeFeed = bool("st_autoRefreshHomeFeed", true)
         cloudHistorySync = bool("st_cloudHistorySync", true)
         deleteStarIllust = bool("st_deleteStarIllust", false)
         filterRankBookmarked = bool("st_filterRankBookmarked", true)
@@ -170,6 +181,22 @@ final class AppSettingsStore {
         searchSortIndex = SearchDefaults.index(of: SearchDefaults.sort)
         bottomBarOrder = int("st_bottomBarOrder", 0)
         filterComment = bool("st_filterComment", false)
+        let restoredLimits = NovelLimits(minimumLength: int("st_novelFilterMinTextLength", 0),
+                                         maximumLength: int("st_novelFilterMaxTextLength", 0),
+                                         maximumTagLength: int("st_novelFilterMaxTagNameLength", 0))
+        novelFilterMinTextLength = restoredLimits.minimumLength
+        novelFilterMaxTextLength = restoredLimits.maximumLength
+        novelFilterMaxTagNameLength = restoredLimits.maximumTagLength
+        // The backup exporter reads UserDefaults directly. Repair invalid input
+        // here so re-exporting does not forward an integer Android cannot read.
+        for (key, normalized) in [
+            ("st_novelFilterMinTextLength", restoredLimits.minimumLength),
+            ("st_novelFilterMaxTextLength", restoredLimits.maximumLength),
+            ("st_novelFilterMaxTagNameLength", restoredLimits.maximumTagLength),
+        ] where int(key, 0) != normalized {
+            defaults.set(normalized, forKey: key)
+        }
+        novelListDirectToReader = bool("st_novelListDirectToReader", false)
         mainViewR18 = bool("st_mainViewR18", false)
         navigationInitPosition = int("st_navigationInitPosition", 1)
         useFragmentIllust = bool("st_useFragmentIllust", true)
@@ -209,6 +236,9 @@ final class AppSettingsStore {
         likeHapticEnable = bool("st_likeHapticEnable", true)
         starWithTagSelectAll = bool("st_starWithTagSelectAll", false)
         keepStatusBarWhenViewImage = bool("st_keepStatusBarWhenViewImage", false)
+        immersiveWhenViewImage = bool("st_immersiveWhenViewImage", false)
+        autoPlayUgoira = bool("st_autoPlayUgoira", true)
+        ugoiraPlayButtonPosition = int("st_ugoiraPlayButtonPosition", 0) == 1 ? 1 : 0
         synonymDictEnabled = bool("st_synonymDictEnabled", false)
         transformerIndex = int("st_transformerType", 5)
         showRelatedWhenStar = bool("st_showRelatedWhenStar", true)

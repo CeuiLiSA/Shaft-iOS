@@ -9,13 +9,15 @@ import UIKit
 
 struct NovelReaderV3View: View {
     @State private var currentNovelId: Int64
+    let showDetails: ((Int64) -> Void)?
     // Owned here, not in the per-novel screen: series navigation rebuilds the
     // screen via `.id`, so a screen-local baseline would re-capture the
     // already-dimmed value and never restore. Living here, it survives the swap.
     @State private var savedBrightness: CGFloat?
 
-    init(novelId: Int64) {
+    init(novelId: Int64, showDetails: ((Int64) -> Void)? = nil) {
         _currentNovelId = State(initialValue: novelId)
+        self.showDetails = showDetails
     }
 
     var body: some View {
@@ -23,7 +25,8 @@ struct NovelReaderV3View: View {
         // its onDisappear fires only when the whole reader is dismissed.
         ZStack {
             // Series navigation swaps the whole reader for the target novel.
-            NovelReaderV3Screen(novelId: currentNovelId, savedBrightness: $savedBrightness) { nextId in
+            NovelReaderV3Screen(novelId: currentNovelId, savedBrightness: $savedBrightness,
+                                showDetails: showDetails) { nextId in
                 currentNovelId = nextId
             }
             .id(currentNovelId)
@@ -74,6 +77,7 @@ private enum ReaderSheet: Identifiable {
 private struct NovelReaderV3Screen: View {
     let novelId: Int64
     @Binding var savedBrightness: CGFloat?
+    let showDetails: ((Int64) -> Void)?
     let openNovel: (Int64) -> Void
 
     @State private var vm: NovelReaderV3ViewModel
@@ -91,10 +95,12 @@ private struct NovelReaderV3Screen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
 
-    init(novelId: Int64, savedBrightness: Binding<CGFloat?>, openNovel: @escaping (Int64) -> Void) {
+    init(novelId: Int64, savedBrightness: Binding<CGFloat?>, showDetails: ((Int64) -> Void)?,
+         openNovel: @escaping (Int64) -> Void) {
         self.novelId = novelId
         self._savedBrightness = savedBrightness
         self.openNovel = openNovel
+        self.showDetails = showDetails
         _vm = State(wrappedValue: NovelReaderV3ViewModel(novelId: novelId))
     }
 
@@ -189,6 +195,9 @@ private struct NovelReaderV3Screen: View {
         .onChange(of: settings.ttsAutoPage) { lastFollowedTtsRange = nil; syncTts() }
         .onChange(of: theme.styleKey) { syncTts() }
         .onChange(of: isLoaded) { syncTts() }
+        .onChange(of: vm.novel?.id) { _, _ in
+            if showDetails != nil, let novel = vm.novel { HistoryStore.shared.record(novel: novel) }
+        }
         .onChange(of: tts.lastError?.seq) {
             if let error = tts.lastError, error.sessionId == ttsSessionId { vm.showToast(error.message) }
         }
@@ -378,6 +387,9 @@ private struct NovelReaderV3Screen: View {
 
     @ViewBuilder
     private var moreMenuButtons: some View {
+        if let showDetails {
+            Button(l10n.t(.detailArtworkDetails)) { showDetails(novelId) }
+        }
         // Upstream `addReaderMenuItems`: 全文翻译 first, then the TTS entries lead the reader's own items.
         bodyTranslationButtons
         Button(l10n.t(ttsMenuLabel)) { handleTtsAction() }

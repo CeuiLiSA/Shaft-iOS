@@ -10,6 +10,7 @@ final class CommentsViewModel {
     var isLoading = false
     var isLoadingMore = false
     var errorMessage: String?
+    private(set) var paginationError: String?
     /// Errors from row actions (delete) — shown as an alert, since the inline
     /// error overlay only renders on an empty list.
     var actionError: String?
@@ -23,10 +24,20 @@ final class CommentsViewModel {
     @ObservationIgnored let myUserId: Int64? = KeychainTokenStore.shared.load()?.user?.id
 
     @ObservationIgnored private let api: PixivAPI
+    @ObservationIgnored private let fetchPage: @MainActor (String?) async throws -> CommentsResponse
+    @ObservationIgnored private var pageGeneration = 0
 
-    init(target: AppRoute.CommentTarget) {
+    init(target: AppRoute.CommentTarget, fetchPage: (@MainActor (String?) async throws -> CommentsResponse)? = nil) {
         self.target = target
-        self.api = PixivAPI.make(tokenProvider: AuthTokenProvider.shared)
+        let api = PixivAPI.make(tokenProvider: AuthTokenProvider.shared)
+        self.api = api
+        self.fetchPage = fetchPage ?? { cursor in
+            if let cursor { return try await api.nextPage(cursor) }
+            switch target {
+            case .illust(let id): return try await api.illustComments(id)
+            case .novel(let id): return try await api.novelComments(id)
+            }
+        }
     }
 
     func loadIfNeeded() async {
@@ -34,32 +45,44 @@ final class CommentsViewModel {
     }
 
     func load() async {
+        pageGeneration += 1
+        let generation = pageGeneration
         isLoading = true
+        isLoadingMore = false
         errorMessage = nil
-        defer { isLoading = false }
+        paginationError = nil
+        defer { if pageGeneration == generation { isLoading = false } }
         do {
-            let resp: CommentsResponse
-            switch target {
-            case .illust(let id): resp = try await api.illustComments(id)
-            case .novel(let id):  resp = try await api.novelComments(id)
-            }
+            let resp = try await fetchPage(nil)
+            guard !Task.isCancelled, pageGeneration == generation else { return }
             comments = resp.comments
             totalComments = resp.totalComments
             nextUrl = resp.nextUrl
             replies.removeAll()
             expandedReplies.removeAll()
         } catch {
-            errorMessage = error.localizedDescription
+            if !Task.isCancelled, pageGeneration == generation {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
     func loadMore() async {
-        guard let url = nextUrl, !isLoadingMore else { return }
+        guard let url = nextUrl, !isLoading, !isLoadingMore else { return }
+        let generation = pageGeneration
         isLoadingMore = true
-        defer { isLoadingMore = false }
-        if let r: CommentsResponse = try? await api.nextPage(url) {
-            comments.append(contentsOf: r.comments)
-            nextUrl = r.nextUrl
+        paginationError = nil
+        defer { if pageGeneration == generation { isLoadingMore = false } }
+        do {
+            let r = try await fetchPage(url)
+            guard !Task.isCancelled, pageGeneration == generation else { return }
+            var seen = Set(comments.map(\.id))
+            comments.append(contentsOf: r.comments.filter { seen.insert($0.id).inserted })
+            nextUrl = r.nextUrl == url ? nil : r.nextUrl
+        } catch {
+            if !Task.isCancelled, pageGeneration == generation {
+                paginationError = error.localizedDescription
+            }
         }
     }
 
@@ -174,15 +197,16 @@ struct CommentsView: View {
     }
 
     var body: some View {
+        let comments = CommentSpamFilter.visible(vm.comments)
         VStack(spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(vm.comments) { c in
+                    ForEach(comments) { c in
                         CommentCell(
                             comment: c,
                             isExpanded: vm.expandedReplies.contains(c.id),
                             isLoadingReplies: vm.loadingReplies.contains(c.id),
-                            replies: vm.replies[c.id],
+                            replies: vm.replies[c.id].map(CommentSpamFilter.visible),
                             myUserId: vm.myUserId,
                             onToggleReplies: { Task { await vm.toggleReplies(for: c.id) } },
                             onReply: { target in
@@ -195,10 +219,20 @@ struct CommentsView: View {
                         )
                         Divider()
                     }
-                    if vm.nextUrl != nil, !vm.comments.isEmpty {
-                        Color.clear
-                            .frame(height: 40)
-                            .onAppear { Task { await vm.loadMore() } }
+                    if let nextURL = vm.nextUrl, !vm.isLoading {
+                        Group {
+                            if let error = vm.paginationError {
+                                InlineError(message: error) { Task { await vm.loadMore() } }
+                            } else if vm.isLoadingMore {
+                                ProgressView()
+                            } else {
+                                Color.clear
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .task(id: nextURL) {
+                            if vm.paginationError == nil { await vm.loadMore() }
+                        }
                     }
                 }
                 .padding(.horizontal, 12)
@@ -209,7 +243,7 @@ struct CommentsView: View {
                     RowSkeletonList(count: 7) { AvatarRowSkeleton() }
                 } else if vm.comments.isEmpty, let err = vm.errorMessage {
                     InlineError(message: err) { Task { await vm.load() } }.padding()
-                } else if vm.comments.isEmpty && !vm.isLoading {
+                } else if comments.isEmpty && !vm.isLoading && vm.nextUrl == nil {
                     ContentUnavailableView(l10n.t(.commentsEmpty), systemImage: "bubble.left.and.bubble.right")
                 }
             }
@@ -351,12 +385,13 @@ private struct CommentCell: View {
     @ViewBuilder
     private func commentRow(_ c: CommentItem) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            NavigationLink(value: c.user.map { AppRoute.userProfile($0.id) } ?? .more) {
-                PixivAsyncImage(url: avatar(c))
-                    .frame(width: 36, height: 36)
-                    .clipShape(.circle)
+            let image = PixivAsyncImage(url: avatar(c)).frame(width: 36, height: 36).clipShape(.circle)
+            if let user = c.user {
+                NavigationLink(value: AppRoute.userProfile(user.id)) { image }
+                    .buttonStyle(.plain)
+            } else {
+                image
             }
-            .buttonStyle(.plain)
             VStack(alignment: .leading, spacing: 4) {
                 Text(c.user?.name ?? "").font(.subheadline.bold())
                 Text(c.comment ?? "").font(.callout)
@@ -372,4 +407,72 @@ private struct CommentCell: View {
         (c.user?.profileImageUrls?.medium ?? c.user?.profileImageUrls?.px170x170)
             .flatMap(URL.init(string:))
     }
+}
+
+/// Bundled from Pixiv-Shaft's `comment.filter.rule.txt`.
+enum CommentSpamFilter {
+    private static let rules: [[NSRegularExpression]] = rulesText.split(whereSeparator: \.isNewline).compactMap { line in
+        let fields = line.split(separator: ",", maxSplits: 1).map(String.init)
+        guard fields.count == 2 else { return nil }
+        let patterns: [String]
+        switch fields[0] {
+        case "0":
+            patterns = [#"https?://([0-9a-zA-Z]+\.)*"# + NSRegularExpression.escapedPattern(for: fields[1])]
+        case "1":
+            patterns = [fields[1]]
+        case "2":
+            patterns = fields[1].components(separatedBy: "$$")
+        default:
+            return nil
+        }
+        let compiled = patterns.compactMap { try? NSRegularExpression(pattern: $0) }
+        return compiled.count == patterns.count ? compiled : nil
+    }
+
+    @MainActor
+    static func visible(_ comments: [CommentItem]) -> [CommentItem] {
+        guard AppSettingsStore.shared.filterComment else { return comments }
+        return comments.filter { !isSpam($0.comment ?? "") }
+    }
+
+    static func isSpam(_ comment: String) -> Bool {
+        guard !comment.isEmpty else { return false }
+        let range = NSRange(comment.startIndex..., in: comment)
+        return rules.contains { $0.allSatisfy { $0.firstMatch(in: comment, range: range) != nil } }
+    }
+
+    private static let rulesText = #"""
+    0,52m.site
+    0,52m.tech
+    0,88p.live
+    0,bjhs8535ns.work
+    0,discord.gg
+    0,i50dh.info
+    0,mm6.live
+    0,p8m.live
+    0,pp9.news
+    0,pp9.store
+    0,q33.live
+    0,ur1.one
+    0,wp8.email
+    0,yesxdxw.xyz
+    0,7mm.live
+    0,33h.live
+    0,77k.live
+    0,55n.live
+    1,https?://[0-9a-zA-Z.]+/portal\.php\?x=\d{4,}
+    1,(资源|交易).*[Qq]{1,2}\d{9,}
+    2,资源|交易$$[Qq扣]{1,2}$$\d{9,}
+    2,资源|交易|莉$$[Qq扣]{1,2}$$[\d□○]{6,}
+    1,https?://[0-9]{1,3}[a-zA-Z]{1,3}\.(live|site|icu|xyz|top|cfd|sbs|news|store|email|tech|work|shop)
+    2,(微信|加微|威信|薇信|V信|v信|VX|vx|ｖｘ|ＶＸ|加v|加V)$$[0-9a-zA-Z_\-]{6,}
+    2,(企鹅|🐧)$$\d{7,}
+    1,(约炮|一夜情|包养|裸聊|找大保健|同城上门)
+    2,(资源|福利|视频|图包|片源)$$(看主页|看简介|看bio|看Bio|看头像|主页简介|私我|私信我)
+    1,[①②③④⑤⑥⑦⑧⑨⑩⓪]{4,}
+    1,[０１２３４５６７８９]{7,}
+    1,t\.me/[+]?[A-Za-z0-9_]{5,}
+    1,(群号|Q群|q群)[^\n]{0,10}\d{6,}
+    1,(刷单|代刷)[^\n]{0,10}(微信|vx|VX|扣|qq|QQ)
+    """#
 }

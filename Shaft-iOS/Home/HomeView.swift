@@ -3,7 +3,16 @@ import SwiftUI
 struct HomeView: View {
     @Bindable var auth: AuthViewModel
     @Environment(OnboardingStore.self) private var l10n
-    @State private var selection: HomeTab = .recommend
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
+#if DEBUG
+    @Environment(\.homeShellPreview) private var isPreview
+#endif
+    @AppStorage("home_last_tab") private var lastTab: HomeTab = .recommend
+    @State private var settings = AppSettingsStore.shared
+    @State private var selection: HomeTab
+    @State private var drawerOpen = false
+    @State private var drawerAccountInfo: BorrowedRemoteConfig?
     @State private var recommendPath = NavigationPath()
     @State private var discoverPath = NavigationPath()
     @State private var whatsNewPath = NavigationPath()
@@ -14,25 +23,48 @@ struct HomeView: View {
     /// visit (like TabView / upstream lazyData) and then kept alive for their state.
     @State private var visitedTabs: Set<HomeTab> = []
 
+    init(auth: AuthViewModel) {
+        self.auth = auth
+        let last = UserDefaults.standard.string(forKey: "home_last_tab").flatMap(HomeTab.init(rawValue:))
+        _selection = State(initialValue: HomeTab.starting(at: AppSettingsStore.shared.navigationInitPosition,
+                                                         last: last ?? .recommend))
+    }
+
     var body: some View {
         GeometryReader { geo in
             // 平板（设备最小边 ≥ 600）且窗口可用宽度 ≥ 600：88pt 侧边导航栏代替底栏（#1087）。
             // 分屏 / 台前调度窄窗口时回到手机排版。
-            if AdaptiveStaggerColumns.isTablet && geo.size.width >= 600 {
-                railShell
-            } else {
-                TabView(selection: $selection) {
-                    tabStack(.recommend, path: $recommendPath) { RecommendView() }
-                    tabStack(.discover, path: $discoverPath) { DiscoverView() }
-                    tabStack(.whatsNew, path: $whatsNewPath) { WhatsNewView() }
+            let rail = AdaptiveStaggerColumns.isTablet && geo.size.width >= 600
+            Group {
+                if rail {
+                    railShell
+                } else {
+                    TabView(selection: $selection) {
+                        ForEach(tabs) { tab in
+                            navStack(tab, rail: false)
+                                .tabItem { Label(title(for: tab), systemImage: tab.systemImage) }
+                                .tag(tab)
+                        }
+                    }
+                    .nativeScrollEdges(.bottom)
                 }
-                .nativeScrollEdges(.bottom)
+            }
+            .allowsHitTesting(!drawerOpen)
+            .accessibilityHidden(drawerOpen)
+            .simultaneousGesture(edgeOpenGesture(width: geo.size.width),
+                                 including: currentPathIsEmpty ? .all : .none)
+            .overlay {
+                if drawerOpen {
+                    drawer(in: geo)
+                }
             }
         }
         // 「收藏库已就绪」的一次性引导卡片：点「去看看」推到当前 tab 的栈上。
         .bookmarkMirrorReadyBanner { route in pushOnSelectedTab(route) }
         // 收藏镜像引擎跟着登录态活着：已注册的书架会从上次落盘的断点续上（幂等）。
-        .task { await BookmarkMirrorService.shared.start() }
+        .task {
+            if !usesPreviewData { await BookmarkMirrorService.shared.start() }
+        }
         // 下载因剩余空间不足整体暂停时的一次性提示（pixez#1361），任何页面都能看到。
         .overlay(alignment: .bottom) {
             if let notice = downloads.lowStorageNotice {
@@ -56,6 +88,8 @@ struct HomeView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: downloads.lowStorageNotice)
+        .onChange(of: selection, initial: true) { _, tab in lastTab = tab }
+        .onChange(of: auth.token?.user?.id) { _, _ in drawerAccountInfo = nil }
         .onAppear { openPendingReferral() }
         .onChange(of: referralLink.pendingCode) { _, _ in openPendingReferral() }
         .onChange(of: artlistLinks.pendingLink, initial: true) { _, id in
@@ -67,11 +101,87 @@ struct HomeView: View {
     }
 
     private func pushOnSelectedTab(_ route: AppRoute) {
+        if drawerOpen { setDrawer(false) }
         switch selection {
         case .recommend: recommendPath.append(route)
         case .discover: discoverPath.append(route)
         case .whatsNew: whatsNewPath.append(route)
         }
+    }
+
+    private var tabs: [HomeTab] { HomeTab.ordered(settings.bottomBarOrder) }
+
+    private var usesPreviewData: Bool {
+#if DEBUG
+        isPreview
+#else
+        false
+#endif
+    }
+
+    private var drawerAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.12) : .easeOut(duration: 0.25)
+    }
+
+    private func setDrawer(_ open: Bool) {
+        withAnimation(drawerAnimation) { drawerOpen = open }
+    }
+
+    private func drawer(in geo: GeometryProxy) -> some View {
+        let shape = UnevenRoundedRectangle(bottomTrailingRadius: 28, topTrailingRadius: 28)
+        return ZStack(alignment: .leading) {
+            Color.clear
+                .contentShape(.rect)
+                .onTapGesture { setDrawer(false) }
+                .accessibilityHidden(true)
+
+            HomeDrawer(user: auth.token?.user, accountInfo: drawerAccountInfo, onSelect: { route in
+                guard drawerOpen else { return }
+                withAnimation(drawerAnimation, completionCriteria: .logicallyComplete) {
+                    drawerOpen = false
+                } completion: {
+                    guard !drawerOpen, currentPathIsEmpty else { return }
+                    pushOnSelectedTab(route)
+                }
+            }, onDismiss: { setDrawer(false) })
+            .task(id: auth.token?.user?.id) {
+                guard !usesPreviewData, let uid = auth.token?.user?.id else { return }
+                let info = await BorrowedSearchRemoteConfig.shared.accountInfo(uid: uid)
+                guard !Task.isCancelled, auth.token?.user?.id == uid else { return }
+                drawerAccountInfo = info
+            }
+            .padding(.top, geo.safeAreaInsets.top)
+            .padding(.bottom, geo.safeAreaInsets.bottom)
+            .padding(.leading, geo.safeAreaInsets.leading)
+            .frame(width: min(304 + geo.safeAreaInsets.leading, geo.size.width - 24))
+            .frame(maxHeight: .infinity)
+            .background(Theme.v3Bg)
+            .clipShape(shape)
+            .shadow(color: .black.opacity(0.16), radius: 9, x: layoutDirection == .leftToRight ? 3 : -3)
+            .simultaneousGesture(DragGesture().onEnded { value in
+                let horizontal = leadingTranslation(value.translation.width)
+                if horizontal < -45, -horizontal > abs(value.translation.height) {
+                    setDrawer(false)
+                }
+            })
+            .transition(reduceMotion ? .opacity : .move(edge: .leading))
+        }
+        .ignoresSafeArea()
+    }
+
+    private func edgeOpenGesture(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 18).onEnded { value in
+            let horizontal = leadingTranslation(value.translation.width)
+            let edgeDistance = layoutDirection == .leftToRight ? value.startLocation.x : width - value.startLocation.x
+            if currentPathIsEmpty, edgeDistance <= 24, horizontal > 45,
+               horizontal > abs(value.translation.height) {
+                setDrawer(true)
+            }
+        }
+    }
+
+    private func leadingTranslation(_ distance: CGFloat) -> CGFloat {
+        layoutDirection == .leftToRight ? distance : -distance
     }
 
     private func openPendingReferral() {
@@ -87,7 +197,8 @@ struct HomeView: View {
             if currentPathIsEmpty {
             HomeNavigationRail(
                 selection: selection,
-                onMenu: { pushOnSelectedTab(.more) },
+                tabs: tabs,
+                onMenu: { setDrawer(true) },
                 onSelect: { selection = $0 },
                 onBookmarks: {
                     let uid = BookmarkMirrorService.loggedInUid()
@@ -98,14 +209,8 @@ struct HomeView: View {
             .transition(.move(edge: .leading).combined(with: .opacity))
             }
             ZStack {
-                ForEach(HomeTab.allCases.filter { visitedTabs.contains($0) || $0 == selection }) { tab in
-                    Group {
-                        switch tab {
-                        case .recommend: navStack(.recommend, path: $recommendPath, rail: true) { RecommendView() }
-                        case .discover: navStack(.discover, path: $discoverPath, rail: true) { DiscoverView() }
-                        case .whatsNew: navStack(.whatsNew, path: $whatsNewPath, rail: true) { WhatsNewView() }
-                        }
-                    }
+                ForEach(tabs.filter { visitedTabs.contains($0) || $0 == selection }) { tab in
+                    navStack(tab, rail: true)
                     .opacity(selection == tab ? 1 : 0)
                     .allowsHitTesting(selection == tab)
                     .accessibilityHidden(selection != tab)
@@ -127,16 +232,12 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private func tabStack<Content: View>(
-        _ tab: HomeTab,
-        path: Binding<NavigationPath>,
-        @ViewBuilder content: @escaping () -> Content
-    ) -> some View {
-        navStack(tab, path: path, rail: false, content: content)
-            .tabItem {
-                Label(title(for: tab), systemImage: tab.systemImage)
-            }
-            .tag(tab)
+    private func navStack(_ tab: HomeTab, rail: Bool) -> some View {
+        switch tab {
+        case .recommend: navStack(tab, path: $recommendPath, rail: rail) { RecommendView() }
+        case .discover: navStack(tab, path: $discoverPath, rail: rail) { DiscoverView() }
+        case .whatsNew: navStack(tab, path: $whatsNewPath, rail: rail) { WhatsNewView() }
+        }
     }
 
     @ViewBuilder
@@ -147,17 +248,24 @@ struct HomeView: View {
         @ViewBuilder content: @escaping () -> Content
     ) -> some View {
         NavigationStack(path: path) {
-            content()
+            Group {
+                if usesPreviewData {
+                    Theme.v3Bg
+                } else {
+                    content()
+                }
+            }
                 .navigationTitle(navTitle(for: tab))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     // 宽窗口：菜单入口在侧栏里，标题行不再放它。
                     if !rail {
                         ToolbarItem(placement: .topBarLeading) {
-                            NavigationLink(value: AppRoute.more) {
-                                Image(systemName: "person.crop.circle")
+                            Button { setDrawer(true) } label: {
+                                MyAvatarView(userId: auth.token?.user?.id, size: 30)
                             }
-                            .accessibilityLabel(l10n.t(.moreTitle))
+                            .accessibilityLabel(l10n.t(.railOpenMenu))
+                            .accessibilityIdentifier("home-open-drawer")
                         }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
@@ -187,10 +295,57 @@ struct HomeView: View {
     }
 }
 
+#if DEBUG
+private extension EnvironmentValues {
+    @Entry var homeShellPreview = false
+}
+
+struct HomeShellPreview: View {
+    @State private var l10n = OnboardingStore()
+    @State private var auth = AuthViewModel(restoresSession: false)
+
+    var body: some View {
+        HomeView(auth: auth)
+            .environment(\.homeShellPreview, true)
+            .environment(l10n)
+            .environment(\.locale, l10n.currentLocale)
+            .onAppear {
+                auth.token = PixivOAuthResponse(accessToken: "", refreshToken: "", expiresIn: 0, tokenType: "", scope: "",
+                                                user: .init(id: 0, name: "Shaft Preview", account: "shaft", isPremium: false),
+                                                issuedAt: .now)
+            }
+    }
+}
+#endif
+
 enum HomeTab: String, CaseIterable, Identifiable {
     case recommend, discover, whatsNew
 
     var id: String { rawValue }
+
+    static let orders: [[HomeTab]] = [
+        [.recommend, .discover, .whatsNew], [.recommend, .whatsNew, .discover],
+        [.discover, .recommend, .whatsNew], [.discover, .whatsNew, .recommend],
+        [.whatsNew, .recommend, .discover], [.whatsNew, .discover, .recommend],
+    ]
+
+    static func ordered(_ index: Int) -> [HomeTab] {
+        orders.indices.contains(index) ? orders[index] : allCases
+    }
+
+    static func starting(at index: Int, last: HomeTab) -> HomeTab {
+        if index == 0 { return last }
+        guard (1...allCases.count).contains(index) else { return .recommend }
+        return allCases[index - 1]
+    }
+
+    var titleKey: LocalizedKey {
+        switch self {
+        case .recommend: return .tabRecommend
+        case .discover: return .tabDiscover
+        case .whatsNew: return .tabWhatsNew
+        }
+    }
 
     var systemImage: String {
         switch self {
@@ -223,6 +378,7 @@ extension EnvironmentValues {
 /// hairline separates it from the content.
 private struct HomeNavigationRail: View {
     let selection: HomeTab
+    let tabs: [HomeTab]
     let onMenu: () -> Void
     let onSelect: (HomeTab) -> Void
     let onBookmarks: () -> Void
@@ -242,10 +398,11 @@ private struct HomeNavigationRail: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(l10n.t(.railOpenMenu))
+                    .accessibilityIdentifier("home-open-drawer")
                     .padding(.bottom, 24)
 
                     VStack(spacing: 8) {
-                        ForEach(HomeTab.allCases) { tab in
+                        ForEach(tabs) { tab in
                             item(title(for: tab), systemImage: tab.systemImage, selected: tab == selection) {
                                 onSelect(tab)
                             }

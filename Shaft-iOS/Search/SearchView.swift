@@ -1200,8 +1200,10 @@ final class SearchResultsViewModel {
     }
 
     private func recomputeNovels() {
+        let limits = AppSettingsStore.shared.novelLimits
         novelItems = rawNovelItems.filter { item in
-            !MuteStore.shared.filter([item.novel], applyR18: true, hideAI: false).isEmpty &&
+            limits.includes(item.novel) &&
+                !MuteStore.shared.filter([item.novel], applyR18: true, hideAI: false).isEmpty &&
                 novelResultsFilter.accepts(item.novel)
         }
     }
@@ -1540,6 +1542,8 @@ private struct SearchNovelList: View {
         ScrollView {
             if items.isEmpty, isLoading {
                 NovelListSkeleton()
+            } else if items.isEmpty, hasMore, let onLoadMore {
+                NovelNextPageButton(load: onLoadMore)
             } else if items.isEmpty, grouped {
                 ContentUnavailableView {
                     Label(l10n.t(.filterGroupBySeries), systemImage: "books.vertical")
@@ -1551,10 +1555,12 @@ private struct SearchNovelList: View {
                             .buttonStyle(.borderedProminent)
                     }
                 }
+            } else if items.isEmpty {
+                ContentUnavailableView(l10n.t(.nothingHere), systemImage: "book")
             } else {
                 LazyVStack(spacing: 0) {
                     ForEach(items) { item in
-                        NavigationLink(value: item.destination) {
+                        NavigationLink(value: item.destination.novelListDestination) {
                             VStack(alignment: .leading, spacing: 0) {
                                 NovelRow(novel: item.novel)
                                 if let count = item.episodeCount {

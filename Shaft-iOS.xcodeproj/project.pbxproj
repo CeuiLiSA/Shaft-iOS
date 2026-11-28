@@ -266,6 +266,7 @@
 		0B265051DD9A3128C03B2508 /* DiscoverSocialPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6E03023F636113D235DB0EF /* DiscoverSocialPreview.swift */; };
 		7ECA60654DC5C16B477836CD /* discover-social-strings.json in Resources */ = {isa = PBXBuildFile; fileRef = 2D2C5B758ADA32B57DF2FA71 /* discover-social-strings.json */; };
 		4FCEBBEE279B651725FF8E35 /* DiscoverSocialUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2C31BEFC620282406756CC1 /* DiscoverSocialUITests.swift */; };
+		0289A63C6CC846D5AAE723ED /* HomeDrawerSettingsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDA98579F7B741459BB5CC30 /* HomeDrawerSettingsUITests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -523,6 +524,7 @@
 		F6E03023F636113D235DB0EF /* DiscoverSocialPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DiscoverSocialPreview.swift"; sourceTree = "<group>"; };
 		2D2C5B758ADA32B57DF2FA71 /* discover-social-strings.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "discover-social-strings.json"; sourceTree = "<group>"; };
 		E2C31BEFC620282406756CC1 /* DiscoverSocialUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Shaft-iOSUITests/DiscoverSocialUITests.swift"; sourceTree = "<group>"; };
+		BDA98579F7B741459BB5CC30 /* HomeDrawerSettingsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Shaft-iOSUITests/HomeDrawerSettingsUITests.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -562,6 +564,7 @@
 				9041C89376CAD3336D17B7AA /* ReferralUITests.swift */,
 				B8A8C4A0FA8C4442A84B508A /* NativeScrollEdgesUITests.swift */,
 				E2C31BEFC620282406756CC1 /* DiscoverSocialUITests.swift */,
+				BDA98579F7B741459BB5CC30 /* HomeDrawerSettingsUITests.swift */,
 				FD32A36F83621BE6D44E4839 /* ReferralTests.swift */,
 				A1000000000000000000G002 /* Shaft-iOS */,
 				A1000000000000000000G003 /* Products */,
@@ -1321,7 +1324,7 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		715CEB466C368648489445F5 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (F51ED4DD73470AB72436BE21,69A408E7DAD36A78C642FC6E,93C62E112E61A21023862818,13D298676A47CE1BB10E6D14,50BF7DD48D0477E72BB2ACDD,4047A3F94C81191CBED645DA,D435906D1174CF1F609A99D1,DAE58E4B3CA387D74052BD59,1775786A93906E1914C6E2D1,9F4B9D7C3A8E4E2B8A5F1C60,D3C46192FB90706A8F0A869F,77DFBC336C0918E8F92DB333,CED7F99A19BA076297B02BF6,C72C29D7D73334F1DC62F4A0,914987C45FFEA7183388C86A,); runOnlyForDeploymentPostprocessing = 0; };
-		2D339A82CA9C4D373BA23634 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (352006898A7A9C876D799232,B669B1D8C99FD8302912B05C,4FCEBBEE279B651725FF8E35,B33DAB836B9C4AB3B04FF480,); runOnlyForDeploymentPostprocessing = 0; };
+		2D339A82CA9C4D373BA23634 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (352006898A7A9C876D799232,B669B1D8C99FD8302912B05C,4FCEBBEE279B651725FF8E35,B33DAB836B9C4AB3B04FF480,0289A63C6CC846D5AAE723ED,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */

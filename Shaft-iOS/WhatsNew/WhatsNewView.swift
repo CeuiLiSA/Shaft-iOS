@@ -260,6 +260,7 @@ struct WhatsNewView: View {
                     .onAppear { Task { await vm.loadMoreIllusts() } }
             }
         } else {
+            let novels = vm.novels.filter(AppSettingsStore.shared.novelLimits.includes)
             if vm.novels.isEmpty, let err = vm.novelError {
                 InlineError(message: err) { Task { await vm.refreshActiveList() } }
                     .padding(12)
@@ -267,12 +268,12 @@ struct WhatsNewView: View {
                 NovelListSkeleton()
             } else {
                 LazyVStack(spacing: 0) {
-                    ForEach(vm.novels) { novel in
-                        NavigationLink(value: AppRoute.novelDetail(novel.id)) {
+                    ForEach(novels) { novel in
+                        NavigationLink(value: AppRoute.novelDetail(novel.id).novelListDestination) {
                             NovelRow(novel: novel)
                         }
                         .buttonStyle(.plain)
-                        .novelCardMenu(novel: novel) { vm.novels }
+                        .novelCardMenu(novel: novel) { novels }
                     }
                 }
                 .cardMenuHost()
@@ -280,8 +281,14 @@ struct WhatsNewView: View {
             if vm.novelsLoadingMore {
                 ProgressView().frame(maxWidth: .infinity).padding()
             } else if vm.novelNext != nil, !vm.novels.isEmpty {
-                Color.clear.frame(height: 40)
-                    .onAppear { Task { await vm.loadMoreNovels() } }
+                if novels.isEmpty {
+                    NovelNextPageButton { await vm.loadMoreNovels() }
+                } else {
+                    Color.clear.frame(height: 40)
+                        .onAppear { Task { await vm.loadMoreNovels() } }
+                }
+            } else if novels.isEmpty, !vm.novels.isEmpty {
+                ContentUnavailableView(l10n.t(.nothingHere), systemImage: "book")
             }
         }
         // Keep the sheet tall enough to always reach below the fold.

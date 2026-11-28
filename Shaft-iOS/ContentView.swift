@@ -5,6 +5,7 @@ struct ContentView: View {
     @State private var auth = AuthViewModel()
     @State private var appLock = AppLockController.shared
     @State private var network = NetworkState.shared
+    @State private var settings = AppSettingsStore.shared
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -27,12 +28,14 @@ struct ContentView: View {
         .appLockPresentation(controller: appLock)
         .environment(onboarding)
         .environment(\.locale, onboarding.currentLocale)
+        .preferredColorScheme(settings.preferredColorScheme)
         .onOpenURL { url in
             if let id = ArtlistChanges.linkID(url) { ArtlistChanges.shared.pendingLink = id }
             else { ReferralLinkStore.shared.receive(url) }
         }
         .task { await ReaderProgressStore.shared.warmUp() }
         .onChange(of: auth.token?.user?.id, initial: true) { _, uid in
+            MuteStore.shared.resetTemporaryR18()
             MirrorCleanupQueue.shared.useAccount(uid)
             ArtlistChanges.shared.viewerUID = uid ?? 0
         }
@@ -48,6 +51,17 @@ struct ContentView: View {
         // keeps rendering behind both pages so only the content fades.
         .animation(.easeInOut(duration: 0.38), value: onboarding.hasUserConfigured)
         .animation(.easeInOut(duration: 0.38), value: auth.token != nil)
+    }
+
+}
+
+extension AppSettingsStore {
+    var preferredColorScheme: ColorScheme? {
+        switch themeType {
+        case 1: return .light
+        case 2: return .dark
+        default: return nil
+        }
     }
 }
 

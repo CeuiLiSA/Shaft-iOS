@@ -130,16 +130,55 @@ private struct RateLimitResponse: Codable {
     }
 }
 
-private struct RemoteConfigResponse: Codable {
+private struct RemoteConfigResponse: Decodable {
     let nana7miSearchEnabled: Bool?
     /// Whether `/v1/account/nana7mi` and the search cache accept `requestId`.
     /// Absent means an older server whose strict body rejects the field.
     let nana7miRequestIdEnabled: Bool?
+    let referralEnabled: Bool?
+    let plan: BorrowedSearchPlan?
 }
 
 struct BorrowedRemoteConfig: Sendable, Equatable {
     var searchEnabled: Bool?
     var requestIDEnabled: Bool
+    var referralEnabled: Bool? = nil
+    var plan: BorrowedSearchPlan? = nil
+}
+
+struct BorrowedSearchPlan: Decodable, Sendable, Equatable {
+    let owned: String?
+    let ownedExpiresAt: Int64?
+
+    var badge: String? {
+        if let ownedExpiresAt, Date(timeIntervalSince1970: Double(ownedExpiresAt) / 1000) <= .now {
+            return nil
+        }
+        switch owned {
+        case "pro": return "PRO"
+        case "max": return "MAX"
+        default: return nil
+        }
+    }
+}
+
+struct BorrowedSearchUsage: Decodable, Sendable {
+    let serverTime: Int64?
+    let quotas: [Window]
+
+    struct Window: Decodable, Sendable {
+        let key: String
+        let windowHours: Int
+        let used: Double
+        let max: Int
+        let remaining: Double?
+        let resetsAt: Int64?
+
+        var percent: Int? {
+            guard remaining != nil, max > 0, used.isFinite else { return nil }
+            return Int(min(100, Swift.max(0, used / Double(max) * 100)))
+        }
+    }
 }
 
 struct BorrowedSearchCacheLookupRequest: Encodable, Sendable {
@@ -195,8 +234,22 @@ actor PixshaftAccountClient {
         // answer from an older server, unlike the search kill switch.
         return .init(
             searchEnabled: wire.nana7miSearchEnabled,
-            requestIDEnabled: wire.nana7miRequestIdEnabled == true
+            requestIDEnabled: wire.nana7miRequestIdEnabled == true,
+            referralEnabled: wire.referralEnabled,
+            plan: wire.plan
         )
+    }
+
+    func usage(uid: Int64) async throws -> BorrowedSearchUsage {
+        struct Body: Encodable { let uid: Int64 }
+        let body = try JSONEncoder().encode(Body(uid: uid))
+        let (data, response) = try await send(path: "/v1/account/nana7mi/quota", body: body)
+        guard (200..<300).contains(response.statusCode) else {
+            throw PixshaftError.http(response.statusCode)
+        }
+        let usage = try JSONDecoder().decode(BorrowedSearchUsage.self, from: data)
+        guard !usage.quotas.isEmpty else { throw URLError(.cannotParseResponse) }
+        return usage
     }
 
     func fetchNana7mi(uid: Int64, requestID: String? = nil) async -> BorrowedFetchResult {
@@ -312,6 +365,7 @@ actor BorrowedSearchRemoteConfig {
     /// Memory-only, like Android's `nana7miRequestIdEnabled`: a remembered
     /// `true` must never make a request carry `requestId` to an older server.
     private var requestIDMemory: [Int64: Bool] = [:]
+    private var accountConfig: [Int64: BorrowedRemoteConfig] = [:]
     /// Mirrors Android's single `fetchedForUid`: switching A → B → A must
     /// refresh A again instead of treating any historical process read as fresh.
     private var fetchedForUID: Int64?
@@ -335,14 +389,20 @@ actor BorrowedSearchRemoteConfig {
                 let config = try await PixshaftAccountClient.shared.remoteConfig(uid: uid)
                 self.finishRefresh(
                     uid: uid, value: config.searchEnabled ?? cached,
-                    requestIDEnabled: config.requestIDEnabled, succeeded: true
+                    config: config
                 )
             } catch {
-                self.finishRefresh(uid: uid, value: cached, requestIDEnabled: false, succeeded: false)
+                self.finishRefresh(uid: uid, value: cached, config: nil)
             }
         }
         inFlight[uid] = task
         return cached
+    }
+
+    func accountInfo(uid: Int64) async -> BorrowedRemoteConfig? {
+        _ = enabled(uid: uid)
+        await inFlight[uid]?.value
+        return accountConfig[uid]
     }
 
     /// Whether this uid's server accepts the request-id protocol the search
@@ -354,11 +414,12 @@ actor BorrowedSearchRemoteConfig {
         return requestIDMemory[uid] ?? false
     }
 
-    private func finishRefresh(uid: Int64, value: Bool, requestIDEnabled: Bool, succeeded: Bool) {
+    private func finishRefresh(uid: Int64, value: Bool, config: BorrowedRemoteConfig?) {
         inFlight[uid] = nil
         memory[uid] = value
-        if succeeded {
-            requestIDMemory[uid] = requestIDEnabled
+        if let config {
+            accountConfig[uid] = config
+            requestIDMemory[uid] = config.requestIDEnabled
             fetchedForUID = uid
             failedAt[uid] = nil
             UserDefaults.standard.set(value, forKey: key(uid))
