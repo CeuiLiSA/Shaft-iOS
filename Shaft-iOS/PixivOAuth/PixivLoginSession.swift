@@ -18,7 +18,7 @@ final class PixivLoginSession: NSObject, ASWebAuthenticationPresentationContextP
             .first { $0.isKeyWindow } ?? ASPresentationAnchor()
     }
 
-    func login(provisional: Bool = false) async -> PixivOAuthResult {
+    func login(provisional: Bool = false, ephemeral: Bool = false) async -> PixivOAuthResult {
         let authURL = provisional ? client.startProvisionalAccount() : client.startLogin()
         let scheme = client.config.callbackScheme
 
@@ -31,7 +31,7 @@ final class PixivLoginSession: NSObject, ASWebAuthenticationPresentationContextP
                     cont.resume(throwing: ASWebAuthenticationSessionError(.canceledLogin))
                 }
                 s.presentationContextProvider = self
-                s.prefersEphemeralWebBrowserSession = false
+                s.prefersEphemeralWebBrowserSession = ephemeral
                 self.session = s
                 if !s.start() {
                     cont.resume(throwing: ASWebAuthenticationSessionError(.canceledLogin))

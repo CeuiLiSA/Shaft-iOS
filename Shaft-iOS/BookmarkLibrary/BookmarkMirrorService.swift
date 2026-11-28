@@ -50,7 +50,7 @@ actor BookmarkMirrorService {
     static let shared = BookmarkMirrorService()
 
     private let db = BookmarkMirrorDatabase.shared
-    private let api = PixivAPI.make(tokenProvider: AuthTokenProvider.shared)
+    private var accountAPI: (uid: Int64, client: PixivAPI)?
 
     /// 唤醒信号。conflated：连着 kick 十次和一次等价，醒来后自己会把该做的都做掉。
     private let wakeup = MirrorWakeup()
@@ -195,14 +195,14 @@ actor BookmarkMirrorService {
     /// 这条路径是「同步完成过一次，以后只维护」的一半：用户在 app 里的每一次收藏都
     /// 立刻反映进镜像表，**一次网络请求都不用多打**。另一半（在别的设备/网页端做的收藏）
     /// 才需要靠增量维护去发现。
-    func onIllustBookmarked(_ illust: Illust, restrict: MirrorRestrict) async {
-        await upsertLocally(contentType: .illust, targetId: illust.id, restrict: restrict) { shelf, seq, generation, now in
+    func onIllustBookmarked(_ illust: Illust, restrict: MirrorRestrict, ownerUid: Int64) async {
+        await upsertLocally(contentType: .illust, targetId: illust.id, restrict: restrict, ownerUid: ownerUid) { shelf, seq, generation, now in
             BookmarkMirrorMapper.fromIllust(shelf: shelf, illust: illust, bookmarkSeq: seq, generation: generation, now: now)
         }
     }
 
-    func onNovelBookmarked(_ novel: Novel, restrict: MirrorRestrict) async {
-        await upsertLocally(contentType: .novel, targetId: novel.id, restrict: restrict) { shelf, seq, generation, now in
+    func onNovelBookmarked(_ novel: Novel, restrict: MirrorRestrict, ownerUid: Int64) async {
+        await upsertLocally(contentType: .novel, targetId: novel.id, restrict: restrict, ownerUid: ownerUid) { shelf, seq, generation, now in
             BookmarkMirrorMapper.fromNovel(shelf: shelf, novel: novel, bookmarkSeq: seq, generation: generation, now: now)
         }
     }
@@ -228,9 +228,9 @@ actor BookmarkMirrorService {
     /// 手上只有 `PixivUser`、没有 `/v1/user/following` 附带的三张预览作品，所以先以空预览入库
     /// （卡片照常可点、可取关，只是预览格暂时留空）。不必为它补一次请求：下次打开关注库时
     /// 的增量维护会走到表头，按 id 认出这一行、原序号不动地把整份预览刷新进来。
-    func onUserFollowed(_ user: PixivUser, restrict: MirrorRestrict) async {
+    func onUserFollowed(_ user: PixivUser, restrict: MirrorRestrict, ownerUid: Int64) async {
         let preview = UserPreview(user: BookmarkMirrorMapper.withFollowed(user, true), illusts: [], novels: [], isMuted: nil)
-        await upsertLocally(contentType: .user, targetId: user.id, restrict: restrict) { shelf, seq, generation, now in
+        await upsertLocally(contentType: .user, targetId: user.id, restrict: restrict, ownerUid: ownerUid) { shelf, seq, generation, now in
             BookmarkMirrorMapper.fromUserPreview(shelf: shelf, preview: preview, bookmarkSeq: seq, generation: generation, now: now, previewLoaded: false)
         }
     }
@@ -242,11 +242,10 @@ actor BookmarkMirrorService {
     ///
     /// **不看功能开关**：删本地行不发请求，而开关关着时留下的行在重新打开后会一直冒充
     /// 「仍在收藏」（收藏库里还在），直到 14 天后的全量重扫才被发现。
-    func onUnbookmarked(contentType: MirrorContentType, targetId: Int64, ownerUid: Int64? = nil) async {
-        let uid = ownerUid ?? Self.loggedInUid()
-        guard uid > 0 else { return }
+    func onUnbookmarked(contentType: MirrorContentType, targetId: Int64, ownerUid: Int64) async {
+        guard ownerUid > 0 else { return }
         do {
-            let removed = try await db.removeTarget(ownerUid: uid, contentType: contentType, targetId: targetId)
+            let removed = try await db.removeTarget(ownerUid: ownerUid, contentType: contentType, targetId: targetId)
             if removed > 0 {
                 mirrorLog.debug("本地取消收藏：\(contentType.tag, privacy: .public)#\(targetId) 已从镜像移除(\(removed) 行)")
                 await publish()
@@ -260,11 +259,10 @@ actor BookmarkMirrorService {
         contentType: MirrorContentType,
         targetId: Int64,
         restrict: MirrorRestrict,
+        ownerUid uid: Int64,
         build: (BookmarkShelf, Int64, Int, Int64) -> MirrorRow
     ) async {
-        guard await isFeatureEnabled() else { return }
-        let uid = Self.loggedInUid()
-        guard uid > 0 else { return }
+        guard uid > 0, await isFeatureEnabled() else { return }
         let shelf = BookmarkShelf(ownerUid: uid, contentType: contentType, restrict: restrict)
         do {
             let shelfKeys = Self.shelfKeysOf(uid: uid, contentType: contentType)
@@ -426,18 +424,26 @@ actor BookmarkMirrorService {
             activeRun = run
         }
 
-        await setActiveShelf(shelf.key)
+        await setActiveShelf(shelf.key, ownerUid: shelf.ownerUid)
         let pageNo = run.pagesDone + 1
         mirrorLog.debug("[\(shelf.label, privacy: .public)] \(job.mode.rawValue, privacy: .public) 第 \(pageNo) 页 cursor=\(Self.abbreviate(run.cursor), privacy: .public)")
 
         await awaitRateLimitWindow(shelf)
+        guard Self.loggedInUid() == shelf.ownerUid else { return .fetched }
 
         let pageID = await db.startRemotePage(for: shelf)
         defer { Task { await db.endRemotePage(pageID) } }
         let startedAt = Self.nowMs()
         let fetched: Result<FetchedPage, Error>
         do {
-            fetched = .success(try await fetcherFor(shelf, api: api).load(nextUrl: run.cursor))
+            let client: PixivAPI
+            if let accountAPI, accountAPI.uid == shelf.ownerUid {
+                client = accountAPI.client
+            } else {
+                client = PixivAPI.forAccount(shelf.ownerUid)
+                accountAPI = (shelf.ownerUid, client)
+            }
+            fetched = .success(try await fetcherFor(shelf, api: client).load(nextUrl: run.cursor))
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -445,6 +451,7 @@ actor BookmarkMirrorService {
         }
         // 成败都要记账：失败的请求同样占了 pixiv 的配额，尤其撞 429 时更不能立刻重来。
         lastRequestFinishedAt = Self.nowMs()
+        guard Self.loggedInUid() == shelf.ownerUid else { return .fetched }
         let latencyMs = Self.nowMs() - startedAt
 
         // ⚠️ 请求回来之后（**无论成败**）必须重新确认这一轮还算数。
@@ -755,12 +762,14 @@ actor BookmarkMirrorService {
         let states = (try? await db.states(ownerUid: uid)) ?? []
         let count = (try? await db.ownerCount(ownerUid: uid)) ?? 0
         await MainActor.run {
+            guard Self.loggedInUid() == uid else { return }
             BookmarkMirrorObserved.shared.apply(states: states, ownerCount: count)
         }
     }
 
-    private func setActiveShelf(_ key: String?) async {
+    private func setActiveShelf(_ key: String?, ownerUid: Int64? = nil) async {
         await MainActor.run {
+            if let ownerUid, Self.loggedInUid() != ownerUid { return }
             if BookmarkMirrorObserved.shared.activeShelfKey != key {
                 BookmarkMirrorObserved.shared.activeShelfKey = key
             }

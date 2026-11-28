@@ -55,7 +55,7 @@ final class IllustDetailViewModel {
 
     init(illustId: Int64) {
         self.illustId = illustId
-        self.api = PixivAPI.make(tokenProvider: AuthTokenProvider.shared)
+        self.api = PixivAPI.forAccount(InteractionStore.shared.ownerUid)
     }
 
     /// Seed with the full `Illust` the list already holds, so the detail renders
@@ -64,7 +64,7 @@ final class IllustDetailViewModel {
     init(illust: Illust) {
         self.illustId = illust.id
         self.illust = illust
-        self.api = PixivAPI.make(tokenProvider: AuthTokenProvider.shared)
+        self.api = PixivAPI.forAccount(InteractionStore.shared.ownerUid)
         // didSet doesn't fire during init.
         self.captionPlain = illust.caption.map { V3Caption.plain($0) } ?? ""
     }

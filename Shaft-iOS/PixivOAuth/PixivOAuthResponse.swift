@@ -4,8 +4,9 @@ struct PixivOAuthUser: Sendable, Equatable, Codable {
     let id: Int64
     let name: String
     let account: String
-    let isPremium: Bool?
+    var isPremium: Bool?
     var xRestrict: Int? = nil
+    var mailAddress: String? = nil
 }
 
 struct PixivOAuthResponse: Sendable, Equatable, Codable {

@@ -15,6 +15,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXBuildFile section */
+		9D054BB7C6883967A0BBC0B0 /* AccountMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D054BB7C6883967A0BBC0F0 /* AccountMigrationTests.swift */; };
 		5651B2D109FB6F1EB8046BF0 /* ImageFilterPreview.swift */ = {isa = PBXBuildFile; fileRef = 5D6C08E66B46F42D02C6E372; };
 		C64B60A9C59E2F116E84E522 /* ImageFilterFixtures */ = {isa = PBXBuildFile; fileRef = 4A3418A9FACCE2D94A44B4DC; };
 		F51ED4DD73470AB72436BE21 /* ImageFilterTests.swift */ = {isa = PBXBuildFile; fileRef = 0570A17E506DF49CFDE6AB36; };
@@ -92,6 +93,13 @@
 		A1000000000000000000B003 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F003 /* Assets.xcassets */; };
 		A1000000000000000000B004 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F004 /* Preview Assets.xcassets */; };
 		A1000000000000000000B005 /* KeychainTokenStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F005 /* KeychainTokenStore.swift */; };
+		9D054BB7C6883967A0BB00B0 /* AccountBackupAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D054BB7C6883967A0BB00F0 /* AccountBackupAPI.swift */; };
+		9D054BB7C6883967A0BB01B0 /* AccountEditors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D054BB7C6883967A0BB01F0 /* AccountEditors.swift */; };
+		9D054BB7C6883967A0BB02B0 /* DeviceTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D054BB7C6883967A0BB02F0 /* DeviceTransfer.swift */; };
+		9D054BB7C6883967A0BB03B0 /* DeviceTransferBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D054BB7C6883967A0BB03F0 /* DeviceTransferBackup.swift */; };
+		9D054BB7C6883967A0BB04B0 /* DeviceTransferView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D054BB7C6883967A0BB04F0 /* DeviceTransferView.swift */; };
+		9D054BB7C6883967A0BB05B0 /* EmailAccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D054BB7C6883967A0BB05F0 /* EmailAccountView.swift */; };
+		9D054BB7C6883967A0BB06B0 /* TransferTLSIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D054BB7C6883967A0BB06F0 /* TransferTLSIdentity.swift */; };
 		A1000000000000000000B006 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F006 /* LoginView.swift */; };
 		A1000000000000000000B007 /* PixivOAuthConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F007 /* PixivOAuthConfig.swift */; };
 		A1000000000000000000B008 /* PkceUtil.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000F008 /* PkceUtil.swift */; };
@@ -270,6 +278,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		9D054BB7C6883967A0BBC0F0 /* AccountMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Shaft-iOSTests/AccountMigrationTests.swift"; sourceTree = "<group>"; };
 		5D6C08E66B46F42D02C6E372 /* ImageFilterPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Filter/ImageFilterPreview.swift"; sourceTree = "<group>"; };
 		4A3418A9FACCE2D94A44B4DC /* ImageFilterFixtures */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "Shaft-iOSTests/ImageFilterFixtures"; sourceTree = "<group>"; };
 		0570A17E506DF49CFDE6AB36 /* ImageFilterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Shaft-iOSTests/ImageFilterTests.swift"; sourceTree = "<group>"; };
@@ -348,6 +357,13 @@
 		A1000000000000000000F003 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A1000000000000000000F004 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		A1000000000000000000F005 /* KeychainTokenStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainTokenStore.swift; sourceTree = "<group>"; };
+		9D054BB7C6883967A0BB00F0 /* AccountBackupAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Account/AccountBackupAPI.swift; sourceTree = "<group>"; };
+		9D054BB7C6883967A0BB01F0 /* AccountEditors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Account/AccountEditors.swift; sourceTree = "<group>"; };
+		9D054BB7C6883967A0BB02F0 /* DeviceTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Account/DeviceTransfer.swift; sourceTree = "<group>"; };
+		9D054BB7C6883967A0BB03F0 /* DeviceTransferBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Account/DeviceTransferBackup.swift; sourceTree = "<group>"; };
+		9D054BB7C6883967A0BB04F0 /* DeviceTransferView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Account/DeviceTransferView.swift; sourceTree = "<group>"; };
+		9D054BB7C6883967A0BB05F0 /* EmailAccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Account/EmailAccountView.swift; sourceTree = "<group>"; };
+		9D054BB7C6883967A0BB06F0 /* TransferTLSIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Account/TransferTLSIdentity.swift; sourceTree = "<group>"; };
 		A1000000000000000000F006 /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
 		A1000000000000000000F007 /* PixivOAuthConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PixivOAuthConfig.swift; sourceTree = "<group>"; };
 		A1000000000000000000F008 /* PkceUtil.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PkceUtil.swift; sourceTree = "<group>"; };
@@ -642,6 +658,13 @@
 				A1000000000000000000G027 /* Chat */,
 				A1000000000000000000F001 /* Shaft_iOSApp.swift */,
 				A1000000000000000000F002 /* ContentView.swift */,
+				9D054BB7C6883967A0BB00F0 /* AccountBackupAPI.swift */,
+				9D054BB7C6883967A0BB01F0 /* AccountEditors.swift */,
+				9D054BB7C6883967A0BB02F0 /* DeviceTransfer.swift */,
+				9D054BB7C6883967A0BB03F0 /* DeviceTransferBackup.swift */,
+				9D054BB7C6883967A0BB04F0 /* DeviceTransferView.swift */,
+				9D054BB7C6883967A0BB05F0 /* EmailAccountView.swift */,
+				9D054BB7C6883967A0BB06F0 /* TransferTLSIdentity.swift */,
 				A1000000000000000000F006 /* LoginView.swift */,
 				A1000000000000000000F005 /* KeychainTokenStore.swift */,
 				A1000000000000000000G005 /* PixivOAuth */,
@@ -1208,6 +1231,13 @@
 				A1000000000000000000B914 /* CardMenuHost.swift in Sources */,
 				A1000000000000000000B099 /* PrimeTagsView.swift in Sources */,
 				A1000000000000000000B005 /* KeychainTokenStore.swift in Sources */,
+				9D054BB7C6883967A0BB00B0 /* AccountBackupAPI.swift in Sources */,
+				9D054BB7C6883967A0BB01B0 /* AccountEditors.swift in Sources */,
+				9D054BB7C6883967A0BB02B0 /* DeviceTransfer.swift in Sources */,
+				9D054BB7C6883967A0BB03B0 /* DeviceTransferBackup.swift in Sources */,
+				9D054BB7C6883967A0BB04B0 /* DeviceTransferView.swift in Sources */,
+				9D054BB7C6883967A0BB05B0 /* EmailAccountView.swift in Sources */,
+				9D054BB7C6883967A0BB06B0 /* TransferTLSIdentity.swift in Sources */,
 				A1000000000000000000B006 /* LoginView.swift in Sources */,
 				A1000000000000000000B007 /* PixivOAuthConfig.swift in Sources */,
 				A1000000000000000000B008 /* PkceUtil.swift in Sources */,
@@ -1323,7 +1353,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		715CEB466C368648489445F5 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (F51ED4DD73470AB72436BE21,69A408E7DAD36A78C642FC6E,93C62E112E61A21023862818,13D298676A47CE1BB10E6D14,50BF7DD48D0477E72BB2ACDD,4047A3F94C81191CBED645DA,D435906D1174CF1F609A99D1,DAE58E4B3CA387D74052BD59,1775786A93906E1914C6E2D1,9F4B9D7C3A8E4E2B8A5F1C60,D3C46192FB90706A8F0A869F,77DFBC336C0918E8F92DB333,CED7F99A19BA076297B02BF6,C72C29D7D73334F1DC62F4A0,914987C45FFEA7183388C86A,); runOnlyForDeploymentPostprocessing = 0; };
+		715CEB466C368648489445F5 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (9D054BB7C6883967A0BBC0B0,F51ED4DD73470AB72436BE21,69A408E7DAD36A78C642FC6E,93C62E112E61A21023862818,13D298676A47CE1BB10E6D14,50BF7DD48D0477E72BB2ACDD,4047A3F94C81191CBED645DA,D435906D1174CF1F609A99D1,DAE58E4B3CA387D74052BD59,1775786A93906E1914C6E2D1,9F4B9D7C3A8E4E2B8A5F1C60,D3C46192FB90706A8F0A869F,77DFBC336C0918E8F92DB333,CED7F99A19BA076297B02BF6,C72C29D7D73334F1DC62F4A0,914987C45FFEA7183388C86A,); runOnlyForDeploymentPostprocessing = 0; };
 		2D339A82CA9C4D373BA23634 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (352006898A7A9C876D799232,B669B1D8C99FD8302912B05C,4FCEBBEE279B651725FF8E35,B33DAB836B9C4AB3B04FF480,0289A63C6CC846D5AAE723ED,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 

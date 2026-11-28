@@ -106,17 +106,20 @@ final class UserProfileViewModel {
     /// Follow state resolved through the app-wide `InteractionStore` so the
     /// header pill always agrees with the artist card on detail pages.
     var isFollowed: Bool {
-        InteractionStore.shared.isFollowed(id: userId, fallback: user?.isFollowed)
+        interactions.isFollowed(id: userId, fallback: user?.isFollowed)
     }
-    var isFollowBusy: Bool { InteractionStore.shared.followBusy.contains(userId) }
+    var isFollowBusy: Bool { interactions.followBusy.contains(userId) }
     /// `followedLabelRes`: 「悄悄关注中」 when the follow is private.
-    var isPrivateFollow: Bool { InteractionStore.shared.isPrivateFollow(id: userId) }
+    var isPrivateFollow: Bool { interactions.isPrivateFollow(id: userId) }
 
+    @ObservationIgnored private let interactions: InteractionStore
     @ObservationIgnored private let api: PixivAPI
 
     init(userId: Int64) {
         self.userId = userId
-        self.api = PixivAPI.make(tokenProvider: AuthTokenProvider.shared)
+        let interactions = InteractionStore.shared
+        self.interactions = interactions
+        self.api = PixivAPI.forAccount(interactions.ownerUid)
         illustFeed = UserWorksFeed(userId: userId, kind: .illust)
         mangaFeed = UserWorksFeed(userId: userId, kind: .manga)
         novelFeed = UserWorksFeed(userId: userId, kind: .novel)
@@ -162,7 +165,7 @@ final class UserProfileViewModel {
             profile = r.profile
             workspace = r.workspace
             // Fresh single-item truth — sync the app-wide follow state.
-            InteractionStore.shared.ingest(user: r.user)
+            interactions.ingest(user: r.user)
             // (Upstream also writes a fresh *self* profile back into the
             // session so the drawer avatar updates; our session record is only
             // ever read for identity, so there is nothing to refresh.)
@@ -180,7 +183,7 @@ final class UserProfileViewModel {
     /// 「悄悄关注中」. Failure is ignored: the label falls back to 「已关注」.
     private func loadFollowDetail() async {
         guard let d = try? await api.userFollowDetail(userId) else { return }
-        InteractionStore.shared.ingestRemoteFollowRestrict(d.restrict, id: userId)
+        interactions.ingestRemoteFollowRestrict(d.restrict, id: userId)
     }
 
     private func loadWebDetail() async {
@@ -272,7 +275,7 @@ final class UserProfileViewModel {
     func follow(restrict: String? = nil) async {
         guard !isFollowed else { return }
         do {
-            try await InteractionStore.shared.setFollowed(true, id: userId, restrict: restrict, user: user)
+            try await interactions.setFollowed(true, id: userId, restrict: restrict, user: user)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -281,7 +284,7 @@ final class UserProfileViewModel {
     func unfollow() async {
         guard isFollowed else { return }
         do {
-            try await InteractionStore.shared.setFollowed(false, id: userId, user: user)
+            try await interactions.setFollowed(false, id: userId, user: user)
         } catch {
             errorMessage = error.localizedDescription
         }

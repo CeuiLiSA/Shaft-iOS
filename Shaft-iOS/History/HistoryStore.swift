@@ -120,6 +120,8 @@ final class HistoryStore {
     /// `entries` directly (e.g. row deletion in HistoryView).
     func persist() { save() }
 
+    func waitForPersistence() async { await saveTask?.value }
+
     private func prepend(_ e: Entry) {
         // Dedupe by compositeID.
         entries.removeAll { $0.compositeID == e.compositeID }
@@ -144,13 +146,13 @@ final class HistoryStore {
     private func save() {
         saveTask?.cancel()
         let snapshot = entries
-        let key = key
-        saveTask = Task.detached(priority: .utility) {
+        saveTask = Task { [defaults, key] in
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
-            if let data = try? JSONEncoder().encode(snapshot) {
-                UserDefaults.standard.set(data, forKey: key)
-            }
+            let data = await Task.detached(priority: .utility) { try? JSONEncoder().encode(snapshot) }.value
+            // Publish on the same actor that cancels superseded writes.
+            guard !Task.isCancelled, let data else { return }
+            defaults.set(data, forKey: key)
         }
     }
 }

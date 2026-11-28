@@ -40,7 +40,13 @@ final class HomeDrawerSettingsUITests: XCTestCase {
 
         app.buttons["drawer-account"].tap()
         XCTAssertTrue(app.staticTexts["账号管理"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["添加账号"].exists)
         capture("account-management")
+        app.buttons["局域网换机迁移"].tap()
+        XCTAssertTrue(app.buttons["从旧设备发送"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["输入配对码"].exists)
+        app.buttons["settings-back"].tap()
+        XCTAssertTrue(app.staticTexts["账号管理"].waitForExistence(timeout: 5))
         app.buttons["settings-back"].tap()
         XCTAssertTrue(open.waitForExistence(timeout: 5))
         XCTAssertFalse(profile.exists)

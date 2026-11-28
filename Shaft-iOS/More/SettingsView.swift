@@ -169,6 +169,7 @@ private enum SettingsCatalog {
 
         // Data
         .init(id: "webdav", category: .data, title: .webdavSettingsTitle, description: .webdavSettingsEntryDesc, keywords: "webdav 坚果云 nextcloud pcloud NAS backup 备份 同步 自动备份"),
+        .init(id: "deviceTransfer", category: .data, title: .deviceTransfer, keywords: "device transfer migration QR Android iOS 换机 迁移 扫码"),
         .init(id: "backup", category: .data, title: .stBackup, keywords: "backup export 备份 导出"),
         .init(id: "restore", category: .data, title: .stRestore, keywords: "restore import 恢复 还原 导入"),
         .init(id: "cloudUpload", category: .data, title: .stMoonUpload, keywords: "cloud upload sync 云端 上传 同步"),
@@ -658,10 +659,10 @@ private struct SettingsCategoryView: View {
             }
             .buttonStyle(.plain)
             .settingRow("accountManage")
-            subPageRow(l10n.t(.stEditAccount)).settingRow("editAccount")
-            subPageRow(l10n.t(.stEmailBackup)).settingRow("emailBackup")
-            subPageRow(l10n.t(.stEditProfile)).settingRow("editProfile")
-            subPageRow(l10n.t(.stWorkspace)).settingRow("workspace")
+            destinationRow(l10n.t(.stEditAccount), route: .editAccount).settingRow("editAccount")
+            destinationRow(l10n.t(.stEmailBackup), route: .emailAccountBackup).settingRow("emailBackup")
+            destinationRow(l10n.t(.stEditProfile), route: .editPixivProfile).settingRow("editProfile")
+            destinationRow(l10n.t(.stWorkspace), route: .editPixivWorkspace).settingRow("workspace")
             actionRow(l10n.t(.stR18Setting)) { openURL(Self.r18SettingURL) }.settingRow("r18Setting")
             actionRow(l10n.t(.stPremiumSetting)) { openURL(Self.premiumSettingURL) }.settingRow("premium")
         }
@@ -978,6 +979,7 @@ private struct SettingsCategoryView: View {
 
     @ViewBuilder private var dataContent: some View {
         Section {
+            destinationRow(l10n.t(.deviceTransfer), route: .deviceTransfer).settingRow("deviceTransfer")
             NavigationLink { LocalBackupSettingsView() } label: { Text(l10n.t(.stBackup)) }.settingRow("backup")
             NavigationLink { LocalBackupSettingsView(startRestoring: true) } label: { Text(l10n.t(.stRestore)) }.settingRow("restore")
             NavigationLink { WebDAVSettingsView() } label: {
@@ -1098,9 +1100,11 @@ private struct SettingsCategoryView: View {
     }
 
     private func subPageRow(_ title: String, hint: String? = nil) -> some View {
-        NavigationLink(value: AppRoute.settingsSub(title: title)) {
-            rowLabel(title, hint: hint)
-        }
+        destinationRow(title, route: .settingsSub(title: title), hint: hint)
+    }
+
+    private func destinationRow(_ title: String, route: AppRoute, hint: String? = nil) -> some View {
+        NavigationLink(value: route) { rowLabel(title, hint: hint) }
         .buttonStyle(.plain)
     }
 

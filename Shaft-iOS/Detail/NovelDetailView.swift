@@ -17,10 +17,13 @@ final class NovelDetailViewModel {
     var isBookmarking = false
 
     @ObservationIgnored private let api: PixivAPI
+    @ObservationIgnored private let interactions: InteractionStore
 
     init(novelId: Int64) {
         self.novelId = novelId
-        self.api = PixivAPI.make(tokenProvider: AuthTokenProvider.shared)
+        let interactions = InteractionStore.shared
+        self.interactions = interactions
+        self.api = PixivAPI.forAccount(interactions.ownerUid)
     }
 
     func loadIfNeeded() async {
@@ -62,7 +65,11 @@ final class NovelDetailViewModel {
                 _ = try await api.unbookmarkNovel(novelId)
                 update(isBookmarked: false)
                 Task { await ShaftEventReporter.shared.reportNovelBookmark(cur, added: false) }
-                Task { await BookmarkMirrorService.shared.onUnbookmarked(contentType: .novel, targetId: novelId) }
+                Task {
+                    await BookmarkMirrorService.shared.onUnbookmarked(
+                        contentType: .novel, targetId: novelId, ownerUid: interactions.ownerUid
+                    )
+                }
             } else {
                 let resolvedRestrict = restrict
                     ?? (AppSettingsStore.shared.privateStar ? "private" : "public")
@@ -106,7 +113,8 @@ final class NovelDetailViewModel {
     private func syncMirror(_ n: Novel, restrict: String) {
         Task {
             await BookmarkMirrorService.shared.onNovelBookmarked(
-                BookmarkMirrorMapper.withBookmarked(n, true), restrict: MirrorRestrict.ofApiValue(restrict)
+                BookmarkMirrorMapper.withBookmarked(n, true), restrict: MirrorRestrict.ofApiValue(restrict),
+                ownerUid: interactions.ownerUid
             )
         }
     }
@@ -123,7 +131,7 @@ final class NovelDetailViewModel {
             visible: n.visible, isMuted: n.isMuted
         )
         novel = n
-        InteractionStore.shared.noteNovelBookmark(id: novelId, isBookmarked)
+        interactions.noteNovelBookmark(id: novelId, isBookmarked)
     }
 }
 

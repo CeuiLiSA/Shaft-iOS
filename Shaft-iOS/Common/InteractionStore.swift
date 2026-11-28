@@ -14,7 +14,14 @@ import Observation
 @MainActor
 @Observable
 final class InteractionStore {
-    static let shared = InteractionStore()
+    private(set) static var shared = InteractionStore(ownerUid: 0)
+
+    static func useAccount(_ uid: Int64) {
+        guard shared.ownerUid != uid else { return }
+        shared = InteractionStore(ownerUid: uid)
+    }
+
+    let ownerUid: Int64
 
     /// Authoritative per-id overrides. Written by local mutations and by fresh
     /// single-item server fetches; reads fall back to the model snapshot.
@@ -34,7 +41,12 @@ final class InteractionStore {
     private(set) var novelBookmarkBusy: Set<Int64> = []
     private(set) var followBusy: Set<Int64> = []
 
-    @ObservationIgnored private let api = PixivAPI.make(tokenProvider: AuthTokenProvider.shared)
+    @ObservationIgnored private let api: PixivAPI
+
+    private init(ownerUid: Int64) {
+        self.ownerUid = ownerUid
+        self.api = PixivAPI.forAccount(ownerUid)
+    }
 
     // MARK: Resolution
 
@@ -185,7 +197,9 @@ final class InteractionStore {
         // Single reporting choke point: every caller (toggle, tag-sheet, …) lands
         // here, so no path bypasses the report and none double-reports. Fires only
         // on a real, successful mutation (busy-skip returns above; failure throws).
-        Task { await ShaftEventReporter.shared.reportIllustBookmark(illust, id: id, added: target) }
+        if Self.shared === self {
+            Task { await ShaftEventReporter.shared.reportIllustBookmark(illust, id: id, added: target) }
+        }
         // 把这次已被服务端确认的收藏 / 取消收藏同步进收藏镜像表（upstream
         // `PixivActionQueue.syncBookmarkMirror`）：收藏需要一份带 is_bookmarked=true 的 bean
         // 才能入库（镜像行里存的是完整 JSON）；没有 bean 时放弃这一条 —— 缺的那条会在下一次
@@ -199,10 +213,11 @@ final class InteractionStore {
             if added {
                 guard let illust else { return }
                 await BookmarkMirrorService.shared.onIllustBookmarked(
-                    BookmarkMirrorMapper.withBookmarked(illust, true), restrict: MirrorRestrict.ofApiValue(restrict)
+                    BookmarkMirrorMapper.withBookmarked(illust, true), restrict: MirrorRestrict.ofApiValue(restrict),
+                    ownerUid: ownerUid
                 )
             } else {
-                await BookmarkMirrorService.shared.onUnbookmarked(contentType: .illust, targetId: id)
+                await BookmarkMirrorService.shared.onUnbookmarked(contentType: .illust, targetId: id, ownerUid: ownerUid)
             }
         }
     }
@@ -244,17 +259,18 @@ final class InteractionStore {
             }
             throw error
         }
-        if let novel {
+        if let novel, Self.shared === self {
             Task { await ShaftEventReporter.shared.reportNovelBookmark(novel, added: target) }
         }
         Task {
             if target {
                 guard let novel else { return }
                 await BookmarkMirrorService.shared.onNovelBookmarked(
-                    BookmarkMirrorMapper.withBookmarked(novel, true), restrict: MirrorRestrict.ofApiValue(resolvedRestrict)
+                    BookmarkMirrorMapper.withBookmarked(novel, true), restrict: MirrorRestrict.ofApiValue(resolvedRestrict),
+                    ownerUid: ownerUid
                 )
             } else {
-                await BookmarkMirrorService.shared.onUnbookmarked(contentType: .novel, targetId: id)
+                await BookmarkMirrorService.shared.onUnbookmarked(contentType: .novel, targetId: id, ownerUid: ownerUid)
             }
         }
         return true
@@ -305,7 +321,9 @@ final class InteractionStore {
             followRestrict.removeValue(forKey: id)
         }
         followRestrictLocal.insert(id)
-        Task { await ShaftEventReporter.shared.reportFollow(user, id: id, followed: target) }
+        if Self.shared === self {
+            Task { await ShaftEventReporter.shared.reportFollow(user, id: id, followed: target) }
+        }
         syncFollowMirror(user: user, id: id, followed: target, restrict: resolvedRestrict)
         return true
     }
@@ -316,9 +334,9 @@ final class InteractionStore {
         Task {
             if followed {
                 guard let user else { return }
-                await BookmarkMirrorService.shared.onUserFollowed(user, restrict: MirrorRestrict.ofApiValue(restrict))
+                await BookmarkMirrorService.shared.onUserFollowed(user, restrict: MirrorRestrict.ofApiValue(restrict), ownerUid: ownerUid)
             } else {
-                await BookmarkMirrorService.shared.onUnbookmarked(contentType: .user, targetId: id)
+                await BookmarkMirrorService.shared.onUnbookmarked(contentType: .user, targetId: id, ownerUid: ownerUid)
             }
         }
     }

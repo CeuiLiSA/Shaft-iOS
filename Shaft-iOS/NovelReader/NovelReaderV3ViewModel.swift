@@ -137,7 +137,7 @@ final class NovelReaderV3ViewModel {
     @ObservationIgnored var onOpenNovel: ((Int64) -> Void)?
 
     @ObservationIgnored private var detailTask: Task<Void, Never>?
-    @ObservationIgnored private let api = PixivAPI.make(tokenProvider: AuthTokenProvider.shared)
+    @ObservationIgnored private let api = PixivAPI.forAccount(InteractionStore.shared.ownerUid)
     @ObservationIgnored private let store = NovelReaderLocalStore.shared
     @ObservationIgnored private var l10n: (LocalizedKey) -> String = { $0.rawValue }
 

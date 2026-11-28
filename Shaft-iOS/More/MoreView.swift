@@ -298,63 +298,116 @@ struct AccountManagementView: View {
     let auth: AuthViewModel
 
     @Environment(OnboardingStore.self) private var l10n
-    @State private var confirmsLogout = false
+    @State private var removal: PixivOAuthUser?
+    @State private var adding = false
 
     var body: some View {
         ScrollView {
-            if let user = auth.token?.user {
-                HStack(spacing: 14) {
-                    NavigationLink(value: AppRoute.userProfile(user.id)) {
-                        HStack(spacing: 14) {
-                            MyAvatarView(userId: user.id, size: 64)
-                                .overlay(alignment: .bottomTrailing) {
-                                    if user.isPremium == true {
-                                        Image(systemName: "star.fill")
-                                            .font(.system(size: 10))
-                                            .foregroundStyle(Theme.ink)
-                                            .frame(width: 22, height: 22)
-                                            .background(Theme.v3Gold, in: .circle)
-                                            .accessibilityLabel("Premium")
-                                    }
-                                }
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(user.name)
-                                    .font(.montserratBold(19))
-                                    .foregroundStyle(Theme.v3Text1)
-                                Text("@\(user.account)")
-                                    .font(.custom("Montserrat-Medium", size: 12, relativeTo: .caption))
-                                    .foregroundStyle(Theme.v3Text2)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    Menu {
-                        Button(l10n.t(.actionCopy)) { UIPasteboard.general.string = user.account }
-                        Button(l10n.t(.actionLogOut), role: .destructive) { confirmsLogout = true }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .foregroundStyle(Theme.v3Text2)
-                            .frame(width: 44, height: 44)
-                            .contentShape(.circle)
-                    }
-                    .accessibilityLabel(l10n.t(.chatActionMore))
+            VStack(spacing: 14) {
+                if let user = auth.token?.user { accountCard(user, current: true) }
+                ForEach(auth.savedUsers.filter { $0.id != auth.token?.user?.id }, id: \.id) { user in
+                    accountCard(user, current: false)
                 }
-                .padding(18)
-                .background(Theme.v3CardFill, in: .rect(cornerRadius: 22))
-                .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.v3CardHairline, lineWidth: 0.5))
-                .frame(maxWidth: 688)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
-                .frame(maxWidth: .infinity)
+                Button {
+                    adding = true
+                } label: {
+                    Label(l10n.t(.accountAdd), systemImage: "person.badge.plus")
+                        .frame(maxWidth: .infinity, minHeight: 42)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(auth.isLoading)
+                NavigationLink(value: AppRoute.deviceTransfer) {
+                    Label(l10n.t(.deviceTransfer), systemImage: "qrcode.viewfinder")
+                        .frame(maxWidth: .infinity, minHeight: 42)
+                }
+                .buttonStyle(.bordered)
+                if auth.isLoading { ProgressView() }
+                if let error = auth.errorMessage {
+                    Text(error).font(.footnote).foregroundStyle(.red)
+                }
             }
+            .frame(maxWidth: 688)
+            .padding(16)
+            .frame(maxWidth: .infinity)
         }
         .background(Theme.v3Bg)
         .settingsToolbar(l10n.t(.stAccountManage))
-        .confirmationDialog(l10n.t(.stLogoutConfirmTitle), isPresented: $confirmsLogout, titleVisibility: .visible) {
-            Button(l10n.t(.actionLogOut), role: .destructive) { auth.logout() }
+        .confirmationDialog(l10n.t(.accountAdd), isPresented: $adding, titleVisibility: .visible) {
+            Button(l10n.t(.loginNow)) { Task { await auth.login() } }
+            Button(l10n.t(.loginRestoreEmail)) { restoring = true }
             Button(l10n.t(.actionCancel), role: .cancel) {}
         }
+        .sheet(isPresented: $restoring) {
+            NavigationStack { EmailAccountView(auth: auth, mode: .restore) }
+        }
+        .confirmationDialog(l10n.t(.accountRemoveConfirm), isPresented: Binding(
+            get: { removal != nil }, set: { if !$0 { removal = nil } }
+        ), titleVisibility: .visible, presenting: removal) { user in
+            Button(l10n.t(.accountRemove), role: .destructive) { auth.remove(user.id) }
+            Button(l10n.t(.actionCancel), role: .cancel) {}
+        }
+    }
+
+    @State private var restoring = false
+
+    private func accountCard(_ user: PixivOAuthUser, current: Bool) -> some View {
+        HStack(spacing: 12) {
+            Group {
+                if current {
+                    NavigationLink(value: AppRoute.userProfile(user.id)) { identity(user, current: current) }
+                } else {
+                    Button { auth.select(user.id) } label: { identity(user, current: current) }
+                        .accessibilityHint(l10n.t(.accountSwitch))
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(auth.isLoading)
+            Menu {
+                Button(l10n.t(.actionCopy)) { UIPasteboard.general.string = user.account }
+                Button(l10n.t(.accountRemove), role: .destructive) { removal = user }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .foregroundStyle(Theme.v3Text2)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+            }
+            .accessibilityLabel(l10n.t(.chatActionMore))
+            .disabled(auth.isLoading)
+        }
+        .padding(18)
+        .background(Theme.v3CardFill, in: .rect(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.v3CardHairline, lineWidth: 0.5))
+    }
+
+    private func identity(_ user: PixivOAuthUser, current: Bool) -> some View {
+        HStack(spacing: 14) {
+            MyAvatarView(userId: user.id, size: current ? 64 : 46)
+                .overlay(alignment: .bottomTrailing) {
+                    if user.isPremium == true {
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Theme.ink)
+                            .frame(width: 22, height: 22)
+                            .background(Theme.v3Gold, in: .circle)
+                            .accessibilityLabel("Premium")
+                    }
+                }
+            VStack(alignment: .leading, spacing: 5) {
+                Text(user.name.isEmpty ? String(user.id) : user.name)
+                    .font(.montserratBold(current ? 19 : 15))
+                    .foregroundStyle(Theme.v3Text1)
+                if !user.account.isEmpty {
+                    Text("@\(user.account)")
+                        .font(.custom("Montserrat-Medium", size: 12, relativeTo: .caption))
+                        .foregroundStyle(Theme.v3Text2)
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: current ? "checkmark.circle.fill" : "arrow.left.arrow.right")
+                .foregroundStyle(current ? Color.accentColor : Theme.v3Text2)
+                .accessibilityLabel(current ? l10n.t(.accountCurrent) : l10n.t(.accountSwitch))
+        }
+        .contentShape(.rect)
     }
 }
 
@@ -380,19 +433,21 @@ final class MyAvatarStore {
     }
 
     func loadIfNeeded(userId: Int64) {
-        guard urls[userId] == nil, KeychainTokenStore.shared.load()?.user?.id == userId,
+        guard urls[userId] == nil else { return }
+        Task { await refresh(userId: userId) }
+    }
+
+    func refresh(userId: Int64) async {
+        guard KeychainTokenStore.shared.load()?.user?.id == userId,
               loading.insert(userId).inserted else { return }
-        // The toolbar, drawer and account page share this request.
-        Task {
-            defer { loading.remove(userId) }
-            guard let detail = try? await api.userDetail(userId),
-                  KeychainTokenStore.shared.load()?.user?.id == userId else { return }
-            let images = detail.user.profileImageUrls
-            guard let raw = images?.medium ?? images?.px170x170 ?? images?.px50x50,
-                  let parsed = URL(string: raw) else { return }
-            urls[userId] = parsed
-            UserDefaults.standard.set(raw, forKey: cacheKey(userId))
-        }
+        defer { loading.remove(userId) }
+        guard let detail = try? await api.userDetail(userId),
+              KeychainTokenStore.shared.load()?.user?.id == userId else { return }
+        let images = detail.user.profileImageUrls
+        guard let raw = images?.medium ?? images?.px170x170 ?? images?.px50x50,
+              let parsed = URL(string: raw) else { return }
+        urls[userId] = parsed
+        UserDefaults.standard.set(raw, forKey: cacheKey(userId))
     }
 }
 

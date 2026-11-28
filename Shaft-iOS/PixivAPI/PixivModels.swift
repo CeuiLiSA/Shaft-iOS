@@ -6,8 +6,13 @@ struct EmptyResponse: Codable, Sendable {
     func encode(to encoder: Encoder) throws {}
 }
 
-struct PixivNumericID: Decodable, Sendable {
+struct PixivNumericID: Codable, Sendable {
     let value: Int64
+    init(value: Int64) { self.value = value }
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(value)
+    }
     init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
         if let number = try? c.decode(Int64.self) { value = number }
@@ -20,7 +25,12 @@ struct PixivMeStateResponse: Decodable, Sendable {
         let user_id: PixivNumericID?
         let x_restrict: Int?
     }
+    struct UserState: Decodable, Sendable {
+        let has_password: Bool
+        let can_change_pixiv_id: Bool
+    }
     let profile: Profile?
+    let user_state: UserState?
 }
 
 struct ImageUrls: Codable, Hashable, Sendable {
@@ -239,6 +249,10 @@ struct UserProfile: Codable, Hashable, Sendable {
     let gender: String?
     let region: String?
     let birthDay: String?
+    let birth: String?
+    let addressID: Int?
+    let jobID: Int?
+    let countryCode: String?
     let job: String?
 
     enum CodingKeys: String, CodingKey {
@@ -257,6 +271,10 @@ struct UserProfile: Codable, Hashable, Sendable {
         case pawooUrl = "pawoo_url"
         case isPremium = "is_premium"
         case birthDay = "birth_day"
+        case birth
+        case addressID = "address_id"
+        case jobID = "job_id"
+        case countryCode = "country_code"
     }
 }
 

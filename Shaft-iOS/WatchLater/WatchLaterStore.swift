@@ -119,6 +119,26 @@ final class WatchLaterStore {
         saveNovels()
     }
 
+    func merge(illusts: [Illust], novels: [Novel]) {
+        let newWorks = illusts.filter { ids.insert($0.id).inserted }
+        let newNovels = novels.filter { novelIds.insert($0.id).inserted }
+        if !newWorks.isEmpty {
+            items.append(contentsOf: newWorks)
+            save()
+        }
+        if !newNovels.isEmpty {
+            novelItems.append(contentsOf: newNovels)
+            saveNovels()
+        }
+    }
+
+    func waitForPersistence() async {
+        let works = saveTask
+        let novels = saveNovelsTask
+        await works?.value
+        await novels?.value
+    }
+
     // MARK: Persistence
 
     private func load() -> [Illust] {
@@ -140,15 +160,7 @@ final class WatchLaterStore {
 
     private func saveNovels() {
         saveNovelsTask?.cancel()
-        let snapshot = novelItems
-        let key = novelKey
-        saveNovelsTask = Task.detached(priority: .utility) {
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
-            if let data = try? JSONEncoder().encode(snapshot) {
-                UserDefaults.standard.set(data, forKey: key)
-            }
-        }
+        saveNovelsTask = save(novelItems, key: novelKey)
     }
 
     /// Coalesced, off-main persistence — same pattern as `HistoryStore`: adds fire
@@ -157,14 +169,16 @@ final class WatchLaterStore {
     /// mutation captures its own post-mutation snapshot before the 300ms debounce.
     private func save() {
         saveTask?.cancel()
-        let snapshot = items
-        let key = key
-        saveTask = Task.detached(priority: .utility) {
+        saveTask = save(items, key: key)
+    }
+
+    private func save<T: Encodable & Sendable>(_ snapshot: [T], key: String) -> Task<Void, Never> {
+        Task { [defaults] in
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
-            if let data = try? JSONEncoder().encode(snapshot) {
-                UserDefaults.standard.set(data, forKey: key)
-            }
+            let data = await Task.detached(priority: .utility) { try? JSONEncoder().encode(snapshot) }.value
+            guard !Task.isCancelled, let data else { return }
+            defaults.set(data, forKey: key)
         }
     }
 }

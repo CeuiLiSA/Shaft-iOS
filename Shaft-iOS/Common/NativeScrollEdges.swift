@@ -146,7 +146,9 @@ struct ScrollEdgePreview: View {
         let urls = ImageUrls(url: url.absoluteString, large: url.absoluteString, medium: url.absoluteString,
                              original: url.absoluteString, small: nil, squareMedium: url.absoluteString,
                              px170x170: nil, px50x50: nil)
-        let user = PixivUser(id: 42, name: "Preview Artist", account: "preview", profileImageUrls: urls, isFollowed: false)
+        // Keep fixture IDs outside Pixiv's ID space so a signed-in simulator
+        // cannot replace the preview content with live data during a test.
+        let user = PixivUser(id: -42, name: "Preview Artist", account: "preview", profileImageUrls: urls, isFollowed: false)
         func illustration(id: Int64) -> Illust {
             Illust(id: id, title: "Preview Artwork", caption: String(repeating: "Illustration details. ", count: 24),
                    type: "illust", imageUrls: urls, user: user, tags: [Tag(name: "Artwork", translatedName: nil)],
@@ -155,12 +157,12 @@ struct ScrollEdgePreview: View {
                    metaSinglePage: MetaSinglePage(originalImageUrl: url.absoluteString), metaPages: nil,
                    series: nil, xRestrict: 0, illustAIType: 0)
         }
-        work = illustration(id: 43)
+        work = illustration(id: -43)
         artist = UserProfileViewModel(userId: user.id)
         artist.user = user
         artist.tabs = [.illust, .manga, .info]
         for feed in [artist.illustFeed, artist.mangaFeed] {
-            feed.illusts = (43..<56).map(illustration)
+            feed.illusts = (-55 ... -43).map(illustration)
         }
     }
 

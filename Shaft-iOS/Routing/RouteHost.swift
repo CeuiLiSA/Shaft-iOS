@@ -121,6 +121,16 @@ struct RouteHost: ViewModifier {
                 NovelRecommendView()
             case .accountManagement:
                 AccountManagementView(auth: auth)
+            case .editAccount:
+                if let uid = auth.token?.user?.id { AccountCredentialsView(auth: auth, uid: uid) }
+            case .emailAccountBackup:
+                EmailAccountView(auth: auth, mode: .backup)
+            case .editPixivProfile:
+                if let uid = auth.token?.user?.id { PixivProfileEditor(auth: auth, uid: uid, mode: .profile) }
+            case .editPixivWorkspace:
+                if let uid = auth.token?.user?.id { PixivProfileEditor(auth: auth, uid: uid, mode: .workspace) }
+            case .deviceTransfer:
+                if let uid = auth.token?.user?.id { DeviceTransferView(uid: uid, onRestore: auth.reloadAccounts) }
             case .searchUsage:
                 SearchUsageView(user: auth.token?.user)
             case .referral(let code):

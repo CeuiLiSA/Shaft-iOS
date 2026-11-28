@@ -150,9 +150,9 @@ struct IllustCardMenuItems: View {
         Button {
             // `IllustDownload.downloadIllustAllPages` + `isAutoPostLikeWhenDownload`.
             let n = DownloadManager.shared.enqueue([illust])
-            if AppSettingsStore.shared.autoPostLikeWhenDownload,
-               !InteractionStore.shared.isBookmarked(illust) {
-                Task { try? await InteractionStore.shared.toggleBookmark(illust, feedback: false) }
+            let interactions = InteractionStore.shared
+            if AppSettingsStore.shared.autoPostLikeWhenDownload, !interactions.isBookmarked(illust) {
+                Task { try? await interactions.toggleBookmark(illust, feedback: false) }
             }
             if DownloadNoticeKind.enqueued.enabled { coordinator?.flash(l10n.t(.dlEnqueuedFmt, "\(n)")) }
         } label: {

@@ -20,6 +20,7 @@ struct ContentView: View {
                     .transition(.opacity)
             } else {
                 HomeView(auth: auth)
+                    .id(auth.token?.user?.id)
                     .transition(.opacity)
             }
         }

@@ -21,6 +21,7 @@ actor PixivAPI {
 
     private let session: URLSession
     private let tokenProvider: any PixivTokenProvider
+    private let expectedUID: Int64?
     /// Snapshotted with the session: when set, outgoing requests are rewritten
     /// host→IP and the session validates the resulting cert against the real
     /// host (see `DirectConnection`). Never on for an injected (test) session.
@@ -28,9 +29,11 @@ actor PixivAPI {
 
     init(
         tokenProvider: any PixivTokenProvider,
-        session: URLSession? = nil
+        session: URLSession? = nil,
+        expectedUID: Int64? = nil
     ) {
         self.tokenProvider = tokenProvider
+        self.expectedUID = expectedUID
         self.directConnect = (session == nil) && DirectConnection.isEnabled
         if let session {
             self.session = session
@@ -51,6 +54,10 @@ actor PixivAPI {
 
     static func make(tokenProvider: any PixivTokenProvider) -> PixivAPI {
         PixivAPI(tokenProvider: tokenProvider)
+    }
+
+    static func forAccount(_ uid: Int64) -> PixivAPI {
+        PixivAPI(tokenProvider: AuthTokenProvider.shared, expectedUID: uid)
     }
 
     enum APIError: Error, LocalizedError {
@@ -389,11 +396,22 @@ actor PixivAPI {
     }
 
     func novelText(_ novelId: Int64) async throws -> Data {
+        try Task.checkCancellation()
         let url = Self.baseURL.appendingPathComponent("/webview/v2/novel")
         var comps = URLComponents(url: url, resolvingAgainstBaseURL: false)!
         comps.queryItems = [URLQueryItem(name: "id", value: "\(novelId)")]
         var req = URLRequest(url: comps.url!)
-        guard let token = await tokenProvider.currentAccessToken() else { throw APIError.noToken }
+        let token: String
+        if let expectedUID {
+            guard let session = (tokenProvider as? AuthTokenProvider)?.currentSession(),
+                  session.user?.id == expectedUID else {
+                throw APIError.noToken
+            }
+            token = session.accessToken
+        } else {
+            guard let current = await tokenProvider.currentAccessToken() else { throw APIError.noToken }
+            token = current
+        }
         applyHeaders(&req, accessToken: token)
         Self.logRequest(req)
         let (data, resp) = try await fetch(req)
@@ -711,7 +729,17 @@ actor PixivAPI {
     }
 
     private func perform<T: Decodable>(request original: URLRequest) async throws -> T {
-        guard let token = await tokenProvider.currentAccessToken() else { throw APIError.noToken }
+        try Task.checkCancellation()
+        let accountProvider = tokenProvider as? AuthTokenProvider
+        let session = accountProvider?.currentSession()
+        let token: String
+        if accountProvider != nil || expectedUID != nil {
+            guard let session, expectedUID == nil || session.user?.id == expectedUID else { throw APIError.noToken }
+            token = session.accessToken
+        } else {
+            guard let value = await tokenProvider.currentAccessToken() else { throw APIError.noToken }
+            token = value
+        }
 
         var req = original
         applyHeaders(&req, accessToken: token)
@@ -720,13 +748,22 @@ actor PixivAPI {
         var (data, response) = try await fetch(req)
         if let http = response as? HTTPURLResponse,
            http.statusCode == 400, isTokenError(data: data) {
-            if let newToken = await tokenProvider.refreshAccessToken() {
+            let newToken = if let accountProvider {
+                await accountProvider.refreshAccessToken(rejected: token, uid: session?.user?.id)
+            } else {
+                await tokenProvider.refreshAccessToken()
+            }
+            if let newToken {
                 var retried = original
                 applyHeaders(&retried, accessToken: newToken)
                 (data, response) = try await fetch(retried)
             }
         }
 
+        try Task.checkCancellation()
+        if expectedUID == nil, let uid = session?.user?.id, accountProvider?.currentSession()?.user?.id != uid {
+            throw CancellationError()
+        }
         return try decode(data: data, response: response)
     }
 
@@ -784,5 +821,106 @@ actor PixivAPI {
         guard let s = String(data: data, encoding: .utf8) else { return false }
         return s.contains("Error occurred at the OAuth process")
             || s.contains("Invalid refresh token")
+    }
+}
+
+struct PixivProfilePresets: Decodable, Sendable {
+    struct Option: Decodable, Sendable {
+        let id: Int?
+        let code: String?
+        let name: String
+        let is_global: Bool?
+    }
+
+    struct Presets: Decodable, Sendable {
+        let addresses: [Option]
+        let countries: [Option]
+        let jobs: [Option]
+    }
+
+    let profile_presets: Presets
+}
+
+extension PixivAPI {
+    struct AccountEditFailure: Error, Sendable {}
+
+    func accountState(uid: Int64) async throws -> PixivMeStateResponse.UserState {
+        let token = try await accountToken(uid)
+        let response: PixivMeStateResponse = try await getExplicit(
+            path: "v1/user/me/state", query: [:], accessToken: token
+        )
+        guard let state = response.user_state else { throw AccountEditFailure() }
+        return state
+    }
+
+    func currentUserDetail(uid: Int64) async throws -> UserDetailResponse {
+        let token = try await accountToken(uid)
+        return try await getExplicit(path: "/v2/user/detail", query: ["user_id": "\(uid)", "filter": "for_ios"], accessToken: token)
+    }
+
+    func profilePresets(uid: Int64) async throws -> PixivProfilePresets.Presets {
+        let token = try await accountToken(uid)
+        let response: PixivProfilePresets = try await getExplicit(path: "v1/user/profile/presets", query: [:], accessToken: token)
+        return response.profile_presets
+    }
+
+    func editAccount(_ fields: [String: String], uid: Int64) async throws {
+        struct Response: Decodable {
+            struct Body: Decodable { let is_succeed: Bool? }
+            let error: Bool?
+            let body: Body?
+        }
+        let token = try await accountToken(uid)
+        let url = URL(string: "https://accounts.pixiv.net/api/v2/account/edit")!
+        let request = accountForm(url, fields: fields)
+        let response: Response = try await performExplicit(request: request, accessToken: token)
+        guard response.error != true, response.body?.is_succeed == true else { throw AccountEditFailure() }
+    }
+
+    func editWorkspace(_ fields: [String: String], uid: Int64) async throws {
+        let token = try await accountToken(uid)
+        let request = accountForm(Self.baseURL.appendingPathComponent("v1/user/workspace/edit"), fields: fields)
+        let _: EmptyResponse = try await performExplicit(request: request, accessToken: token)
+    }
+
+    func editProfile(_ fields: [String: String], avatar: Data?, uid: Int64) async throws {
+        let token = try await accountToken(uid)
+        let boundary = UUID().uuidString
+        var body = Data()
+        for (key, value) in fields.sorted(by: { $0.key < $1.key }) {
+            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(key)\"\r\n\r\n\(value)\r\n".utf8))
+        }
+        if let avatar {
+            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"profile_image\"; filename=\"avatar.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".utf8))
+            body.append(avatar)
+            body.append(Data("\r\n".utf8))
+        }
+        body.append(Data("--\(boundary)--\r\n".utf8))
+        var request = URLRequest(url: Self.baseURL.appendingPathComponent("v1/user/profile/edit"))
+        request.httpMethod = "POST"
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+        let _: EmptyResponse = try await performExplicit(request: request, accessToken: token)
+    }
+
+    private func accountToken(_ uid: Int64) async throws -> String {
+        guard !Task.isCancelled, let current = KeychainTokenStore.shared.load(), current.user?.id == uid else {
+            throw APIError.noToken
+        }
+        if current.isExpired(margin: 30) {
+            _ = await AuthTokenProvider.shared.refreshAccessToken(rejected: current.accessToken, uid: uid)
+            guard !Task.isCancelled, let fresh = KeychainTokenStore.shared.load(), fresh.user?.id == uid,
+                  !fresh.isExpired() else { throw APIError.noToken }
+            return fresh.accessToken
+        }
+        return current.accessToken
+    }
+
+    private func accountForm(_ url: URL, fields: [String: String]) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(formEncode(fields.map { ($0.key, $0.value) }).utf8)
+        return request
     }
 }

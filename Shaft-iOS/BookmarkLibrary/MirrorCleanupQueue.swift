@@ -68,7 +68,7 @@ final class MirrorCleanupQueue {
     }
 
     private func run(uid: Int64) async {
-        let api = PixivAPI.make(tokenProvider: CleanupTokenProvider(uid: uid))
+        let api = PixivAPI.forAccount(uid)
         while accountID == uid, var current = batch, current.cursor < current.ids.count {
             guard BookmarkMirrorService.loggedInUid() == uid, NetworkState.shared.isOnline else {
                 state = .suspended
@@ -144,21 +144,5 @@ final class MirrorCleanupQueue {
         self.remaining = remaining
         batch = remaining > 0 ? current : nil
         if remaining == 0 { state = .finished(failed: current.failed) }
-    }
-}
-
-private struct CleanupTokenProvider: PixivTokenProvider {
-    let uid: Int64
-
-    func currentAccessToken() async -> String? {
-        guard let account = KeychainTokenStore.shared.load(), account.user?.id == uid else { return nil }
-        return account.accessToken
-    }
-
-    func refreshAccessToken() async -> String? {
-        guard await currentAccessToken() != nil,
-              let refreshed = await AuthTokenProvider.shared.refreshAccessToken(),
-              refreshed == (await currentAccessToken()) else { return nil }
-        return refreshed
     }
 }

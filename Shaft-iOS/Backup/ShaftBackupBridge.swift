@@ -19,7 +19,7 @@ enum ShaftBackupBridge {
             if field == "directConnect" { common.removeValue(forKey: field) }
         }
         common["lineCount"] = .integer(Int64(MuteStore.shared.waterfallColumns))
-        common["r18FilterDefaultEnable"] = .bool(MuteStore.shared.hideR18)
+        common["r18FilterDefaultEnable"] = .bool(MuteStore.shared.defaultHideR18)
         common["searchDefaultSortType"] = .string(SearchDefaults.sort)
         common["aiTranslateApiKey"] = .string("")
         common["aria2RpcSecret"] = .string("")

@@ -293,6 +293,23 @@ enum LocalizedKey: String, CaseIterable, Sendable {
     case stSectionExperimental, stSectionBackup
     // Account
     case stAccountManage, stEditAccount, stEmailBackup, stEditProfile, stWorkspace
+    case accountAdd, accountRemove, accountRemoveConfirm, accountSwitch, accountCurrent
+    case accountEmail, accountNewEmail, accountNewPixivID, accountCurrentPassword, accountNewPassword
+    case accountConfirmPassword, accountSave, accountSaved, accountRetry, accountRequestFailed
+    case accountEditFailed, accountAvatar, accountDisplayName, accountWebsite, accountBio
+    case accountGender, accountMale, accountFemale, accountUnspecified, accountBirthday
+    case accountRegion, accountCountry, accountOccupation, accountInvalidPhoto, workspacePC
+    case workspaceMonitor, workspaceTool, workspaceScanner, workspaceTablet, workspaceMouse
+    case workspacePrinter, workspaceDesktop, workspaceMusic, workspaceDesk, workspaceChair
+    case workspaceComment, accountUnbind, accountUnbound, accountUnbindConfirm, accountSendCode
+    case accountResendIn, accountVerificationCode, accountVerify, accountBackupHint, accountRestoreHint
+    case accountCodeSent, accountBackedUp, accountWrongCode, accountExpiredCode, accountNoBackup
+    case accountRateLimited, accountSendFailed, deviceTransfer, deviceTransferSend, deviceTransferReceive
+    case deviceTransferHint, deviceTransferConnecting, deviceTransferScanHint, deviceTransferQR, deviceTransferCopyCode
+    case deviceTransferEnterCode, deviceTransferConnect, deviceTransferVerifyHint, deviceTransferWaitApproval, deviceTransferApprove
+    case deviceTransferProgress, deviceTransferApplying, deviceTransferDone, deviceTransferCamera, deviceTransferInvalid
+    case deviceTransferNetwork, deviceTransferWrongAccount, deviceTransferExpired, deviceTransferFailed, deviceTransferRestoreFailed
+    case deviceTransferStatusUnknown
     case stR18Setting, stPremiumSetting, stLogoutConfirmTitle, stDeleteAccountInfo
     // Network
     case stDirectConnect, stSeePixEz, stSecureDns, stSecureDnsHint

@@ -7,70 +7,96 @@ final class AuthViewModel {
     var isLoading = false
     var errorMessage: String?
 
-    @ObservationIgnored private let client: PixivOAuthClient
-    @ObservationIgnored private let loginSession: PixivLoginSession
+    private(set) var savedUsers: [PixivOAuthUser] = []
+    @ObservationIgnored private let loginSession = PixivLoginSession(client: PixivOAuthClient(config: .pixivAndroid))
+    @ObservationIgnored private let store = KeychainTokenStore.shared
 
     init(restoresSession: Bool = true) {
-        let c = PixivOAuthClient(config: .pixivAndroid)
-        self.client = c
-        self.loginSession = PixivLoginSession(client: c)
-        self.token = restoresSession ? KeychainTokenStore.shared.load() : nil
-        // Bind the anonymous shaft-api-v2 client_id to the pixiv uid (cached/idempotent).
-        if let uid = token?.user?.id {
-            Task { await ShaftEventReporter.shared.bindUid(uid) }
-            // One chat WS per process, opened as soon as the uid is known — doc
-            // §12 requires a DM to reach the local store even when no chat
-            // screen is open. No-ops when the uid is 0 or the build has no HMAC.
-            ShaftChatGateway.shared.start(uid: uid)
+        token = restoresSession ? store.load() : nil
+        if restoresSession {
+            reloadAccounts()
+            InteractionStore.useAccount(token?.user?.id ?? 0)
+            connectAccount()
         }
     }
 
     func login(provisional: Bool = false) async {
+        guard !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
         errorMessage = nil
 
-        let result = await loginSession.login(provisional: provisional)
-        switch result {
+        switch await loginSession.login(provisional: provisional, ephemeral: token != nil) {
         case .success(let response, _):
-            do {
-                try KeychainTokenStore.shared.save(response)
-                token = response
-                if let uid = response.user?.id {
-                    Task { await ShaftEventReporter.shared.bindUid(uid) }
-                    ShaftChatGateway.shared.start(uid: uid)
-                }
-            } catch {
-                errorMessage = "Failed to save token: \(error.localizedDescription)"
-            }
-        case .failure(let f):
-            if case .userCancelled = f { return }
-            errorMessage = f.message
+            do { try accept(response) }
+            catch { errorMessage = error.localizedDescription }
+        case .failure(let failure):
+            if case .userCancelled = failure { return }
+            errorMessage = failure.message
         }
     }
 
-    func refresh() async {
-        guard let current = token else { return }
+    func accept(_ response: PixivOAuthResponse) throws {
+        try store.save(response)
+        updateSession(response)
+    }
+
+    func select(_ uid: Int64) {
+        do { updateSession(try store.select(uid)) }
+        catch { errorMessage = error.localizedDescription }
+    }
+
+    func remove(_ uid: Int64) {
+        do { updateSession(try store.remove(uid)) }
+        catch { errorMessage = error.localizedDescription }
+    }
+
+    func reloadAccounts() {
+        savedUsers = store.savedUsers()
+    }
+
+    func refresh(expectedUID: Int64? = nil) async {
+        guard !isLoading, let current = store.load() else { return }
+        guard expectedUID == nil || current.user?.id == expectedUID else { return }
         isLoading = true
         defer { isLoading = false }
         errorMessage = nil
-
-        let result = await PixivOAuthClient(config: .pixivAndroid).refreshToken(current.refreshToken)
-        switch result {
-        case .success(let response, _):
-            try? KeychainTokenStore.shared.save(response)
-            token = response
-        case .failure(let f):
-            errorMessage = f.message
+        guard await AuthTokenProvider.shared.refreshAccessToken(rejected: current.accessToken, uid: current.user?.id) != nil else {
+            if !Task.isCancelled, store.load()?.user?.id == current.user?.id {
+                errorMessage = "Could not refresh the Pixiv session."
+            }
+            return
         }
+        guard let fresh = store.load(), fresh.user?.id == current.user?.id else { return }
+        updateSession(fresh)
     }
 
     func logout() {
-        KeychainTokenStore.shared.clear()
-        token = nil
-        // Close the socket rather than let it thrash on a uid the server will
-        // now reject (`bad_uid` → fatal auth → permanently disconnected).
-        ShaftChatGateway.shared.stop()
+        if let uid = token?.user?.id { remove(uid) }
+    }
+
+    private func updateSession(_ response: PixivOAuthResponse?) {
+        let previous = token?.user?.id
+        InteractionStore.useAccount(response?.user?.id ?? 0)
+        token = response
+        errorMessage = nil
+        reloadAccounts()
+        if previous != response?.user?.id {
+            BookmarkMirrorObserved.shared.activeShelfKey = nil
+            BookmarkMirrorObserved.shared.apply(states: [], ownerCount: 0)
+            BookmarkMirrorService.shared.kick("account changed")
+            ShaftChatGateway.shared.stop()
+            connectAccount()
+        }
+    }
+
+    private func connectAccount() {
+        guard let uid = token?.user?.id else { return }
+        Task {
+            guard store.load()?.user?.id == uid else { return }
+            await ShaftEventReporter.shared.bindUid(uid)
+        }
+        ShaftChatGateway.shared.start(uid: uid)
     }
 }
 
@@ -88,7 +114,7 @@ struct LoginView: View {
     @State private var termsAccepted = false
     @State private var showProxyHint = false
     @State private var showReadAgreement = false
-    @State private var showRestoreUnavailable = false
+    @State private var showEmailRestore = false
     @State private var pendingProvisional = false
 
     var body: some View {
@@ -110,12 +136,25 @@ struct LoginView: View {
                         .padding(.bottom, 12)
                 }
 
+                if !auth.savedUsers.isEmpty {
+                    Menu {
+                        ForEach(auth.savedUsers, id: \.id) { user in
+                            Button(user.name) { auth.select(user.id) }
+                        }
+                    } label: {
+                        Label(l10n.t(.stAccountManage), systemImage: "person.2")
+                            .foregroundStyle(.white)
+                            .padding(12)
+                    }
+                    .disabled(auth.isLoading)
+                }
+
                 whiteActionButton(l10n.t(.loginNow)) { attempt(provisional: false) }
                     .padding(.bottom, 10)
                 whiteActionButton(l10n.t(.signNow)) { attempt(provisional: true) }
                     .padding(.bottom, 10)
 
-                Button { showRestoreUnavailable = true } label: {
+                Button { showEmailRestore = true } label: {
                     Text(l10n.t(.loginRestoreEmail))
                         .font(.system(size: 13))
                         .foregroundStyle(.white)
@@ -149,8 +188,8 @@ struct LoginView: View {
         .alert(l10n.t(.readAgreement), isPresented: $showReadAgreement) {
             Button("OK", role: .cancel) {}
         }
-        .alert(l10n.t(.loginRestoreUnavailable), isPresented: $showRestoreUnavailable) {
-            Button("OK", role: .cancel) {}
+        .sheet(isPresented: $showEmailRestore) {
+            NavigationStack { EmailAccountView(auth: auth, mode: .restore) }
         }
     }
 

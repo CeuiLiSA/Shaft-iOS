@@ -52,6 +52,7 @@ enum AppRoute: Hashable, Codable, Sendable {
     case mangaRecommend
     case novelRecommend
     case accountManagement
+    case editAccount, emailAccountBackup, editPixivProfile, editPixivWorkspace, deviceTransfer
     case searchUsage
     case referral(code: String? = nil)
     case history
