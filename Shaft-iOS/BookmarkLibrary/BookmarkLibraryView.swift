@@ -26,6 +26,9 @@ struct BookmarkLibraryView: View {
     @State private var searchText = ""
     @State private var searchTask: Task<Void, Never>?
     @State private var showFilter = false
+    @State private var exportFilter: BookmarkFilter?
+    @State private var exportCount: Int?
+    @State private var showExportSuccess = false
     @State private var cleanup = MirrorCleanupQueue.shared
     @State private var cleanupPlan: CleanupPlan?
     @State private var preparingCleanup = false
@@ -116,6 +119,22 @@ struct BookmarkLibraryView: View {
                 .presentationCornerRadius(28)
                 .presentationBackground(Theme.v3Bg)
         }
+        .sheet(isPresented: Binding(
+            get: { exportFilter != nil },
+            set: { if !$0 { exportFilter = nil } }
+        ), onDismiss: {
+            showExportSuccess = exportCount != nil
+        }) {
+            if let exportFilter {
+                FollowingExportSheet(filter: exportFilter, isPartial: !vm.isShelfComplete) { exportCount = $0 }
+                    .presentationDragIndicator(.visible)
+            }
+        }
+        .alert(l10n.t(.nrMsgCopied), isPresented: $showExportSuccess) {
+            Button(l10n.t(.actionDone), role: .cancel) { exportCount = nil }
+        } message: {
+            Text(String(format: l10n.t(.followingExportCopied), exportCount ?? 0))
+        }
         .onAppear {
             vm.bind()
             applyMirrorState()
@@ -197,7 +216,19 @@ struct BookmarkLibraryView: View {
 
     private var overflowMenu: some View {
         Menu {
+            if contentType == .user {
+                Button {
+                    var filter = vm.filter
+                    filter.keyword = searchText
+                    exportFilter = filter
+                } label: {
+                    Label(l10n.t(.followingExportMenu), systemImage: "square.and.arrow.up")
+                }
+            }
             if contentType == .illust {
+                SaveHighlightsButton(works: MuteStore.shared.filter(vm.illusts), key: vm.shelf.key,
+                                     title: l10n.t(.drawerIllustBookmarks), route: .userBookmarks(userId: vm.shelf.ownerUid))
+
                 Button { pushRoute(.artlists(mine: true)) } label: {
                     Label(l10n.t(.artlistMineTitle), systemImage: "rectangle.stack")
                 }

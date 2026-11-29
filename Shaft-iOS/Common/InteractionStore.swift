@@ -172,6 +172,7 @@ final class InteractionStore {
     @discardableResult
     private func setBookmarked(_ target: Bool, id: Int64, restrict: String?, tags: [String], illust: Illust? = nil, feedback: Bool = true) async throws -> Bool {
         guard !bookmarkBusy.contains(id) else { return false }
+        let mutationOwner = ownerUid
         if feedback { BookmarkHaptics.commit(bookmarking: target) }
         bookmarkBusy.insert(id)
         defer { bookmarkBusy.remove(id) }
@@ -199,6 +200,11 @@ final class InteractionStore {
         // on a real, successful mutation (busy-skip returns above; failure throws).
         if Self.shared === self {
             Task { await ShaftEventReporter.shared.reportIllustBookmark(illust, id: id, added: target) }
+            if target && ownerUid == mutationOwner && UserDefaults.standard.bool(forKey: "st_autoSnapshotOnBookmark") {
+                let rawLimit = UserDefaults.standard.integer(forKey: "st_autoSnapshotLimitMB")
+                let limit = rawLimit >= 10 && rawLimit <= 102_400 ? rawLimit : 200
+                Task { await ArtworkSnapshotStore.shared.saveAutomatically(id: id, account: mutationOwner, limitMB: limit) }
+            }
         }
         // 把这次已被服务端确认的收藏 / 取消收藏同步进收藏镜像表（upstream
         // `PixivActionQueue.syncBookmarkMirror`）：收藏需要一份带 is_bookmarked=true 的 bean

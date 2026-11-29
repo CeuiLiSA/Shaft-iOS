@@ -261,6 +261,14 @@ enum PhotoLibrarySaver {
         }
     }
 
+    static func save(file: URL, name: String) async throws {
+        try await PHPhotoLibrary.shared().performChanges {
+            let options = PHAssetResourceCreationOptions()
+            options.originalFilename = name
+            PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: file, options: options)
+        }
+    }
+
     /// Writes already-encoded image bytes as-is — lossless save.
     static func save(data: Data) async throws {
         try await PHPhotoLibrary.shared().performChanges {

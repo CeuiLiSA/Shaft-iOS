@@ -95,6 +95,7 @@ struct ReaderTopBar: View {
     var onBookmark: () -> Void
     var onMore: () -> Void
     var ink: Color = .white
+    var showsPixivBookmark = true
 
     var body: some View {
         HStack(spacing: 0) {
@@ -106,10 +107,12 @@ struct ReaderTopBar: View {
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity)
             barButton("highlighter", action: onAnnotations)
-            barButton(isBookmarked ? "heart.fill" : "heart",
-                      tint: isBookmarked ? Color(hex: 0xFA3A3A) : ink,
-                      action: onBookmark)
-                .disabled(bookmarkBusy)
+            if showsPixivBookmark {
+                barButton(isBookmarked ? "heart.fill" : "heart",
+                          tint: isBookmarked ? Color(hex: 0xFA3A3A) : ink,
+                          action: onBookmark)
+                    .disabled(bookmarkBusy)
+            }
             barButton("ellipsis", action: onMore)
         }
         .padding(.horizontal, 4)

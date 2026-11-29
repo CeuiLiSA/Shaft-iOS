@@ -232,6 +232,7 @@ struct IllustDetailView: View {
     @State private var showComicReader = false
     @State private var showBookmarkSheet = false
     @State private var showReport = false
+    @State private var createSnapshot = false
     @State private var showMenu = false
     @State private var showMuteSettings = false
     @State private var showComposer = false
@@ -327,6 +328,9 @@ struct IllustDetailView: View {
             },
             V3MenuRow(title: l10n.t(.artworkV3CopyWorkLink), icon: "arrow.up.forward.app") {
                 UIPasteboard.general.string = pixivURL.absoluteString
+            },
+            V3MenuRow(title: l10n.t(.snapshotCreate), icon: "photo.on.rectangle") {
+                createSnapshot = true
             },
             V3MenuRow(title: l10n.t(.artlistAdd), icon: "rectangle.stack.badge.plus") {
                 artlistSelection = ArtlistSelection(workIDs: [illust.id])
@@ -598,6 +602,9 @@ struct IllustDetailView: View {
             ) { restrict, tags in
                 await vm.bookmark(restrict: restrict, tags: tags)
             }
+        }
+        .sheet(isPresented: $createSnapshot) {
+            ArtworkSnapshotCreateSheet(illustID: illustId, account: InteractionStore.shared.ownerUid)
         }
         .sheet(isPresented: $showReport) {
             ReportIllustView(illustId: illustId)

@@ -44,6 +44,7 @@ private final class UserIllustsVM {
 struct UserIllustsView: View {
     let userId: Int64
     let type: String
+    @Environment(OnboardingStore.self) private var l10n
     @State private var vm: UserIllustsVM
 
     init(userId: Int64, type: String) {
@@ -60,6 +61,12 @@ struct UserIllustsView: View {
             hasMore: vm.nextUrl != nil
         )
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                SaveHighlightsButton(works: MuteStore.shared.filter(vm.illusts), key: "user-\(userId)-\(type)",
+                                     title: l10n.t(type == "manga" ? .profileManga : .profileIllusts), route: .userIllusts(userId: userId, type: type))
+            }
+        }
         .task { await vm.loadIfNeeded() }
     }
 }
@@ -407,6 +414,7 @@ private final class RelatedIllustsVM {
 
 struct RelatedIllustsView: View {
     let illustId: Int64
+    @Environment(OnboardingStore.self) private var l10n
     @State private var vm: RelatedIllustsVM
     init(illustId: Int64) {
         self.illustId = illustId
@@ -421,6 +429,12 @@ struct RelatedIllustsView: View {
             hasMore: vm.nextUrl != nil
         )
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                SaveHighlightsButton(works: MuteStore.shared.filter(vm.illusts), key: "related-\(illustId)",
+                                     title: l10n.t(.detailRelated), route: .relatedIllusts(illustId: illustId))
+            }
+        }
         .task { await vm.loadIfNeeded() }
     }
 }

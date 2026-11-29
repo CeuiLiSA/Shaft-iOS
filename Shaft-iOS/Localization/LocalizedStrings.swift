@@ -2,13 +2,25 @@ import Foundation
 
 enum LocalizedStrings {
     static func string(for key: LocalizedKey, tag: String) -> String {
-        NovemberPortStrings.table[tag]?[key] ?? OctoberPortStrings.table[tag]?[key] ?? ImageFilterStrings.table[tag]?[key] ?? table[tag]?[key]
-            ?? NovemberPortStrings.table["en"]?[key] ?? OctoberPortStrings.table["en"]?[key] ?? ImageFilterStrings.table["en"]?[key]
+        DrawerPortStrings.table[tag]?[key] ?? LocalMangaStrings.table[tag]?[key] ?? NovemberPortStrings.table[tag]?[key] ?? OctoberPortStrings.table[tag]?[key] ?? ImageFilterStrings.table[tag]?[key] ?? table[tag]?[key]
+            ?? DrawerPortStrings.table["en"]?[key] ?? LocalMangaStrings.table["en"]?[key] ?? NovemberPortStrings.table["en"]?[key] ?? OctoberPortStrings.table["en"]?[key] ?? ImageFilterStrings.table["en"]?[key]
             ?? table["en"]?[key] ?? key.rawValue
     }
 
     private static let table: [String: [LocalizedKey: String]] = [
         "en": [
+            .followingExportMenu: "Export this list…",
+            .followingExportTitle: "Export following",
+            .followingExportHint: "Copy the current search and filter results, one artist per line. Tap to select fields and drag the handles to reorder them.",
+            .followingExportPartial: "The mirror is still syncing. Only follows already saved locally can be exported.",
+            .followingExportID: "Artist ID",
+            .followingExportName: "Artist name",
+            .followingExportAccount: "@Name (Account)",
+            .followingExportCopy: "Copy to clipboard",
+            .followingExportPreparing: "Preparing…",
+            .followingExportEmpty: "No results to export",
+            .followingExportCopied: "Artists copied: %1$d",
+            .followingExportFailed: "Copy failed — text may be too long",
             .accountAdd: "Add account",
             .accountRemove: "Remove account",
             .accountRemoveConfirm: "Remove this account from this device?",
@@ -1113,6 +1125,18 @@ enum LocalizedStrings {
             .nrMsgLoadFail: "Load failed",
         ],
         "zh-Hans": [
+            .followingExportMenu: "导出该列表…",
+            .followingExportTitle: "导出关注列表",
+            .followingExportHint: "复制当前搜索和筛选结果，每人一行。点按选择字段，拖动行末的手柄调整顺序。",
+            .followingExportPartial: "镜像尚未补齐，当前只能导出已镜像的关注。",
+            .followingExportID: "作者ID",
+            .followingExportName: "作者名",
+            .followingExportAccount: "@名（Account）",
+            .followingExportCopy: "复制到剪贴板",
+            .followingExportPreparing: "正在准备…",
+            .followingExportEmpty: "当前结果为空",
+            .followingExportCopied: "已复制 %1$d 位作者",
+            .followingExportFailed: "复制失败，正文可能太长",
             .accountAdd: "添加账号",
             .accountRemove: "移除账号",
             .accountRemoveConfirm: "从这台设备移除该账号？",
@@ -2214,6 +2238,18 @@ enum LocalizedStrings {
             .nrMsgLoadFail: "加载失败",
         ],
         "zh-Hant": [
+            .followingExportMenu: "匯出此列表…",
+            .followingExportTitle: "匯出關注列表",
+            .followingExportHint: "複製目前的搜尋和篩選結果，每位作者一行。點按選擇欄位，拖動行尾的控制項調整順序。",
+            .followingExportPartial: "鏡像尚未補齊，目前只能匯出已鏡像的關注。",
+            .followingExportID: "作者ID",
+            .followingExportName: "作者名",
+            .followingExportAccount: "@名（Account）",
+            .followingExportCopy: "複製到剪貼簿",
+            .followingExportPreparing: "正在準備…",
+            .followingExportEmpty: "目前沒有結果",
+            .followingExportCopied: "已複製 %1$d 位作者",
+            .followingExportFailed: "複製失敗，正文可能太長",
             // 平板推荐页页头 (Android recommend)
             .railRecommendTitle: "推薦",
             // 平板侧边导航栏 (Android rail_*, #1087)
@@ -3134,6 +3170,18 @@ enum LocalizedStrings {
             .nrMsgLoadFail: "載入失敗",
         ],
         "ja": [
+            .followingExportMenu: "このリストをエクスポート…",
+            .followingExportTitle: "フォロー一覧をエクスポート",
+            .followingExportHint: "現在の検索・絞り込み結果を1人1行でコピーします。項目をタップして選択し、行末のハンドルをドラッグして並べ替えます。",
+            .followingExportPartial: "ミラーの同期がまだ完了していません。保存済みのフォローのみエクスポートできます。",
+            .followingExportID: "作者ID",
+            .followingExportName: "作者名",
+            .followingExportAccount: "@名前（アカウント）",
+            .followingExportCopy: "クリップボードにコピー",
+            .followingExportPreparing: "準備中…",
+            .followingExportEmpty: "エクスポートする結果がありません",
+            .followingExportCopied: "%1$d人の作者をコピーしました",
+            .followingExportFailed: "コピーに失敗しました。本文が長すぎる可能性があります",
             // 平板推荐页页头 (Android recommend)
             .railRecommendTitle: "おすすめ",
             // 平板侧边导航栏 (Android rail_*, #1087)
@@ -3951,6 +3999,18 @@ enum LocalizedStrings {
             .actionDelete: "削除",
         ],
         "ko": [
+            .followingExportMenu: "이 목록 내보내기…",
+            .followingExportTitle: "팔로우 목록 내보내기",
+            .followingExportHint: "현재 검색 및 필터 결과를 한 사람당 한 줄로 복사합니다. 항목을 탭해 선택하고 행 끝의 핸들을 끌어 순서를 바꿀 수 있습니다.",
+            .followingExportPartial: "미러 동기화가 아직 끝나지 않았습니다. 로컬에 저장된 팔로우만 내보낼 수 있습니다.",
+            .followingExportID: "작가 ID",
+            .followingExportName: "작가 이름",
+            .followingExportAccount: "@이름(계정)",
+            .followingExportCopy: "클립보드에 복사",
+            .followingExportPreparing: "준비 중…",
+            .followingExportEmpty: "내보낼 결과가 없습니다",
+            .followingExportCopied: "작가 %1$d명을 복사했습니다",
+            .followingExportFailed: "복사 실패 — 본문이 너무 길 수 있습니다",
             // 平板推荐页页头 (Android recommend)
             .railRecommendTitle: "추천 하 다.",
             // 平板侧边导航栏 (Android rail_*, #1087)
@@ -4768,6 +4828,18 @@ enum LocalizedStrings {
             .actionDelete: "삭제",
         ],
         "ru": [
+            .followingExportMenu: "Экспортировать этот список…",
+            .followingExportTitle: "Экспорт подписок",
+            .followingExportHint: "Скопируйте результаты поиска и фильтрации: один автор на строку. Нажмите на поля, чтобы выбрать их, и перетащите за ручки, чтобы изменить порядок.",
+            .followingExportPartial: "Синхронизация зеркала ещё не завершена. Можно экспортировать только сохранённые подписки.",
+            .followingExportID: "ID автора",
+            .followingExportName: "Имя автора",
+            .followingExportAccount: "@Имя (аккаунт)",
+            .followingExportCopy: "Копировать в буфер обмена",
+            .followingExportPreparing: "Подготовка…",
+            .followingExportEmpty: "Нет результатов для экспорта",
+            .followingExportCopied: "Скопировано авторов: %1$d",
+            .followingExportFailed: "Не удалось скопировать — возможно, текст слишком длинный",
             // 平板推荐页页头 (Android recommend)
             .railRecommendTitle: "Рекомендации",
             // 平板侧边导航栏 (Android rail_*, #1087)
@@ -5586,6 +5658,18 @@ enum LocalizedStrings {
             .actionDelete: "Удалить",
         ],
         "tr": [
+            .followingExportMenu: "Bu listeyi dışa aktar…",
+            .followingExportTitle: "Takip listesini dışa aktar",
+            .followingExportHint: "Arama ve filtre sonuçlarını her sanatçı bir satır olacak şekilde kopyala. Alanları seçmek için dokun, sıralamak için tutamaçları sürükle.",
+            .followingExportPartial: "Ayna eşitlemesi henüz tamamlanmadı. Yalnızca yerel olarak kaydedilen takipler dışa aktarılabilir.",
+            .followingExportID: "Sanatçı ID",
+            .followingExportName: "Sanatçı adı",
+            .followingExportAccount: "@Ad (Hesap)",
+            .followingExportCopy: "Panoya kopyala",
+            .followingExportPreparing: "Hazırlanıyor…",
+            .followingExportEmpty: "Dışa aktarılacak sonuç yok",
+            .followingExportCopied: "%1$d sanatçı kopyalandı",
+            .followingExportFailed: "Kopyalanamadı — metin çok uzun olabilir",
             // 平板推荐页页头 (Android recommend)
             .railRecommendTitle: "Önerilen",
             // 平板侧边导航栏 (Android rail_*, #1087)

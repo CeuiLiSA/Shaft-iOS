@@ -195,16 +195,20 @@ final class ZoomImageScrollViewImpl: UIScrollView, UIScrollViewDelegate {
     /// the full first-layout decision so the final bounds win.
     private var userHasInteracted = false
 
-    init(source: TileImageSource) {
-        imageSize = source.imageSize
-        container = UIView(frame: CGRect(origin: .zero, size: source.imageSize))
-        super.init(frame: .zero)
-
+    convenience init(source: TileImageSource) {
+        let content = UIView(frame: CGRect(origin: .zero, size: source.imageSize))
         let base = UIImageView(image: source.baseImage)
-        base.frame = container.bounds
+        base.frame = content.bounds
         base.contentMode = .scaleToFill
-        container.addSubview(base)
-        container.addSubview(TilingView(source: source))
+        content.addSubview(base)
+        content.addSubview(TilingView(source: source))
+        self.init(content: content)
+    }
+
+    init(content: UIView) {
+        imageSize = content.bounds.size
+        container = content
+        super.init(frame: .zero)
         addSubview(container)
         contentSize = imageSize
 
@@ -279,6 +283,7 @@ final class ZoomImageScrollViewImpl: UIScrollView, UIScrollViewDelegate {
     func scrollViewDidZoom(_ scrollView: UIScrollView) { centerContent() }
 
     @objc private func handleDoubleTap(_ recognizer: UITapGestureRecognizer) {
+        guard isScrollEnabled else { return }
         userHasInteracted = true
         if zoomScale < mediumScale - 0.001 {
             let point = recognizer.location(in: container)

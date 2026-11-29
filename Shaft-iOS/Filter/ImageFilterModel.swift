@@ -1,7 +1,6 @@
 import Foundation
 import ImageIO
 import Observation
-import Photos
 import UIKit
 import UniformTypeIdentifiers
 
@@ -373,11 +372,7 @@ final class ImageFilterModel {
 
     private nonisolated static func saveToPhotos(_ file: URL, name: String) async throws {
         guard await PhotoLibrarySaver.requestAuthorization() else { throw ExportError.photosDenied }
-        try await PHPhotoLibrary.shared().performChanges {
-            let options = PHAssetResourceCreationOptions()
-            options.originalFilename = name
-            PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: file, options: options)
-        }
+        try await PhotoLibrarySaver.save(file: file, name: name)
     }
 }
 

@@ -330,7 +330,8 @@ private struct NovelReaderV3Screen: View {
                     onAnnotations: { activeSheet = .annotations },
                     onBookmark: { Task { await vm.toggleBookmark() } },
                     onMore: { showMoreMenu = true },
-                    ink: chromeInk
+                    ink: chromeInk,
+                    showsPixivBookmark: novelId > 0
                 )
                 .padding(.top, safe.top)
                 .modifier(chromeEdge(.top))
@@ -397,7 +398,7 @@ private struct NovelReaderV3Screen: View {
             Button(l10n.t(.readerTtsFromPage)) { startTtsFromReader() }
         }
         Button(l10n.t(.readerTtsSettings)) { showTtsSettings = true }
-        Button(l10n.t(.actionCopyLink)) { vm.copyLink() }
+        if novelId > 0 { Button(l10n.t(.actionCopyLink)) { vm.copyLink() } }
         Button(l10n.t(.nrMenuCopyText)) { vm.copyBodyText() }
         Button(l10n.t(.nrMenuSavePosition)) { vm.addBookmarkAtCurrentPosition() }
         Button(l10n.t(.nrBookmarksTitle)) { activeSheet = .bookmarks }

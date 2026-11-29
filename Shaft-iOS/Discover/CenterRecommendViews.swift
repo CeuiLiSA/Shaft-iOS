@@ -268,32 +268,7 @@ private struct RecmdRankHeader<Strip: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                HStack(spacing: 8) {
-                    Image(systemName: "crown.fill")
-                        .font(.system(size: 15))
-                        .foregroundStyle(Theme.v3Gold)
-                    Text(l10n.t(.centerRankingHeader))
-                        .font(.system(size: 15, weight: .bold))
-                        .kerning(0.15)
-                        .foregroundStyle(Theme.v3Text1)
-                }
-                .padding(.leading, 8)
-                Spacer(minLength: 16)
-                NavigationLink(value: seeMoreRoute) {
-                    HStack(spacing: 2) {
-                        Text(l10n.t(.detailSeeMore))
-                            .font(.system(size: 13))
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .semibold))
-                    }
-                    .foregroundStyle(Theme.brand)
-                }
-                .buttonStyle(.plain)
-                .padding(.trailing, 16)
-            }
-            .padding(.top, 12)
-            .padding(.bottom, 4)
+            RecmdRankTitleRow(title: l10n.t(.centerRankingHeader), seeMoreRoute: seeMoreRoute)
 
             strip()
 
@@ -645,5 +620,49 @@ struct NovelCellContextMenuItems: View {
                 Label(l10n.t(.actionMuteArtist), systemImage: "speaker.slash")
             }
         }
+    }
+}
+
+/// Shared heading above the home, manga, and novel ranking previews.
+struct RecmdRankTitleRow: View {
+    let title: String
+    let seeMoreRoute: AppRoute
+    @Environment(OnboardingStore.self) private var l10n
+
+    var body: some View {
+        HStack(spacing: 16) {
+            HStack(spacing: 8) {
+                Image(systemName: "crown.fill")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.v3Gold)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.montserratBold(15))
+                    .foregroundStyle(Theme.v3Text1)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            Spacer(minLength: 0)
+            NavigationLink(value: seeMoreRoute) {
+                HStack(spacing: 2) {
+                    Text(l10n.t(.detailSeeMore))
+                        .font(.custom("Montserrat-Medium", size: 13, relativeTo: .footnote))
+                        .multilineTextAlignment(.trailing)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 12, weight: .semibold))
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(Theme.v3TextAccent)
+                .padding(.vertical, 4)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("recommended-ranking-see-more")
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 16)
+        .padding(.bottom, 4)
     }
 }

@@ -12,6 +12,66 @@ final class HomeDrawerSettingsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["home-open-drawer"].waitForExistence(timeout: 10))
     }
 
+    func testHomeRankingSeeMoreOpensDailyIllustrationRanking() {
+        app.terminate()
+        app.launchArguments.append("--home-ranking-preview")
+        app.launch()
+
+        let more = app.buttons["recommended-ranking-see-more"]
+        XCTAssertTrue(more.waitForExistence(timeout: 8))
+        XCTAssertTrue(more.isHittable)
+        XCTAssertEqual(more.label, "查看更多")
+        XCTAssertTrue(app.staticTexts["Ranking work 1"].exists)
+        XCTAssertGreaterThan(more.frame.midX, app.frame.midX)
+        capture("home-ranking-see-more")
+        more.tap()
+
+        XCTAssertTrue(app.navigationBars["排行榜"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.segmentedControls.buttons["插画"].isSelected)
+    }
+
+    func testNewDrawerUtilitiesOpenTheirOwnScreens() {
+        let checks = [
+            ("drawer-highlights", "精华列"),
+            ("drawer-snapshots", "离线快照"),
+            ("drawer-enhance", "画质提升"),
+            ("drawer-reverse", "以图搜源"),
+            ("drawer-local-novels", "本地小说"),
+            ("drawer-network-test", "网络测试")
+        ]
+        for (id, title) in checks {
+            let open = app.buttons["home-open-drawer"]
+            XCTAssertTrue(open.waitForExistence(timeout: 5))
+            open.tap()
+            let drawer = app.scrollViews["home-drawer"]
+            XCTAssertTrue(drawer.waitForExistence(timeout: 5))
+            let row = drawer.buttons.matching(identifier: id).firstMatch
+            for _ in 0..<5 where !row.isHittable { drawer.swipeUp(velocity: .fast) }
+            XCTAssertTrue(row.isHittable, title)
+            row.tap()
+            let navigation = app.navigationBars[title]
+            XCTAssertTrue(navigation.waitForExistence(timeout: 6), title)
+            if id == "drawer-snapshots" {
+                XCTAssertTrue(navigation.buttons["offline-snapshot-import"].isHittable)
+            }
+            navigation.buttons.element(boundBy: 0).tap()
+        }
+    }
+
+    func testDrawerOpensLocalMangaWithoutRequiringAnOnlineWork() {
+        app.buttons["home-open-drawer"].tap()
+        let drawer = app.scrollViews["home-drawer"]
+        XCTAssertTrue(drawer.waitForExistence(timeout: 5))
+        let localManga = app.buttons["drawer-local-manga"]
+        for _ in 0..<3 where !localManga.isHittable { drawer.swipeUp() }
+        XCTAssertTrue(localManga.isHittable)
+        localManga.tap()
+
+        XCTAssertTrue(app.navigationBars["本地漫画翻译"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["localMangaChoosePhotos"].isHittable)
+        XCTAssertTrue(app.buttons["local-manga-options"].isHittable)
+    }
+
     func testDrawerDismissalAndAccountRoute() {
         let open = app.buttons["home-open-drawer"]
         open.tap()

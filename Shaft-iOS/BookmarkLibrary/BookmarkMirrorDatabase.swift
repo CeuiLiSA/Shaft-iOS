@@ -28,6 +28,10 @@ actor BookmarkMirrorDatabase {
         self.storageURL = storageURL
     }
 
+    deinit {
+        if let handle { sqlite3_close_v2(handle) }
+    }
+
     struct DatabaseError: Error, CustomStringConvertible {
         let message: String
         var description: String { message }
@@ -448,6 +452,21 @@ actor BookmarkMirrorDatabase {
         try query(q.sql, q.args, Self.readRow)
     }
 
+    /// Read one SQLite snapshot using the same conditions and sort as the list.
+    /// Stream rows so only the final clipboard text is kept in memory.
+    func followingExport(filter: BookmarkFilter, fields: [FollowingExportField]) throws -> FollowingExport {
+        guard !fields.isEmpty else { return FollowingExport() }
+        let query = BookmarkMirrorQuery.rows(filter, limit: -1, offset: 0)
+        var output = FollowingExport()
+        try forEachRow(query.sql, query.args) { stmt in
+            try Task.checkCancellation()
+            let row = Self.readRow(stmt)
+            guard let preview = BookmarkLibraryRepo.toUserPreview(row), preview.user.id == row.targetId else { return }
+            output.append(fields: fields, id: row.targetId, name: row.title, account: preview.user.account)
+        }
+        return output
+    }
+
     func rawCount(_ q: SQLQuery) throws -> Int {
         try scalarInt(q.sql, q.args)
     }
@@ -611,20 +630,24 @@ actor BookmarkMirrorDatabase {
     }
 
     private func query<T>(_ sql: String, _ args: [SQLValue], _ map: (OpaquePointer) -> T) throws -> [T] {
+        var out: [T] = []
+        try forEachRow(sql, args) { out.append(map($0)) }
+        return out
+    }
+
+    private func forEachRow(_ sql: String, _ args: [SQLValue], _ visit: (OpaquePointer) throws -> Void) throws {
         let stmt = try prepare(sql, args)
         defer { sqlite3_finalize(stmt) }
-        var out: [T] = []
         while true {
             let rc = sqlite3_step(stmt)
             if rc == SQLITE_ROW {
-                out.append(map(stmt))
+                try visit(stmt)
             } else if rc == SQLITE_DONE {
-                break
+                return
             } else {
                 throw DatabaseError(message: "step rc=\(rc): \(String(cString: sqlite3_errmsg(try db())))")
             }
         }
-        return out
     }
 
     private func scalarInt(_ sql: String, _ args: [SQLValue]) throws -> Int {

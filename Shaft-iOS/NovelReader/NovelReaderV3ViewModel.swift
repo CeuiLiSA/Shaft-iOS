@@ -157,6 +157,19 @@ final class NovelReaderV3ViewModel {
 
     func load() async {
         loadState = .loading
+        if novelId < 0 {
+            do {
+                let (entry, body) = try await LocalNovelLibrary.shared.document(novelId)
+                let tokens = await Task.detached(priority: .userInitiated) {
+                    ReaderContentParser.tokenize(body)
+                }.value
+                try Task.checkCancellation()
+                apply(webNovel: WebNovel(localID: entry.id, title: entry.title, text: body), tokens: tokens)
+            } catch {
+                if !Task.isCancelled { loadState = .error(l10n(.nrMsgLoadFail)) }
+            }
+            return
+        }
         // Novel metadata (bookmark state, series, author) — independent fetch.
         // Stored so interactions (e.g. bookmark) can await the real state.
         detailTask = Task { [weak self] in

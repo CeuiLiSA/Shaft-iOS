@@ -246,23 +246,24 @@ struct RecommendView: View {
 
 struct RecommendedWorksView: View {
     let vm: RecommendViewModel
+    var loadsOnAppearance = true
     @Environment(OnboardingStore.self) private var l10n
     @State private var mute = MuteStore.shared
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                if !vm.rankingIllusts.isEmpty {
-                    SectionHeader(title: l10n.t(.rankingTodayTitle))
-                        .padding(.horizontal, 16)
-                    RankingStrip(illusts: vm.rankingIllusts)
-                } else if let err = vm.rankingError {
-                    ErrorBanner(message: err) { Task { await vm.loadRanking() } }
-                        .padding(.horizontal, 12)
-                } else if vm.isLoadingRanking {
-                    SectionHeader(title: l10n.t(.rankingTodayTitle))
-                        .padding(.horizontal, 16)
-                    RankingStripSkeleton()
+                VStack(alignment: .leading, spacing: 0) {
+                    RecmdRankTitleRow(title: l10n.t(.rankingTodayTitle),
+                                      seeMoreRoute: .ranking(initialMode: "day", kind: "illust"))
+                    if !vm.rankingIllusts.isEmpty {
+                        RankingStrip(illusts: vm.rankingIllusts)
+                    } else if let err = vm.rankingError {
+                        ErrorBanner(message: err) { Task { await vm.loadRanking() } }
+                            .padding(.horizontal, 12)
+                    } else if vm.isLoadingRanking {
+                        RankingStripSkeleton()
+                    }
                 }
 
                 let visible = mute.filter(vm.recommendedIllusts)
@@ -302,7 +303,7 @@ struct RecommendedWorksView: View {
         .scrollEdgeFeedback()
         .refreshable { await vm.loadRecommend() }
         .cardMenuHost()
-        .task { await vm.loadRecommendIfNeeded() }
+        .task { if loadsOnAppearance { await vm.loadRecommendIfNeeded() } }
     }
 }
 
@@ -457,18 +458,6 @@ struct TagGridCell: View {
 }
 
 // MARK: - Reusable bits
-
-private struct SectionHeader: View {
-    let title: String
-
-    var body: some View {
-        HStack {
-            Text(title)
-                .font(.title3.bold())
-            Spacer()
-        }
-    }
-}
 
 private struct ErrorBanner: View {
     let message: String

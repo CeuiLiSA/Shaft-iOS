@@ -141,6 +141,31 @@ struct RouteHost: ViewModifier {
                 HistoryView()
             case .downloads:
                 DownloadManagerView()
+            case .localManga:
+                LocalMangaView()
+            case .artworkSnapshots:
+                ArtworkSnapshotLibrary()
+            case .artworkSnapshot(let id):
+                ArtworkSnapshotDetail(id: id)
+            case .highlights:
+                HighlightsView(owner: auth.token?.user?.id ?? 0)
+            case .reverseImageSearch:
+                ReverseImageSearchView()
+            case .imageEnhance:
+                ImageEnhanceView()
+            case .localNovels:
+                LocalNovelLibraryView()
+            case .localNovel(let id):
+                NovelReaderV3View(novelId: id)
+                    .toolbar(.hidden, for: .navigationBar)
+            case .networkTest:
+                DrawerNetworkTestView()
+            case .nativeGlassPreview:
+#if DEBUG
+                DrawerGlassPreview()
+#else
+                EmptyView()
+#endif
             case .mute:
                 MutedView()
             case .settings:

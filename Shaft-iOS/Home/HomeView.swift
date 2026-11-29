@@ -7,6 +7,7 @@ struct HomeView: View {
     @Environment(\.layoutDirection) private var layoutDirection
 #if DEBUG
     @Environment(\.homeShellPreview) private var isPreview
+    @Environment(\.homeRankingPreview) private var rankingPreview
 #endif
     @AppStorage("home_last_tab") private var lastTab: HomeTab = .recommend
     @State private var settings = AppSettingsStore.shared
@@ -249,11 +250,17 @@ struct HomeView: View {
     ) -> some View {
         NavigationStack(path: path) {
             Group {
-                if usesPreviewData {
+#if DEBUG
+                if rankingPreview, tab == .recommend {
+                    RecommendedWorksView(vm: Self.previewRanking, loadsOnAppearance: false)
+                } else if usesPreviewData {
                     Theme.v3Bg
                 } else {
                     content()
                 }
+#else
+                content()
+#endif
             }
                 .navigationTitle(navTitle(for: tab))
                 .navigationBarTitleDisplayMode(.inline)
@@ -280,6 +287,18 @@ struct HomeView: View {
         }
     }
 
+#if DEBUG
+    private static var previewRanking: RecommendViewModel {
+        let model = RecommendViewModel()
+        model.rankingIllusts = (1...6).compactMap { id in
+            try? JSONDecoder().decode(Illust.self, from: Data("""
+                {"id":\(id),"title":"Ranking work \(id)","type":"illust"}
+                """.utf8))
+        }
+        return model
+    }
+#endif
+
     private func title(for tab: HomeTab) -> String {
         switch tab {
         case .recommend: return l10n.t(.tabRecommend)
@@ -298,6 +317,7 @@ struct HomeView: View {
 #if DEBUG
 private extension EnvironmentValues {
     @Entry var homeShellPreview = false
+    @Entry var homeRankingPreview = false
 }
 
 struct HomeShellPreview: View {
@@ -307,6 +327,7 @@ struct HomeShellPreview: View {
     var body: some View {
         HomeView(auth: auth)
             .environment(\.homeShellPreview, true)
+            .environment(\.homeRankingPreview, ProcessInfo.processInfo.arguments.contains("--home-ranking-preview"))
             .environment(l10n)
             .environment(\.locale, l10n.currentLocale)
             .onAppear {

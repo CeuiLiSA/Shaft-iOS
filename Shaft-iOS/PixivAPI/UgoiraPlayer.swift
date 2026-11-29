@@ -1,6 +1,6 @@
 import SwiftUI
 import UIKit
-import Compression
+import zlib
 
 // MARK: - Decoded animation
 
@@ -118,82 +118,92 @@ final class UgoiraLoader {
 /// then slices each entry's data from the local headers. Supports the only
 /// two methods ugoira archives use: stored (0) and deflate (8).
 enum ZipReader {
-    enum ZipError: Error { case notZip, corrupt }
+    enum ZipError: Error { case notZip, corrupt, tooLarge }
 
     static func unpackAll(_ data: Data) throws -> [String: Data] {
-        let bytes = [UInt8](data)
-        guard let eocd = findEOCD(bytes) else { throw ZipError.notZip }
-        let cdCount = Int(readU16(bytes, eocd + 10))
-        let cdOffset = Int(readU32(bytes, eocd + 16))
-
         var result: [String: Data] = [:]
-        var p = cdOffset
-        for _ in 0..<cdCount {
-            guard p + 46 <= bytes.count, readU32(bytes, p) == 0x0201_4b50 else { break }
-            let method = readU16(bytes, p + 10)
-            let compSize = Int(readU32(bytes, p + 20))
-            let uncompSize = Int(readU32(bytes, p + 24))
-            let nameLen = Int(readU16(bytes, p + 28))
-            let extraLen = Int(readU16(bytes, p + 30))
-            let commentLen = Int(readU16(bytes, p + 32))
-            let localOffset = Int(readU32(bytes, p + 42))
-            let nameStart = p + 46
-            guard nameStart + nameLen <= bytes.count else { throw ZipError.corrupt }
-            let name = String(decoding: bytes[nameStart..<nameStart + nameLen], as: UTF8.self)
-
-            let lh = localOffset
-            if lh + 30 <= bytes.count, readU32(bytes, lh) == 0x0403_4b50 {
-                let lNameLen = Int(readU16(bytes, lh + 26))
-                let lExtraLen = Int(readU16(bytes, lh + 28))
-                let dataStart = lh + 30 + lNameLen + lExtraLen
-                if dataStart + compSize <= bytes.count {
-                    let slice = Data(bytes[dataStart..<dataStart + compSize])
-                    if method == 0 {
-                        result[name] = slice
-                    } else if method == 8, let inflated = inflate(slice, expectedSize: uncompSize) {
-                        result[name] = inflated
-                    }
-                }
-            }
-            p = nameStart + nameLen + extraLen + commentLen
-        }
+        try forEachFile(in: data) { name, bytes in result[name] = bytes }
         return result
     }
 
-    /// Raw DEFLATE (RFC 1951) — Apple's `COMPRESSION_ZLIB` decodes a bare
-    /// deflate stream, which is exactly what ZIP method 8 stores.
-    private static func inflate(_ data: Data, expectedSize: Int) -> Data? {
-        let capacity = max(expectedSize, data.count * 8, 4096)
-        return data.withUnsafeBytes { (src: UnsafeRawBufferPointer) -> Data? in
-            guard let srcBase = src.bindMemory(to: UInt8.self).baseAddress else { return nil }
-            let dst = UnsafeMutablePointer<UInt8>.allocate(capacity: capacity)
-            defer { dst.deallocate() }
-            let written = compression_decode_buffer(dst, capacity, srcBase, data.count, nil, COMPRESSION_ZLIB)
-            guard written > 0 else { return nil }
-            return Data(bytes: dst, count: written)
+    /// Visits one decompressed entry at a time. Sizes and CRCs are verified
+    /// before a caller writes any entry to disk.
+    static func forEachFile(in data: Data, totalLimit: Int = 512 * 1024 * 1024,
+                            _ visit: (String, Data) throws -> Void) throws {
+        guard data.count >= 22 else { throw ZipError.notZip }
+        let start = data.startIndex
+        func u16(_ i: Int) -> Int { Int(data[start + i]) | (Int(data[start + i + 1]) << 8) }
+        func u32(_ i: Int) -> Int { u16(i) | (u16(i + 2) << 16) }
+        func member(_ offset: Int, _ count: Int) -> Data {
+            data[(start + offset)..<(start + offset + count)]
         }
+        let end = stride(from: data.count - 22, through: max(0, data.count - 65_557), by: -1).first {
+            u32($0) == 0x06054b50 && $0 + 22 + u16($0 + 20) == data.count
+        }
+        guard let end, u16(end + 4) == 0, u16(end + 6) == 0,
+              u16(end + 8) == u16(end + 10) else { throw ZipError.notZip }
+        let count = u16(end + 10)
+        var cursor = u32(end + 16)
+        guard count < 16_384, cursor + u32(end + 12) == end else { throw ZipError.tooLarge }
+        let centralStart = cursor
+        var total = 0
+        var names = Set<String>()
+        for _ in 0..<count {
+            try Task.checkCancellation()
+            guard cursor + 46 <= end, u32(cursor) == 0x02014b50 else { throw ZipError.corrupt }
+            let flags = u16(cursor + 8)
+            let method = u16(cursor + 10)
+            let checksum = u32(cursor + 16)
+            let compressed = u32(cursor + 20)
+            let size = u32(cursor + 24)
+            let nameLength = u16(cursor + 28)
+            let offset = u32(cursor + 42)
+            let nameStart = cursor + 46
+            cursor = nameStart + nameLength + u16(cursor + 30) + u16(cursor + 32)
+            guard cursor <= end, flags & 1 == 0, method == 0 || method == 8,
+                  let name = String(data: member(nameStart, nameLength), encoding: .utf8),
+                  names.insert(name).inserted,
+                  offset + 30 <= centralStart, u32(offset) == 0x04034b50,
+                  u16(offset + 8) == method, nameLength == u16(offset + 26) else { throw ZipError.corrupt }
+            let dataStart = offset + 30 + nameLength + u16(offset + 28)
+            guard dataStart + compressed <= centralStart,
+                  member(offset + 30, nameLength) == member(nameStart, nameLength) else { throw ZipError.corrupt }
+            total += size
+            guard size <= 128 * 1024 * 1024, total <= totalLimit else { throw ZipError.tooLarge }
+            let payload = member(dataStart, compressed)
+            let bytes = method == 0 ? payload : try inflate(payload, size: size)
+            guard bytes.count == size, Self.checksum(bytes) == UInt32(checksum) else { throw ZipError.corrupt }
+            if !name.hasSuffix("/") { try visit(name, bytes) }
+        }
+        guard cursor == end else { throw ZipError.corrupt }
     }
 
-    private static func readU16(_ b: [UInt8], _ i: Int) -> UInt16 {
-        UInt16(b[i]) | (UInt16(b[i + 1]) << 8)
+    static func checksum(_ data: Data) -> UInt32 {
+        data.withUnsafeBytes { UInt32(crc32(0, $0.bindMemory(to: Bytef.self).baseAddress, uInt(data.count))) }
     }
 
-    private static func readU32(_ b: [UInt8], _ i: Int) -> UInt32 {
-        UInt32(b[i]) | (UInt32(b[i + 1]) << 8) | (UInt32(b[i + 2]) << 16) | (UInt32(b[i + 3]) << 24)
-    }
-
-    /// Scan backward for the End Of Central Directory signature (0x06054b50).
-    private static func findEOCD(_ b: [UInt8]) -> Int? {
-        guard b.count >= 22 else { return nil }
-        let minStart = max(0, b.count - 22 - 65_536)
-        var i = b.count - 22
-        while i >= minStart {
-            if b[i] == 0x50, b[i + 1] == 0x4b, b[i + 2] == 0x05, b[i + 3] == 0x06 {
-                return i
+    private static func inflate(_ input: Data, size: Int) throws -> Data {
+        var stream = z_stream()
+        guard inflateInit2_(&stream, -MAX_WBITS, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK else {
+            throw ZipError.corrupt
+        }
+        defer { inflateEnd(&stream) }
+        // One extra byte lets zlib consume the end marker and exposes a stream
+        // that expands beyond the size its central directory declared.
+        let capacity = size + 1
+        var output = Data(count: capacity)
+        let status = input.withUnsafeBytes { source in
+            output.withUnsafeMutableBytes { destination in
+                stream.next_in = UnsafeMutablePointer(mutating: source.bindMemory(to: Bytef.self).baseAddress)
+                stream.avail_in = uInt(input.count)
+                stream.next_out = destination.bindMemory(to: Bytef.self).baseAddress
+                stream.avail_out = uInt(capacity)
+                return zlib.inflate(&stream, Z_FINISH)
             }
-            i -= 1
         }
-        return nil
+        guard status == Z_STREAM_END, stream.total_out == size, stream.avail_in == 0 else { throw ZipError.corrupt }
+        output.removeLast()
+        return output
     }
 }
 

@@ -8,6 +8,7 @@ struct HomeDrawer: View {
 
     @Environment(OnboardingStore.self) private var l10n
     @State private var mute = MuteStore.shared
+    @State private var discoveryReady = false
     @ScaledMetric(relativeTo: .body) private var rowTextSize = 15.0
 
     var body: some View {
@@ -21,6 +22,7 @@ struct HomeDrawer: View {
                         row(.watchLaterTitle, "drawer-watch-later", .watchLater)
                         row(.artlistMineTitle, "drawer-artlists", .artlists(mine: true))
                         row(.pinnedContent, "drawer-pinned", .pinnedTags)
+                        row(.drawerHighlights, "drawer-highlights", .highlights)
                         row(.watchlistTitle, "drawer-watchlist", .watchlist)
                         row(.novelMarkersTitle, "drawer-markers", .novelMarkers)
                         row(.drawerFollowing, "drawer-following", .userFollowing(userId: user.id))
@@ -36,13 +38,27 @@ struct HomeDrawer: View {
                 section(.drawerRecords, first: user == nil) {
                     row(.historyTitle, "drawer-history", .history)
                     row(.downloadsTitle, "drawer-downloads", .downloads)
+                    row(.snapshotTitle, "drawer-snapshots", .artworkSnapshots)
                     row(.drawerAnnouncements, "drawer-notifications", .notifications)
                     row(.mutedTitle, "drawer-muted", .mute)
                     row(.eventHistory, "drawer-events", .eventHistory)
                 }
                 section(.drawerOther) {
                     row(.settingsTitle, "drawer-settings", .settings)
+                    row(.drawerUpscale, "drawer-enhance", .imageEnhance)
+                    row(.localMangaTitle, "drawer-local-manga", .localManga)
+                    row(.drawerReverseSearch, "drawer-reverse", .reverseImageSearch)
                     row(.aboutTitle, "drawer-about", .about)
+                }
+                section(.drawerExperimental) {
+                    if discoveryReady {
+                        row(.discoveryFeed, "drawer-discovery-experiment", .discoveryFeed)
+                    }
+                    row(.drawerLocalNovels, "drawer-local-novels", .localNovels)
+                    row(.drawerNetworkTest, "drawer-network-test", .networkTest)
+#if DEBUG
+                    row(.drawerGlass, "drawer-glass", .nativeGlassPreview, badge: "DEBUG")
+#endif
                 }
             }
             .padding(.horizontal, 12)
@@ -54,6 +70,13 @@ struct HomeDrawer: View {
         .accessibilityIdentifier("home-drawer")
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, onDismiss)
+        .task(id: user?.id) {
+            discoveryReady = false
+            if let uid = user?.id, uid > 0 {
+                let profile = await LocalDiscoveryProfile.load(owner: uid)
+                if !Task.isCancelled { discoveryReady = profile.ready }
+            }
+        }
     }
 
     private func accountHeader(_ user: PixivOAuthUser) -> some View {

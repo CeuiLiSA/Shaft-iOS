@@ -911,6 +911,9 @@ private struct SettingsCategoryView: View {
         }
     }
 
+    @AppStorage("st_autoSnapshotOnBookmark") private var createsAutomaticSnapshots = false
+    @AppStorage("st_autoSnapshotLimitMB") private var automaticSnapshotLimit = 200
+
     @ViewBuilder private var downloadContent: some View {
         Section {
             pickerRow(l10n.t(.stStorageChoice), selection: $st.storageChoice, options: [
@@ -949,6 +952,17 @@ private struct SettingsCategoryView: View {
             }.settingRow("downloadNotice")
             actionRow(l10n.t(.stSilentDownload), hint: l10n.t(.stSilentDownloadHint), value: l10n.t(.stNotAvailable)) { showNotAvailable = true }
                 .settingRow("silentDownload")
+        }
+        Section(l10n.t(.snapshotTitle)) {
+            Toggle(l10n.t(.snapshotAuto), isOn: $createsAutomaticSnapshots)
+            if createsAutomaticSnapshots {
+                Picker(l10n.t(.snapshotAutoQuota), selection: $automaticSnapshotLimit) {
+                    ForEach([50, 100, 200, 500, 1000, 2000, 5000], id: \.self) { megabytes in
+                        Text(Measurement(value: Double(megabytes), unit: UnitInformationStorage.megabytes)
+                            .formatted(.measurement(width: .abbreviated, usage: .asProvided))).tag(megabytes)
+                    }
+                }
+            }
         }
         Section {
             subPageRow(l10n.t(.stAria2Title), hint: l10n.t(.stAria2Desc)).settingRow("aria2")

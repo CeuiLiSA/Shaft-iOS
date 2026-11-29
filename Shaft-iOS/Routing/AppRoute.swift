@@ -57,6 +57,16 @@ enum AppRoute: Hashable, Codable, Sendable {
     case referral(code: String? = nil)
     case history
     case downloads
+    case localManga
+    case artworkSnapshots
+    case artworkSnapshot(String)
+    case highlights
+    case reverseImageSearch
+    case imageEnhance
+    case localNovels
+    case localNovel(Int64)
+    case networkTest
+    case nativeGlassPreview
     case mute
     case settings
     case settingsSub(title: String)

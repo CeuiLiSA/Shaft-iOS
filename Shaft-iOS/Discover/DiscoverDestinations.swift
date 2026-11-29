@@ -142,60 +142,129 @@ struct PixivComicView: View {
     }
 }
 
+/// Uses the local bookmark mirror as the taste profile, then ranks candidates
+/// from the related-works feed. Account and content filters remain in effect.
+struct LocalDiscoveryProfile: Sendable {
+    let tagWeights: [String: Int]
+    let authorWeights: [Int64: Int]
+    let seeds: [Int64]
+    let bookmarked: Set<Int64>
+
+    var ready: Bool { tagWeights.count >= 8 && authorWeights.count >= 5 && seeds.count >= 2 }
+
+    static func load(owner: Int64) async -> Self {
+        var works: [Illust] = []
+        guard owner > 0 else { return Self(tagWeights: [:], authorWeights: [:], seeds: [], bookmarked: []) }
+        for restrict in MirrorRestrict.allCases {
+            let shelf = BookmarkShelf(ownerUid: owner, contentType: .illust, restrict: restrict)
+            let rows = try? await BookmarkLibraryRepo.page(BookmarkFilter(shelfKey: shelf.key), limit: 120, offset: 0)
+            works += rows?.compactMap(BookmarkLibraryRepo.toIllust) ?? []
+        }
+        var tags: [String: Int] = [:]
+        var authors: [Int64: Int] = [:]
+        var ids = Set<Int64>()
+        var seeds: [Int64] = []
+        var seedAuthors = Set<Int64>()
+        for work in works where work.visible != false && ids.insert(work.id).inserted {
+            if let author = work.user?.id {
+                authors[author, default: 0] += 1
+                if seeds.count < 30, seedAuthors.insert(author).inserted { seeds.append(work.id) }
+            }
+            for tag in work.tags?.compactMap(\.name) ?? [] { tags[tag, default: 0] += 1 }
+        }
+        return Self(tagWeights: tags, authorWeights: authors, seeds: seeds, bookmarked: ids)
+    }
+
+    func rank(_ works: [Illust]) -> [Illust] {
+        func score(_ item: Illust) -> Double {
+            let tags = item.tags?.compactMap(\.name) ?? []
+            let affinity = tags.map { log1p(Double(tagWeights[$0] ?? 0)) }.sorted(by: >).prefix(4).reduce(0, +)
+            let author = item.user.map { log1p(Double(authorWeights[$0.id] ?? 0)) } ?? 0
+            let popularity = Double((item.totalBookmarks ?? 0) + 1) / Double(max(1, item.totalView ?? 0))
+            return affinity + author + min(1, popularity)
+        }
+        var pending = works.map { ($0, score($0)) }.sorted {
+            if $0.1 == $1.1 { return $0.0.id > $1.0.id }
+            return $0.1 > $1.1
+        }
+        var result: [Illust] = []
+        while !pending.isEmpty {
+            let recent = result.suffix(3).compactMap { $0.user?.id }
+            let next = pending.firstIndex { pair in
+                guard let author = pair.0.user?.id else { return true }
+                return !recent.contains(author)
+            } ?? 0
+            result.append(pending.remove(at: next).0)
+        }
+        return result
+    }
+}
+
 @MainActor
 @Observable
 private final class DiscoverIllustFeedVM {
     var illusts: [Illust] = []
-    var nextURL: String?
     var isLoading = false
-    var isLoadingMore = false
     var errorMessage: String?
+    var needsProfile = false
+    var hasMore: Bool { remaining.count > 0 }
 
-    @ObservationIgnored private let api = PixivAPI.make(tokenProvider: AuthTokenProvider.shared)
-    @ObservationIgnored private var generation = 0
+    private var profile: LocalDiscoveryProfile?
+    private var remaining: [Int64] = []
+    private var seen = Set<Int64>()
+    private var generation = 0
 
-    func loadIfNeeded() async { if illusts.isEmpty, !isLoading { await load() } }
+    func loadIfNeeded() async {
+        if profile == nil && !isLoading { await load() }
+    }
 
     func load() async {
         generation += 1
-        let loadGeneration = generation
+        let request = generation
         isLoading = true
         errorMessage = nil
-        defer { if generation == loadGeneration { isLoading = false } }
-        do {
-            let response = try await api.latestIllusts(type: "illust")
-            guard generation == loadGeneration, !Task.isCancelled else { return }
-            illusts = response.illusts
-            nextURL = response.nextUrl
-        } catch is CancellationError {
+        let owner = InteractionStore.shared.ownerUid
+        let profile = await LocalDiscoveryProfile.load(owner: owner)
+        guard generation == request, !Task.isCancelled, InteractionStore.shared.ownerUid == owner else {
+            if generation == request { isLoading = false }
             return
-        } catch {
-            guard generation == loadGeneration, !Task.isCancelled else { return }
-            errorMessage = error.localizedDescription
         }
+        self.profile = profile
+        self.needsProfile = !profile.ready
+        remaining = profile.ready ? profile.seeds : []
+        seen = profile.bookmarked
+        illusts = []
+        isLoading = false
+        await loadMore()
     }
 
     func loadMore() async {
-        guard let url = nextURL, !isLoadingMore, !isLoading else { return }
-        let loadGeneration = generation
-        isLoadingMore = true
-        defer { isLoadingMore = false }
-        do {
-            let response: IllustResponse = try await api.nextPage(url)
-            guard generation == loadGeneration, !Task.isCancelled else { return }
-            illusts.append(contentsOf: response.illusts)
-            nextURL = response.nextUrl
-        } catch is CancellationError {
-            return
-        } catch {
-            guard generation == loadGeneration, !Task.isCancelled else { return }
-            errorMessage = error.localizedDescription
+        guard let profile, !isLoading, !remaining.isEmpty else { return }
+        let request = generation
+        let owner = InteractionStore.shared.ownerUid
+        let api = PixivAPI.forAccount(owner)
+        isLoading = true
+        errorMessage = nil
+        defer { if generation == request { isLoading = false } }
+        while let seed = remaining.first, !Task.isCancelled, generation == request {
+            do {
+                let response = try await api.relatedIllusts(seed)
+                guard generation == request, !Task.isCancelled, InteractionStore.shared.ownerUid == owner else { return }
+                remaining.removeFirst()
+                let candidates = response.illusts.filter { $0.id > 0 && seen.insert($0.id).inserted }
+                let visible = MuteStore.shared.filter(candidates)
+                if !visible.isEmpty {
+                    illusts.append(contentsOf: profile.rank(visible))
+                    return
+                }
+            } catch {
+                if !Task.isCancelled, generation == request { errorMessage = error.localizedDescription }
+                return
+            }
         }
     }
 }
 
-/// Temporary latest-works feed. Android's local discovery pool and its
-/// collection/ranking pipeline have not been ported to iOS yet.
 struct DiscoveryFeedView: View {
     @State private var vm = DiscoverIllustFeedVM()
     @Environment(OnboardingStore.self) private var l10n
@@ -207,11 +276,16 @@ struct DiscoveryFeedView: View {
             errorMessage: vm.errorMessage,
             onRefresh: { await vm.load() },
             onLoadMore: { await vm.loadMore() },
-            hasMore: vm.nextURL != nil
+            hasMore: vm.hasMore
         )
+        .overlay {
+            if vm.needsProfile {
+                ContentUnavailableView(l10n.t(.drawerDiscoveryNeedsProfile), systemImage: "sparkles")
+            }
+        }
         .overlay(alignment: .bottom) {
             if let error = vm.errorMessage, !vm.illusts.isEmpty {
-                InlineError(message: error) { Task { await vm.load() } }
+                InlineError(message: error) { Task { await vm.loadMore() } }
                     .padding(8)
             }
         }

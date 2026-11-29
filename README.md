@@ -19,7 +19,7 @@
 [![Last Commit](https://img.shields.io/github/last-commit/CeuiLiSA/Shaft-iOS?style=flat-square)](https://github.com/CeuiLiSA/Shaft-iOS/commits/main)
 [![Code Size](https://img.shields.io/github/languages/code-size/CeuiLiSA/Shaft-iOS?style=flat-square)](https://github.com/CeuiLiSA/Shaft-iOS)
 ![Languages](https://img.shields.io/badge/i18n-7%20languages-8e7cff?style=flat-square)
-![Dependencies](https://img.shields.io/badge/third--party%20deps-0-3ddc84?style=flat-square)
+![Image enhancement](https://img.shields.io/badge/image%20enhancement-ncnn-3ddc84?style=flat-square)
 
 <sub>简体中文 · 繁體中文 · English · 日本語 · 한국어 · Русский · Türkçe</sub>
 
@@ -105,7 +105,7 @@ Shaft for iOS 跟随 [Pixiv-Shaft](https://github.com/CeuiLiSA/Pixiv-Shaft) 的�
 
 ## 构建
 
-**环境**：Xcode 27（最低部署目标 iOS 18.0）。没有第三方依赖，不需要 SPM / CocoaPods。
+**环境**：Xcode 27（最低部署目标 iOS 18.0）。AI 图片增强使用工程内附带的 ncnn 静态库和 Android 模型，构建无需安装 SPM 或 CocoaPods 依赖。
 
 ```sh
 git clone https://github.com/CeuiLiSA/Shaft-iOS.git

@@ -33,6 +33,24 @@ struct WebNovel: Decodable {
         case illusts, images, seriesNavigation
     }
 
+    init(localID: Int64, title: String, text: String) {
+        id = String(localID)
+        self.title = title
+        self.text = text
+        caption = nil
+        coverUrl = nil
+        aiType = nil
+        isOriginal = nil
+        seriesId = nil
+        seriesTitle = nil
+        seriesIsWatched = nil
+        tags = nil
+        userId = nil
+        illusts = nil
+        images = nil
+        seriesNavigation = nil
+    }
+
     /// Decode each field independently with `try?` so one quirky field can't
     /// abort the whole novel. pixiv serializes an empty `illusts`/`images` map
     /// as `[]` (a JS empty-map artifact) rather than `{}`, which a strict
