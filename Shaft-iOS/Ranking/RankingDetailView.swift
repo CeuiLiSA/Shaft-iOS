@@ -204,55 +204,57 @@ struct RankingDetailView: View {
             }
         }
         .nativeScrollBar(.top) {
-            Picker("", selection: Binding(
-                get: { vm.kind },
-                set: { newKind in Task { await vm.setKind(newKind) } }
-            )) {
-                Text(l10n.t(.profileIllusts)).tag(RankingDetailViewModel.Kind.illust)
-                Text(l10n.t(.profileManga)).tag(RankingDetailViewModel.Kind.manga)
-                Text(l10n.t(.profileNovels)).tag(RankingDetailViewModel.Kind.novel)
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 4)
+            VStack(spacing: 0) {
+                Picker("", selection: Binding(
+                    get: { vm.kind },
+                    set: { newKind in Task { await vm.setKind(newKind) } }
+                )) {
+                    Text(l10n.t(.profileIllusts)).tag(RankingDetailViewModel.Kind.illust)
+                    Text(l10n.t(.profileManga)).tag(RankingDetailViewModel.Kind.manga)
+                    Text(l10n.t(.profileNovels)).tag(RankingDetailViewModel.Kind.novel)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 4)
 
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(modes, id: \.self) { m in
-                        Button {
-                            Task { await vm.setMode(m) }
-                        } label: {
-                            Text(modeName(m))
-                                .font(.subheadline.weight(vm.mode == m ? .bold : .regular))
-                                .padding(.horizontal, 12).padding(.vertical, 6)
-                                .background(vm.mode == m ? Color.accentColor : Color(.secondarySystemBackground),
-                                            in: .capsule)
-                                .foregroundStyle(vm.mode == m ? Color.white : .primary)
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(modes, id: \.self) { m in
+                            Button {
+                                Task { await vm.setMode(m) }
+                            } label: {
+                                Text(modeName(m))
+                                    .font(.subheadline.weight(vm.mode == m ? .bold : .regular))
+                                    .padding(.horizontal, 12).padding(.vertical, 6)
+                                    .background(vm.mode == m ? Color.accentColor : Color(.secondarySystemBackground),
+                                                in: .capsule)
+                                    .foregroundStyle(vm.mode == m ? Color.white : .primary)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
                 }
-                .padding(.horizontal, 12).padding(.vertical, 8)
-            }
-            .scrollIndicators(.hidden)
+                .scrollIndicators(.hidden)
 
-            // Active past-date banner — upstream never surfaces which day you're
-            // viewing; showing it here (with one-tap "back to latest") is a small
-            // improvement that keeps the feature discoverable and reversible.
-            if let d = vm.date {
-                HStack(spacing: 8) {
-                    Image(systemName: "calendar")
-                    Text(RankingDetailViewModel.displayDate(d))
-                    Spacer()
-                    Button(l10n.t(.rankDateLatest)) {
-                        Task { await vm.setDate(nil) }
+                // Active past-date banner — upstream never surfaces which day you're
+                // viewing; showing it here (with one-tap "back to latest") is a small
+                // improvement that keeps the feature discoverable and reversible.
+                if let d = vm.date {
+                    HStack(spacing: 8) {
+                        Image(systemName: "calendar")
+                        Text(RankingDetailViewModel.displayDate(d))
+                        Spacer()
+                        Button(l10n.t(.rankDateLatest)) {
+                            Task { await vm.setDate(nil) }
+                        }
+                        .font(.footnote.weight(.semibold))
                     }
-                    .font(.footnote.weight(.semibold))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color(.secondarySystemBackground))
                 }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(Color(.secondarySystemBackground))
             }
         }
         .navigationTitle(l10n.t(.rankingTitle))

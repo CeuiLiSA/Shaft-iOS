@@ -27,7 +27,36 @@ final class HomeDrawerSettingsUITests: XCTestCase {
         more.tap()
 
         XCTAssertTrue(app.navigationBars["排行榜"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.segmentedControls.buttons["插画"].isSelected)
+        let kinds = app.segmentedControls.firstMatch
+        XCTAssertTrue(kinds.buttons["插画"].isSelected)
+        let daily = app.buttons["日榜"]
+        XCTAssertTrue(daily.waitForExistence(timeout: 5))
+        capture("ranking-illustration-tabs")
+        XCTAssertLessThanOrEqual(kinds.frame.maxY, daily.frame.minY)
+        XCTAssertTrue(daily.isHittable)
+
+        let modes = app.scrollViews.containing(.button, identifier: "日榜").firstMatch
+        let original = app.buttons["原创周榜"]
+        XCTAssertTrue(modes.exists)
+        let modesFrame = modes.frame
+        for _ in 0..<3 {
+            let frame = original.frame
+            if !frame.isEmpty && modesFrame.contains(frame) { break }
+            modes.swipeLeft(velocity: .slow)
+        }
+        XCTAssertTrue(original.isHittable)
+        original.tap()
+
+        kinds.buttons["漫画"].tap()
+        let mangaDaily = app.buttons["日榜 · 漫画"]
+        XCTAssertTrue(mangaDaily.waitForExistence(timeout: 5))
+        XCTAssertTrue(kinds.buttons["漫画"].isSelected)
+        XCTAssertLessThanOrEqual(kinds.frame.maxY, mangaDaily.frame.minY)
+
+        kinds.buttons["小说"].tap()
+        XCTAssertTrue(daily.waitForExistence(timeout: 5))
+        XCTAssertTrue(kinds.buttons["小说"].isSelected)
+        XCTAssertLessThanOrEqual(kinds.frame.maxY, daily.frame.minY)
     }
 
     func testNewDrawerUtilitiesOpenTheirOwnScreens() {
