@@ -167,6 +167,8 @@ enum LocalizedKey: String, CaseIterable, Sendable {
 
     // Comments
     case commentCompose, commentReply, commentShowReplies, commentHideReplies
+    case commentBack, commentSend, commentEmojiPicker, commentEmoji, commentStamps
+    case commentHideTranslation, commentDeleteConfirm
 
     // Newly added discover/recommend
     case latestWorksTitle, recommendUsersTitle

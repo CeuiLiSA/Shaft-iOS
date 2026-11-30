@@ -114,7 +114,6 @@ enum NovelBodyTranslator {
 /// 几百字的 q 走 GET 会撞 414。国内需要代理，失败抛 `URLError`（由调用方提示代理）。
 enum GoogleGtx {
     private static let endpoint = URL(string: "https://translate.googleapis.com/translate_a/single")!
-    private static let sourceLang = "ja"
 
     private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -127,7 +126,7 @@ enum GoogleGtx {
         var errorDescription: String? { "google translate http \(status)" }
     }
 
-    static func translate(_ text: String, targetLang: String) async throws -> String {
+    static func translate(_ text: String, targetLang: String, sourceLang: String = "ja") async throws -> String {
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return text }
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"

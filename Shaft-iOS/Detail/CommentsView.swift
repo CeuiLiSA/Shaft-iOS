@@ -5,6 +5,7 @@ import SwiftUI
 final class CommentsViewModel {
     let target: AppRoute.CommentTarget
     var comments: [CommentItem] = []
+    private(set) var postedTopLevelID: Int64?
     var totalComments: Int?
     var nextUrl: String?
     var isLoading = false
@@ -18,7 +19,7 @@ final class CommentsViewModel {
     /// Replies keyed by parent comment id.
     var replies: [Int64: [CommentItem]] = [:]
     var loadingReplies: Set<Int64> = []
-    var expandedReplies: Set<Int64> = []
+    var loadedReplies: Set<Int64> = []
 
     /// Signed-in user id — only that user's comments offer delete.
     @ObservationIgnored let myUserId: Int64? = KeychainTokenStore.shared.load()?.user?.id
@@ -34,8 +35,8 @@ final class CommentsViewModel {
         self.fetchPage = fetchPage ?? { cursor in
             if let cursor { return try await api.nextPage(cursor) }
             switch target {
-            case .illust(let id): return try await api.illustComments(id)
-            case .novel(let id): return try await api.novelComments(id)
+            case .illust(let id, _): return try await api.illustComments(id)
+            case .novel(let id, _): return try await api.novelComments(id)
             }
         }
     }
@@ -59,7 +60,7 @@ final class CommentsViewModel {
             totalComments = resp.totalComments
             nextUrl = resp.nextUrl
             replies.removeAll()
-            expandedReplies.removeAll()
+            loadedReplies.removeAll()
         } catch {
             if !Task.isCancelled, pageGeneration == generation {
                 errorMessage = error.localizedDescription
@@ -86,15 +87,10 @@ final class CommentsViewModel {
         }
     }
 
-    func toggleReplies(for commentId: Int64) async {
-        if expandedReplies.contains(commentId) {
-            expandedReplies.remove(commentId)
-            return
-        }
-        expandedReplies.insert(commentId)
-        // load if not yet fetched
-        guard replies[commentId] == nil, !loadingReplies.contains(commentId) else { return }
+    func loadReplies(for commentId: Int64) async {
+        guard !loadingReplies.contains(commentId) else { return }
         loadingReplies.insert(commentId)
+        let generation = pageGeneration
         defer { loadingReplies.remove(commentId) }
         do {
             let resp: CommentsResponse
@@ -102,32 +98,56 @@ final class CommentsViewModel {
             case .illust: resp = try await api.illustCommentReplies(commentId)
             case .novel:  resp = try await api.novelCommentReplies(commentId)
             }
-            replies[commentId] = resp.comments
+            guard !Task.isCancelled, generation == pageGeneration,
+                  comments.contains(where: { $0.id == commentId }) else { return }
+            let serverIDs = Set(resp.comments.map(\.id))
+            let localReplies = replies[commentId, default: []].filter { !serverIDs.contains($0.id) }
+            replies[commentId] = localReplies + resp.comments
+            loadedReplies.insert(commentId)
         } catch {
-            // leave nil so user can retry by collapsing/expanding
+            if !Task.isCancelled, generation == pageGeneration {
+                actionError = error.localizedDescription
+            }
         }
     }
 
-    func post(_ text: String, parentId: Int64? = nil) async -> Bool {
+    func post(_ text: String, stampID: Int64? = nil, parentId: Int64? = nil) async -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
+        guard !trimmed.isEmpty || stampID != nil else { return false }
         do {
+            let response: PostedCommentResponse
             switch target {
-            case .illust(let id): _ = try await api.postIllustComment(id, comment: trimmed, parentId: parentId)
-            case .novel(let id):  _ = try await api.postNovelComment(id, comment: trimmed, parentId: parentId)
+            case .illust(let id, _):
+                response = try await api.postIllustComment(id, comment: trimmed, parentId: parentId, stampID: stampID)
+            case .novel(let id, _):
+                response = try await api.postNovelComment(id, comment: trimmed, parentId: parentId, stampID: stampID)
             }
-            if let parentId {
-                // refresh that thread; collapsed expand it again
-                replies[parentId] = nil
-                expandedReplies.insert(parentId)
-                await toggleReplies(for: parentId)
-                expandedReplies.insert(parentId) // toggleReplies inverts; ensure expanded
-            } else {
+            guard let posted = response.comment else {
+                if let parentId {
+                    setHasReplies(true, for: parentId)
+                    await loadReplies(for: parentId)
+                } else {
+                    await load()
+                    postedTopLevelID = comments.first?.id
+                }
+                return true
+            }
+            if isLoading {
                 await load()
             }
+            if let parentId {
+                setHasReplies(true, for: parentId)
+                if replies[parentId, default: []].contains(where: { $0.id == posted.id }) { return true }
+                replies[parentId, default: []].insert(posted, at: 0)
+            } else {
+                if comments.contains(where: { $0.id == posted.id }) { return true }
+                comments.insert(posted, at: 0)
+                postedTopLevelID = posted.id
+            }
+            if let total = totalComments { totalComments = total + 1 }
             return true
         } catch {
-            errorMessage = error.localizedDescription
+            actionError = error.localizedDescription
             return false
         }
     }
@@ -142,9 +162,8 @@ final class CommentsViewModel {
             replies[parentId]?.removeAll { $0.id == comment.id }
             // Upstream parity (CommentsDataSource): the parent's reply
             // affordance follows the remaining children.
-            if replies[parentId]?.isEmpty == true {
+            if loadedReplies.contains(parentId), replies[parentId]?.isEmpty == true {
                 setHasReplies(false, for: parentId)
-                expandedReplies.remove(parentId)
             }
         } else {
             removedIndex = comments.firstIndex { $0.id == comment.id }
@@ -183,41 +202,102 @@ final class CommentsViewModel {
 }
 
 struct CommentsView: View {
-    let target: AppRoute.CommentTarget
     @State private var vm: CommentsViewModel
-    @State private var draft: String = ""
+    @State private var draft = ""
     @State private var isPosting = false
-    @State private var replyTarget: CommentItem?
+    @State private var replyTarget: ReplyTarget?
+    @State private var pendingDelete: (comment: CommentItem, parentID: Int64?)?
+    @State private var showEmojiPanel = false
+    @State private var stampTab = false
+    @State private var stamps: [CommentItem.CommentStamp]?
+    @State private var stampError: String?
+    @State private var selectedStampID: Int64?
+    @State private var translations: [Int64: String] = [:]
+    @State private var translating: Set<Int64> = []
     @FocusState private var inputFocused: Bool
     @Environment(OnboardingStore.self) private var l10n
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private struct ReplyTarget {
+        let comment: CommentItem
+        let threadID: Int64
+    }
 
     init(target: AppRoute.CommentTarget) {
-        self.target = target
-        _vm = State(wrappedValue: CommentsViewModel(target: target))
+        self.init(model: CommentsViewModel(target: target))
+    }
+
+    init(model: CommentsViewModel) {
+        _vm = State(wrappedValue: model)
     }
 
     var body: some View {
-        let comments = CommentSpamFilter.visible(vm.comments)
         VStack(spacing: 0) {
+            toolbar
+            commentList
+            composer
+        }
+        .background(Theme.v3Bg.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+        .task { await vm.loadIfNeeded() }
+        .onChange(of: showEmojiPanel) { _, shown in
+            if !shown { selectedStampID = nil }
+        }
+        .onChange(of: stampTab) { _, _ in selectedStampID = nil }
+        .alert(vm.actionError ?? "", isPresented: Binding(
+            get: { vm.actionError != nil },
+            set: { if !$0 { vm.actionError = nil } }
+        )) {}
+        .alert(l10n.t(.actionDelete), isPresented: Binding(
+            get: { pendingDelete != nil },
+            set: { if !$0 { pendingDelete = nil } }
+        ), presenting: pendingDelete) { target in
+            Button(l10n.t(.actionDelete), role: .destructive) {
+                Task { await vm.delete(target.comment, parentId: target.parentID) }
+            }
+            Button(l10n.t(.actionCancel), role: .cancel) {}
+        } message: { _ in
+            Text(l10n.t(.commentDeleteConfirm))
+        }
+    }
+
+    private var toolbar: some View {
+        ZStack(alignment: .leading) {
+            Text(l10n.t(.commentsTitle))
+                .font(.system(size: 18))
+                .frame(maxWidth: .infinity)
+                .accessibilityAddTraits(.isHeader)
+
+            Button { dismiss() } label: {
+                Image("plaza-back")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 24, height: 24)
+                    .shadow(color: .black.opacity(0.45), radius: 1.5, y: 1)
+                    .frame(width: 56, height: 56)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(l10n.t(.commentBack))
+        }
+        .foregroundStyle(.white)
+        .frame(height: 56)
+        .background(PlazaPalette.primary.ignoresSafeArea(edges: .top))
+        .zIndex(1)
+    }
+
+    private var commentList: some View {
+        let comments = CommentSpamFilter.visible(vm.comments)
+        let lastID = comments.last?.id
+        return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    ForEach(comments) { c in
-                        CommentCell(
-                            comment: c,
-                            isExpanded: vm.expandedReplies.contains(c.id),
-                            isLoadingReplies: vm.loadingReplies.contains(c.id),
-                            replies: vm.replies[c.id].map(CommentSpamFilter.visible),
-                            myUserId: vm.myUserId,
-                            onToggleReplies: { Task { await vm.toggleReplies(for: c.id) } },
-                            onReply: { target in
-                                replyTarget = target
-                                inputFocused = true
-                            },
-                            onDelete: { comment, parentId in
-                                Task { await vm.delete(comment, parentId: parentId) }
-                            }
-                        )
-                        Divider()
+                LazyVStack(spacing: 0) {
+                    Color.clear.frame(height: 0).id("comments-top")
+                    ForEach(comments) { comment in
+                        mainRow(comment)
+                        if comment.id != lastID { V3CommentDivider() }
                     }
                     if let nextURL = vm.nextUrl, !vm.isLoading {
                         Group {
@@ -235,177 +315,701 @@ struct CommentsView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
             }
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
             .overlay {
                 if vm.isLoading && vm.comments.isEmpty {
-                    RowSkeletonList(count: 7) { AvatarRowSkeleton() }
-                } else if vm.comments.isEmpty, let err = vm.errorMessage {
-                    InlineError(message: err) { Task { await vm.load() } }.padding()
-                } else if comments.isEmpty && !vm.isLoading && vm.nextUrl == nil {
-                    ContentUnavailableView(l10n.t(.commentsEmpty), systemImage: "bubble.left.and.bubble.right")
+                    V3CommentSkeletons(style: .main, count: 6)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .clipped()
+                } else if vm.comments.isEmpty, let error = vm.errorMessage {
+                    InlineError(message: error) { Task { await vm.load() } }.padding()
+                } else if comments.isEmpty && vm.nextUrl == nil {
+                    Text(l10n.t(.commentsEmpty))
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.v3Text3)
                 }
             }
             .refreshable { await vm.load() }
-
-            VStack(alignment: .leading, spacing: 4) {
-                if let r = replyTarget {
-                    HStack(spacing: 6) {
-                        Image(systemName: "arrowshape.turn.up.left")
-                            .foregroundStyle(.tint)
-                        Text(replyHint(for: r))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        Spacer()
-                        Button {
-                            replyTarget = nil
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                    .padding(.horizontal, 8)
-                }
-                HStack(spacing: 8) {
-                    TextField(l10n.t(.commentCompose), text: $draft, axis: .vertical)
-                        .lineLimit(1...4)
-                        .focused($inputFocused)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 8))
-                    Button {
-                        Task {
-                            isPosting = true
-                            let parentId = replyTarget?.id
-                            if await vm.post(draft, parentId: parentId) {
-                                draft = ""
-                                replyTarget = nil
-                                inputFocused = false
-                            }
-                            isPosting = false
-                        }
-                    } label: {
-                        Image(systemName: isPosting ? "ellipsis" : "paperplane.fill")
-                            .frame(width: 36, height: 36)
-                            .foregroundStyle(.white)
-                            .background(.tint, in: .circle)
-                    }
-                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isPosting)
-                }
+            .onChange(of: vm.postedTopLevelID) { _, id in
+                guard id != nil else { return }
+                withAnimation { proxy.scrollTo("comments-top", anchor: .top) }
             }
-            .padding(8)
-            .background(.thinMaterial)
         }
-        .navigationTitle(l10n.t(.commentsTitle))
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await vm.loadIfNeeded() }
-        .alert(vm.actionError ?? "", isPresented: Binding(
-            get: { vm.actionError != nil },
-            set: { if !$0 { vm.actionError = nil } }
-        )) {}
     }
 
-    private func replyHint(for c: CommentItem) -> String {
-        let name = c.user?.name ?? ""
-        return "@\(name)"
-    }
-}
-
-private struct CommentCell: View {
-    let comment: CommentItem
-    let isExpanded: Bool
-    let isLoadingReplies: Bool
-    let replies: [CommentItem]?
-    let myUserId: Int64?
-    let onToggleReplies: () -> Void
-    let onReply: (CommentItem) -> Void
-    /// (comment, parentId) — parentId nil for top-level comments.
-    let onDelete: (CommentItem, Int64?) -> Void
-
-    @Environment(OnboardingStore.self) private var l10n
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            commentRow(comment)
+    private func mainRow(_ comment: CommentItem) -> some View {
+        let replies = vm.replies[comment.id].map(CommentSpamFilter.visible)
+        return V3CommentRow(comment: comment, isAuthor: isAuthor(comment), style: .main) {
+            rowActions(comment, parentID: nil, style: .main)
+            if let replies, !replies.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(replies) { reply in
+                        V3CommentRow(comment: reply, isAuthor: isAuthor(reply), style: .reply) {
+                            rowActions(reply, parentID: comment.id, style: .reply)
+                        }
+                        .contextMenu { commentMenu(reply, parentID: comment.id) }
+                        if reply.id != replies.last?.id {
+                            V3CommentDivider().padding(.leading, 32)
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .contextMenu { deleteMenu(comment, parentId: nil) }
+                .background(Theme.v3Surface2, in: .rect(cornerRadius: 16))
+                .padding(.top, 10)
+            }
+        }
+        .contextMenu { commentMenu(comment, parentID: nil) }
+    }
 
-            HStack(spacing: 14) {
-                Button(action: { onReply(comment) }) {
-                    Label(l10n.t(.commentReply), systemImage: "arrowshape.turn.up.left")
-                        .font(.caption2)
-                }
-                if comment.hasReplies == true {
-                    Button(action: onToggleReplies) {
-                        Label(
-                            isExpanded ? l10n.t(.commentHideReplies) : l10n.t(.commentShowReplies),
-                            systemImage: isExpanded ? "chevron.up" : "chevron.down"
-                        )
-                        .font(.caption2)
-                    }
+    private func isAuthor(_ comment: CommentItem) -> Bool {
+        vm.target.authorID.map { $0 == comment.user?.id } ?? false
+    }
+
+    private func isMine(_ comment: CommentItem) -> Bool {
+        vm.myUserId.map { $0 == comment.user?.id } ?? false
+    }
+
+    @ViewBuilder
+    private func rowActions(_ comment: CommentItem, parentID: Int64?, style: V3CommentRowStyle) -> some View {
+        if let translation = translations[comment.id] {
+            V3CommentDivider().padding(.top, 8)
+            style.text(translation, color: style == .reply ? Theme.v3Text3 : Theme.v3Text2)
+                .padding(.top, 8)
+        }
+        HStack(spacing: 8) {
+            if !isMine(comment) {
+                commentPill(l10n.t(.commentReply), icon: "arrowshape.turn.up.left.fill", style: style) {
+                    startReply(comment, parentID: parentID)
                 }
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.tint)
-
-            if isExpanded {
-                if isLoadingReplies {
-                    HStack { Spacer(); ProgressView().controlSize(.small); Spacer() }
-                        .padding(.vertical, 4)
-                } else if let replies, !replies.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(replies) { reply in
-                            HStack(alignment: .top) {
-                                Color.clear.frame(width: 24)
-                                commentRow(reply)
-                            }
-                            .padding(.vertical, 2)
-                            .contextMenu { deleteMenu(reply, parentId: comment.id) }
-                        }
-                    }
-                    .padding(.top, 4)
+            if parentID == nil, comment.hasReplies == true, !vm.loadedReplies.contains(comment.id) {
+                commentPill(
+                    l10n.t(.commentShowReplies), icon: "chevron.down", style: style,
+                    trailingIcon: true, loading: vm.loadingReplies.contains(comment.id)
+                ) {
+                    Task { await vm.loadReplies(for: comment.id) }
+                }
+            }
+            if isMine(comment) {
+                commentPill(l10n.t(.actionDelete), icon: "trash.fill", style: style, color: Theme.v3Danger) {
+                    pendingDelete = (comment, parentID)
                 }
             }
         }
+        .padding(.top, style.bodyGap)
     }
 
-    /// Own comments only — pixiv lets you delete just your own.
+    private func startReply(_ comment: CommentItem, parentID: Int64?) {
+        replyTarget = ReplyTarget(comment: comment, threadID: parentID ?? comment.id)
+        showEmojiPanel = false
+        inputFocused = true
+    }
+
+    private func commentPill(
+        _ title: String, icon: String, style: V3CommentRowStyle,
+        color: Color = PlazaPalette.accent, trailingIcon: Bool = false, loading: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: trailingIcon ? 3 : 5) {
+                if !trailingIcon && style != .reply { pillIcon(icon) }
+                Text(title)
+                    .font(.system(size: style == .reply ? 11.5 : 12, weight: .bold))
+                    .lineLimit(1)
+                if trailingIcon { pillIcon(icon) }
+            }
+            .foregroundStyle(color)
+            .opacity(loading ? 0 : 1)
+            .padding(.leading, 11)
+            .padding(.trailing, style == .reply ? 11 : 13)
+            .frame(minHeight: style == .reply ? 27 : 32)
+            .background(Theme.v3Surface2, in: .capsule)
+            .overlay {
+                if loading { ProgressView().tint(color).controlSize(.small) }
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(loading)
+    }
+
+    private func pillIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: name == "chevron.down" ? 8 : 12, weight: .bold))
+            .frame(width: 14, height: 14)
+            .accessibilityHidden(true)
+    }
+
     @ViewBuilder
-    private func deleteMenu(_ c: CommentItem, parentId: Int64?) -> some View {
-        if let mine = myUserId, c.user?.id == mine {
-            Button(role: .destructive) {
-                onDelete(c, parentId)
-            } label: {
+    private func commentMenu(_ comment: CommentItem, parentID: Int64?) -> some View {
+        if let text = comment.comment, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Button {
+                UIPasteboard.general.string = text
+            } label: { Label(l10n.t(.artworkV3CopyComment), systemImage: "doc.on.doc") }
+
+            if translations[comment.id] != nil {
+                Button(l10n.t(.commentHideTranslation)) {
+                    withAnimation(.easeInOut(duration: 0.2)) { translations[comment.id] = nil }
+                }
+            } else {
+                Button {
+                    Task { await translate(text, commentID: comment.id) }
+                } label: { Label(l10n.t(.artworkV3Translate), systemImage: "character.bubble") }
+                .disabled(translating.contains(comment.id))
+            }
+        }
+        if !isMine(comment) {
+            Button { startReply(comment, parentID: parentID) } label: {
+                Label(l10n.t(.commentReply), systemImage: "arrowshape.turn.up.left")
+            }
+        }
+        if let uid = comment.user?.id {
+            NavigationLink(value: AppRoute.userProfile(uid)) {
+                Label(l10n.t(.artworkV3ViewUser), systemImage: "person.crop.circle")
+            }
+        }
+        if isMine(comment) {
+            Button(role: .destructive) { pendingDelete = (comment, parentID) } label: {
                 Label(l10n.t(.actionDelete), systemImage: "trash")
             }
         }
     }
 
-    @ViewBuilder
-    private func commentRow(_ c: CommentItem) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            let image = PixivAsyncImage(url: avatar(c)).frame(width: 36, height: 36).clipShape(.circle)
-            if let user = c.user {
-                NavigationLink(value: AppRoute.userProfile(user.id)) { image }
-                    .buttonStyle(.plain)
-            } else {
-                image
+    private func translate(_ text: String, commentID: Int64) async {
+        guard translating.insert(commentID).inserted else { return }
+        defer { translating.remove(commentID) }
+        do {
+            let target = translateTargetLang(appTag: l10n.activeTag)
+            let translated = try await GoogleGtx.translate(text, targetLang: target, sourceLang: "auto")
+            if !translated.isEmpty {
+                withAnimation(.easeInOut(duration: 0.2)) { translations[commentID] = translated }
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(c.user?.name ?? "").font(.subheadline.bold())
-                Text(c.comment ?? "").font(.callout)
-                if let date = c.date {
-                    Text(date).font(.caption2).foregroundStyle(.tertiary)
-                }
-            }
-            Spacer(minLength: 0)
+        } catch {
+            vm.actionError = error.localizedDescription
         }
     }
 
-    private func avatar(_ c: CommentItem) -> URL? {
-        (c.user?.profileImageUrls?.medium ?? c.user?.profileImageUrls?.px170x170)
+    private var composer: some View {
+        VStack(spacing: 0) {
+            if let reply = replyTarget {
+                HStack(spacing: 0) {
+                    Text("\(l10n.t(.commentReply)) @\(reply.comment.user?.name ?? "")")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Theme.v3Text2)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        replyTarget = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.v3Text3)
+                            .frame(width: 28, height: 28)
+                    }
+                    .accessibilityLabel(l10n.t(.actionCancel))
+                }
+                .padding(.leading, 18)
+                .padding(.trailing, 10)
+                .padding(.top, 10)
+            }
+
+            HStack(alignment: .bottom, spacing: 0) {
+                Button {
+                    inputFocused = showEmojiPanel
+                    showEmojiPanel.toggle()
+                } label: {
+                    Group {
+                        if showEmojiPanel {
+                            Image(systemName: "keyboard.fill").font(.system(size: 20))
+                        } else {
+                            PlazaIcon(glyph: .emoji, size: 24)
+                        }
+                    }
+                        .foregroundStyle(Theme.v3Text3)
+                        .frame(width: 48, height: 48)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(l10n.t(.commentEmojiPicker))
+                .padding(.trailing, 4)
+
+                TextField(
+                    l10n.t(.artworkV3AddCommentHint), text: $draft,
+                    prompt: Text(l10n.t(.artworkV3AddCommentHint)).foregroundStyle(Theme.v3Text3),
+                    axis: .vertical
+                )
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.v3Text1)
+                .lineLimit(1...4)
+                .focused($inputFocused)
+                .onChange(of: inputFocused) { _, focused in
+                    if focused { showEmojiPanel = false }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 11)
+                .frame(minHeight: 46)
+                .background(PlazaPalette.card, in: .capsule)
+                .overlay { Capsule().strokeBorder(PlazaPalette.hairline, lineWidth: 1) }
+                .padding(.trailing, 10)
+
+                Button {
+                    Task { await send() }
+                } label: {
+                    ZStack {
+                        Circle().fill(PlazaPalette.primary)
+                        if isPosting {
+                            ProgressView().tint(.white)
+                        } else {
+                            PlazaIcon(glyph: .send, size: 24).foregroundStyle(.white)
+                        }
+                    }
+                    .frame(width: 48, height: 48)
+                }
+                .accessibilityLabel(l10n.t(.commentSend))
+                .buttonStyle(CommentSendButtonStyle())
+                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isPosting)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
+
+            if showEmojiPanel { emojiPanel }
+        }
+        .buttonStyle(.plain)
+        .background(Theme.v3Bg.ignoresSafeArea(edges: .bottom))
+    }
+
+    private var emojiPanel: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 8) {
+                emojiTab(l10n.t(.commentEmoji), isStamp: false)
+                emojiTab(l10n.t(.commentStamps), isStamp: true)
+                Spacer()
+                Button {
+                    showEmojiPanel = false
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .foregroundStyle(Theme.v3Text2)
+                        .frame(width: 48, height: 48)
+                }
+                .accessibilityLabel(l10n.t(.actionCancel))
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+
+            if stampTab {
+                if let stampError {
+                    InlineError(message: stampError) { Task { await loadStamps() } }
+                } else if let stamps {
+                    ScrollView {
+                        LazyVGrid(columns: panelColumns(count: 4), spacing: 0) {
+                            ForEach(stamps, id: \.stampId) { stamp in
+                                stampButton(stamp)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                    }
+                } else {
+                    ProgressView().frame(maxHeight: .infinity)
+                }
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: panelColumns(count: 7), spacing: 0) {
+                        ForEach(CommentEmoji.codes, id: \.self) { code in
+                            Button { draft += "(\(code))" } label: {
+                                if let image = CommentEmoji.image(for: code, size: 32) {
+                                    Image(uiImage: image)
+                                        .frame(maxWidth: .infinity, minHeight: 48)
+                                        .contentShape(Rectangle())
+                                }
+                            }
+                            .accessibilityLabel(code)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                }
+            }
+        }
+        .frame(height: verticalSizeClass == .compact ? 220 : 352)
+        .background {
+            ZStack {
+                Theme.v3Bg
+                Theme.v3Surface2
+            }
+            .ignoresSafeArea(edges: .bottom)
+        }
+        .task(id: stampTab) {
+            if stampTab && stamps == nil { await loadStamps() }
+        }
+    }
+
+    private func panelColumns(count: Int) -> [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 0), count: count)
+    }
+
+    private func stampButton(_ stamp: CommentItem.CommentStamp) -> some View {
+        let selected = stamp.stampId == selectedStampID
+        return Button {
+            guard let id = stamp.stampId else { return }
+            if selected {
+                Task { await send(stampID: id) }
+            } else {
+                selectedStampID = id
+            }
+        } label: {
+            Color.clear.aspectRatio(1, contentMode: .fit)
+                .overlay {
+                    PixivAsyncImage(url: stamp.stampUrl.flatMap(URL.init(string:)), contentMode: .fit, showsProgress: false)
+                        .clipShape(.rect(cornerRadius: 12))
+                        .padding(6)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if selected {
+                        RoundedRectangle(cornerRadius: 16)
+                            .strokeBorder(PlazaPalette.primary, lineWidth: 2)
+                            .padding(2)
+                        PlazaIcon(glyph: .send, size: 14)
+                            .foregroundStyle(.white)
+                            .frame(width: 26, height: 26)
+                            .background(PlazaPalette.primary, in: .circle)
+                            .padding(10)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(l10n.t(selected ? .commentSend : .commentStamps))
+        .disabled(isPosting)
+    }
+
+    private func emojiTab(_ label: String, isStamp: Bool) -> some View {
+        Button {
+            stampTab = isStamp
+        } label: {
+            Text(label)
+                .font(.system(size: 13, weight: stampTab == isStamp ? .bold : .regular))
+                .foregroundStyle(stampTab == isStamp ? Theme.v3Text1 : Theme.v3Text2)
+                .padding(.horizontal, 16)
+                .frame(height: 48)
+        }
+    }
+
+    private func loadStamps() async {
+        stampError = nil
+        do {
+            stamps = try await CommentStampCatalog.shared.load()
+        } catch {
+            if !Task.isCancelled { stampError = error.localizedDescription }
+        }
+    }
+
+    private func send(stampID: Int64? = nil) async {
+        guard !isPosting else { return }
+        isPosting = true
+        defer { isPosting = false }
+        let reply = replyTarget
+        let sentDraft = draft
+        if await vm.post(
+            stampID == nil ? sentDraft : "", stampID: stampID, parentId: reply?.threadID
+        ) {
+            if stampID == nil, draft == sentDraft { draft = "" }
+            if replyTarget?.comment.id == reply?.comment.id {
+                replyTarget = nil
+                showEmojiPanel = false
+                inputFocused = false
+            }
+        }
+    }
+
+}
+
+struct WorkCommentsSheet: View {
+    let target: AppRoute.CommentTarget
+    @State private var path = NavigationPath()
+    @Environment(AuthViewModel.self) private var auth: AuthViewModel?
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            if let auth {
+                CommentsView(target: target)
+                    .registerRoutes(auth: auth)
+                    .environment(\.pushRoute, RoutePusher { path.append($0) })
+            } else {
+                CommentsView(target: target)
+                    .navigationDestination(for: AppRoute.self) { route in
+                        if case .userProfile(let id) = route {
+                            UserProfileView(userId: id)
+                        }
+                    }
+            }
+        }
+        .presentationDetents([.large])
+    }
+}
+
+private struct CommentSendButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+private actor CommentStampCatalog {
+    static let shared = CommentStampCatalog()
+    private var stamps: [CommentItem.CommentStamp] = []
+
+    func load() async throws -> [CommentItem.CommentStamp] {
+        if !stamps.isEmpty { return stamps }
+        let api = PixivAPI.make(tokenProvider: AuthTokenProvider.shared)
+        stamps = try await api.commentStamps().filter { $0.stampId != nil }
+        return stamps
+    }
+}
+
+@MainActor
+private enum CommentEmoji {
+    // Pixiv-Shaft Emoji.java order, matching the bundled atlas.
+    static let codes = [
+        "normal", "surprise", "serious", "heaven", "happy", "excited", "sing", "cry",
+        "normal2", "shame2", "love2", "interesting2", "blush2", "fire2", "angry2", "shine2", "panic2",
+        "normal3", "satisfaction3", "surprise3", "smile3", "shock3", "gaze3", "wink3", "happy3", "excited3", "love3",
+        "normal4", "surprise4", "serious4", "love4", "shine4", "sweat4", "shame4", "sleep4",
+        "heart", "teardrop", "star"
+    ]
+    private static let atlasColumns = 8
+    private static let tile: CGFloat = 57
+    private static let tiles: [String: CGImage] = {
+        guard let atlas = UIImage(named: "pixiv-comment-emoji")?.cgImage else { return [:] }
+        var images: [String: CGImage] = [:]
+        for (index, code) in codes.enumerated() {
+            let rect = CGRect(x: CGFloat(index % atlasColumns) * tile,
+                              y: CGFloat(index / atlasColumns) * tile, width: tile, height: tile)
+            images[code] = atlas.cropping(to: rect)
+        }
+        return images
+    }()
+    private static let token = #/\(([a-z][a-z0-9]*)\)/#
+
+    static func image(for code: String, size: CGFloat) -> UIImage? {
+        tiles[code].map { UIImage(cgImage: $0, scale: tile / size, orientation: .up) }
+    }
+
+    static func text(_ string: String, size: CGFloat) -> Text {
+        guard string.contains("(") else { return Text(verbatim: string) }
+        var text = Text("")
+        var start = string.startIndex
+        for match in string.matches(of: token) {
+            guard let image = image(for: String(match.1), size: size) else { continue }
+            let prefix = Text(verbatim: String(string[start..<match.range.lowerBound]))
+            text = Text("\(text)\(prefix)\(Image(uiImage: image))")
+            start = match.range.upperBound
+        }
+        let suffix = Text(verbatim: String(string[start...]))
+        return Text("\(text)\(suffix)")
+    }
+}
+
+struct V3CommentDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(Color(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 38 / 255, darkAlpha: 38 / 255))
+            .frame(height: 0.5)
+            .accessibilityHidden(true)
+    }
+}
+
+enum V3CommentRowStyle {
+    case main, reply, preview
+
+    var avatar: CGFloat {
+        switch self {
+        case .main: return 42
+        case .reply: return 28
+        case .preview: return 32
+        }
+    }
+
+    var avatarGap: CGFloat { self == .main ? 12 : 10 }
+    var bodyGap: CGFloat { self == .main ? 8 : 6 }
+    var inset: CGFloat { self == .main ? 16 : self == .reply ? 4 : 12 }
+    var verticalInset: CGFloat { self == .main ? 14 : self == .reply ? 10 : 12 }
+    var nameSize: CGFloat { self == .main ? 15 : self == .reply ? 13.5 : 13 }
+    var bodySize: CGFloat { self == .main ? 15 : self == .reply ? 14 : 13 }
+    var dateSize: CGFloat { self == .reply ? 10.5 : 11 }
+    var stampSize: CGFloat { self == .main ? 96 : self == .reply ? 76 : 64 }
+    var stampRadius: CGFloat { self == .main ? 18 : self == .reply ? 14 : 12 }
+
+    func text(_ string: String, color: Color) -> some View {
+        V3CommentText(value: string, size: bodySize, spacing: self == .main ? 0.35 : 0.30, color: color)
+    }
+}
+
+private struct V3CommentText: View {
+    let value: String
+    let size: CGFloat
+    let spacing: CGFloat
+    let color: Color
+    @ScaledMetric private var scale: CGFloat = 1
+
+    var body: some View {
+        CommentEmoji.text(value, size: size * scale)
+            .font(.system(size: size * scale))
+            .tracking(size * scale * 0.01)
+            .lineSpacing(size * scale * spacing)
+            .foregroundStyle(color)
+            .padding(.vertical, 1.5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct V3CommentRow<Details: View>: View {
+    let comment: CommentItem
+    let isAuthor: Bool
+    let style: V3CommentRowStyle
+    @ViewBuilder let details: () -> Details
+    @Environment(OnboardingStore.self) private var l10n
+    @ScaledMetric private var scale: CGFloat = 1
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: style.bodyGap) {
+            HStack(spacing: 8) {
+                if style != .preview, let user = comment.user {
+                    NavigationLink(value: AppRoute.userProfile(user.id)) { identity }
+                        .buttonStyle(.plain)
+                } else {
+                    identity
+                }
+                if let date = comment.date, !date.isEmpty {
+                    Text(String(date.prefix(16)).replacingOccurrences(of: "T", with: "  "))
+                        .font(.system(size: style.dateSize * scale))
+                        .tracking(style.dateSize * scale * 0.02)
+                        .foregroundStyle(Theme.v3Text3)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 0) {
+                if let stamp = comment.stamp?.stampUrl.flatMap(URL.init(string:)) {
+                    PixivAsyncImage(url: stamp, contentMode: .fit, showsProgress: false)
+                        .frame(width: style.stampSize, height: style.stampSize)
+                        .clipShape(.rect(cornerRadius: style.stampRadius))
+                } else {
+                    style.text(comment.comment ?? "", color: style == .main ? Theme.v3Text1 : Theme.v3Text2)
+                }
+                details()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, style.avatar + style.avatarGap)
+        }
+        .padding(.horizontal, style.inset)
+        .padding(.vertical, style.verticalInset)
+        .contentShape(Rectangle())
+    }
+
+    private var identity: some View {
+        HStack(spacing: 0) {
+            PixivAsyncImage(url: avatarURL, showsProgress: false)
+                .frame(width: style.avatar, height: style.avatar)
+                .clipShape(.circle)
+                .overlay {
+                    Circle().strokeBorder(isAuthor ? PlazaPalette.accent : Theme.v3Border2,
+                                          lineWidth: style == .main ? 2 : 1.5)
+                }
+                .padding(.trailing, style.avatarGap)
+
+            if isAuthor {
+                Text(l10n.t(.artworkV3AuthorBadge))
+                    .font(.system(size: (style == .main ? 10 : 9) * scale, weight: .bold))
+                    .tracking(0.2)
+                    .foregroundStyle(PlazaPalette.accent)
+                    .padding(.horizontal, style == .main ? 7 : 6)
+                    .padding(.vertical, style == .main ? 2 : 1.5)
+                    .background(PlazaPalette.primary.opacity(0.15), in: .rect(cornerRadius: 6))
+                    .padding(.trailing, style == .main ? 7 : 6)
+                    .fixedSize()
+            }
+
+            Text(comment.user?.name ?? "")
+                .font(.montserratSemiBold(style.nameSize))
+                .tracking(-style.nameSize * 0.01)
+                .foregroundStyle(Theme.v3Text1)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var avatarURL: URL? {
+        (comment.user?.profileImageUrls?.medium ?? comment.user?.profileImageUrls?.px170x170)
             .flatMap(URL.init(string:))
+    }
+}
+
+struct V3CommentSkeletons: View {
+    let style: V3CommentRowStyle
+    let count: Int
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<count, id: \.self) { index in
+                VStack(alignment: .leading, spacing: style.bodyGap) {
+                    HStack(spacing: style.avatarGap) {
+                        SkeletonShape(corner: style.avatar / 2).frame(width: style.avatar, height: style.avatar)
+                        SkeletonShape(corner: 4).frame(width: 96, height: style.nameSize)
+                        Spacer()
+                        SkeletonShape(corner: 4).frame(width: style == .preview ? 76 : 90, height: style.dateSize)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        SkeletonShape(corner: 4).frame(height: style.bodySize)
+                        SkeletonShape(corner: 4).frame(width: 130, height: style.bodySize)
+                        if style == .main {
+                            SkeletonShape(corner: 16).frame(width: 67, height: 32)
+                        }
+                    }
+                    .padding(.leading, style.avatar + style.avatarGap)
+                }
+                .padding(.horizontal, style.inset)
+                .padding(.vertical, style.verticalInset)
+                if index < count - 1 { V3CommentDivider() }
+            }
+        }
+        .shimmering()
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+}
+
+struct V3CommentPreviewRows: View {
+    let comments: ArraySlice<CommentItem>
+    let authorID: Int64?
+    var onTranslate: ((String) -> Void)?
+    @Environment(OnboardingStore.self) private var l10n
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(comments) { comment in
+                if comment.id != comments.first?.id { V3CommentDivider() }
+                V3CommentRow(comment: comment, isAuthor: authorID != nil && comment.user?.id == authorID, style: .preview) {}
+                    .contextMenu {
+                        if let text = comment.comment, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Button {
+                                UIPasteboard.general.string = text
+                            } label: { Label(l10n.t(.artworkV3CopyComment), systemImage: "doc.on.doc") }
+                            if let onTranslate {
+                                Button { onTranslate(text) } label: {
+                                    Label(l10n.t(.artworkV3Translate), systemImage: "character.bubble")
+                                }
+                            }
+                        }
+                        if let uid = comment.user?.id {
+                            NavigationLink(value: AppRoute.userProfile(uid)) {
+                                Label(l10n.t(.artworkV3ViewUser), systemImage: "person.crop.circle")
+                            }
+                        }
+                    }
+            }
+        }
     }
 }
 

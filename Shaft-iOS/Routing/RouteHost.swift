@@ -276,5 +276,6 @@ struct RouteHost: ViewModifier {
 extension View {
     func registerRoutes(auth: AuthViewModel) -> some View {
         modifier(RouteHost(auth: auth))
+            .environment(auth)
     }
 }

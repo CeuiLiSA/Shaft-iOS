@@ -123,8 +123,14 @@ enum AppRoute: Hashable, Codable, Sendable {
     case chatThread(peerUid: Int64?, title: String?)
 
     enum CommentTarget: Hashable, Codable, Sendable {
-        case illust(Int64)
-        case novel(Int64)
+        case illust(Int64, authorID: Int64? = nil)
+        case novel(Int64, authorID: Int64? = nil)
+
+        var authorID: Int64? {
+            switch self {
+            case .illust(_, let authorID), .novel(_, let authorID): return authorID
+            }
+        }
     }
 }
 

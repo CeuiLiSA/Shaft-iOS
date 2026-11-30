@@ -54,6 +54,7 @@ private struct NoteEditorContext: Identifiable {
 
 private enum ReaderSheet: Identifiable {
     case settings, chapters, bookmarks, annotations, searchHits, series, export
+    case comments
     case note(NoteEditorContext)
     case share(URL)
     case illust(Int64)
@@ -67,6 +68,7 @@ private enum ReaderSheet: Identifiable {
         case .searchHits: return "searchHits"
         case .series: return "series"
         case .export: return "export"
+        case .comments: return "comments"
         case .note(let ctx): return "note-\(ctx.id)"
         case .share(let url): return "share-\(url.lastPathComponent)"
         case .illust(let id): return "illust-\(id)"
@@ -391,6 +393,9 @@ private struct NovelReaderV3Screen: View {
         if let showDetails {
             Button(l10n.t(.detailArtworkDetails)) { showDetails(novelId) }
         }
+        if novelId > 0 {
+            Button(l10n.t(.viewAllComments)) { activeSheet = .comments }
+        }
         // Upstream `addReaderMenuItems`: 全文翻译 first, then the TTS entries lead the reader's own items.
         bodyTranslationButtons
         Button(l10n.t(ttsMenuLabel)) { handleTtsAction() }
@@ -669,6 +674,8 @@ private struct NovelReaderV3Screen: View {
             NavigationStack {
                 IllustDetailView(illustId: illustId)
             }
+        case .comments:
+            WorkCommentsSheet(target: .novel(novelId, authorID: vm.novel?.user?.id))
         }
     }
 

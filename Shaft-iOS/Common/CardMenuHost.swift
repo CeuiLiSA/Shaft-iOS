@@ -131,7 +131,7 @@ struct IllustCardMenuItems: View {
             Label(l10n.t(.artworkV3MuteSettings), systemImage: "gearshape")
         }
         Button {
-            coordinator?.commentTarget = .illust(illust.id)
+            coordinator?.commentTarget = .illust(illust.id, authorID: illust.user?.id)
         } label: {
             Label(l10n.t(.cardViewComments), systemImage: "bubble.left")
         }
@@ -213,7 +213,7 @@ struct NovelCardMenuItems: View {
             }
         }
         Button {
-            coordinator?.commentTarget = .novel(novel.id)
+            coordinator?.commentTarget = .novel(novel.id, authorID: novel.user?.id)
         } label: {
             Label(l10n.t(.cardViewComments), systemImage: "bubble.left")
         }

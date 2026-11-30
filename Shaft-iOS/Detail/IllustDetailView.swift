@@ -1573,7 +1573,7 @@ private struct V3DetailPanel: View {
 
 /// `section_v3_comments.xml` — the "COMMENTS · see more" header, the
 /// "留下你的评论吧" entry pill that raises the composer, then at most three
-/// preview cards (or the spinner / empty / #592 failure text).
+/// preview rows (or the loading, empty, or failure state).
 private struct V3CommentsSection: View {
     let vm: IllustDetailViewModel
     let illustId: Int64
@@ -1589,13 +1589,14 @@ private struct V3CommentsSection: View {
                 Spacer(minLength: 0)
                 // `comments_more` sits on the right unconditionally — the full
                 // list stays reachable even from the empty state.
-                NavigationLink(value: AppRoute.comments(target: .illust(illustId))) {
+                NavigationLink(value: AppRoute.comments(target: .illust(illustId, authorID: illustAuthorId))) {
                     Text(l10n.t(.detailSeeMore))
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.v3TextAccent)
                 }
                 .buttonStyle(.plain)
             }
+            .padding(.horizontal, 12)
             .padding(.bottom, 14)
 
             // `add_comment_entry`: a fake input capsule on the settings-card
@@ -1615,15 +1616,12 @@ private struct V3CommentsSection: View {
                 .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.v3CardHairline, lineWidth: 1))
             }
             .buttonStyle(.plain)
+            .padding(.horizontal, 12)
             .padding(.bottom, 14)
 
             let comments = CommentSpamFilter.visible(vm.comments)
             if !vm.commentsLoaded {
-                ProgressView()
-                    .controlSize(.large)            // 36dp indeterminate
-                    .tint(Theme.v3Text3)            // indeterminateTint=v3_text_3
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 50)
+                V3CommentSkeletons(style: .preview, count: 3)
             } else if comments.isEmpty {
                 // One label carries both states: "还没有评论" on a successful
                 // empty read, the server message on a conclusive failure (#592).
@@ -1631,112 +1629,19 @@ private struct V3CommentsSection: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.v3Text3)
                     .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
                     .padding(.vertical, 48)
                     .frame(maxWidth: .infinity, minHeight: 160)
             } else {
-                VStack(spacing: 8) {
-                    ForEach(comments.prefix(3)) { comment in
-                        V3CommentPreviewCard(
-                            comment: comment,
-                            isAuthor: comment.user?.id == illustAuthorId,
-                            onTranslate: onTranslate
-                        )
-                    }
-                }
+                V3CommentPreviewRows(
+                    comments: comments.prefix(3), authorID: illustAuthorId, onTranslate: onTranslate
+                )
             }
         }
-        .padding(.horizontal, 12)
         .padding(.bottom, 18)
         .onScrolledIntoView { Task { await vm.loadCommentsIfNeeded() } }
     }
 
-}
-
-/// `cell_comment_preview.xml` — a `v3_surface_2` r=14 card: 32dp ringed avatar,
-/// optional "作者" badge, name, relative time, then the body (text or a 64dp
-/// sticker). Long-press opens copy / translate / view-user, exactly the rows
-/// upstream builds with `showV3Menu("PreviewCommentMenu")`.
-private struct V3CommentPreviewCard: View {
-    let comment: CommentItem
-    let isAuthor: Bool
-    var onTranslate: (String) -> Void
-    @Environment(OnboardingStore.self) private var l10n
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                PixivAsyncImage(url: avatarURL, showsProgress: false)
-                    .frame(width: 32, height: 32)
-                    .clipShape(.circle)
-                    .overlay(Circle().strokeBorder(isAuthor ? Theme.v3TextAccent : Theme.v3Border2, lineWidth: 1.5))
-                    .padding(.trailing, 10)
-                if isAuthor {
-                    Text(l10n.t(.artworkV3AuthorBadge))
-                        .font(.system(size: 9, weight: .bold))
-                        .tracking(0.18)
-                        .foregroundStyle(Theme.v3TextAccent)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(Theme.brand.opacity(0.15), in: .rect(cornerRadius: 6))
-                        .padding(.trailing, 6)
-                }
-                Text(comment.user?.name ?? "")
-                    .font(.montserratSemiBold(13))
-                    .tracking(-0.13)
-                    .foregroundStyle(Theme.v3Text1)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                Text(V3Date.relative(comment.date))
-                    .font(.system(size: 11))
-                    .tracking(0.22)
-                    .foregroundStyle(Theme.v3Text3)
-                    .lineLimit(1)
-            }
-
-            Group {
-                if let stamp = comment.stamp?.stampUrl.flatMap(URL.init(string:)) {
-                    // `RoundImageView` scaleType=fitCenter — a non-square
-                    // sticker must letterbox, not centre-crop.
-                    PixivAsyncImage(url: stamp, contentMode: .fit, showsProgress: false)
-                        .frame(width: 64, height: 64)
-                        .clipShape(.rect(cornerRadius: 12))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    Text(comment.comment ?? "")
-                        .font(.system(size: 13))
-                        .tracking(0.13)
-                        .lineSpacing(13 * 0.3)
-                        .foregroundStyle(Theme.v3Text2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            .padding(.leading, 42)
-            .padding(.top, 6)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Theme.v3Surface2, in: .rect(cornerRadius: 14))
-        .contextMenu {
-            if let text = comment.comment, !text.trimmingCharacters(in: .whitespaces).isEmpty {
-                Button {
-                    UIPasteboard.general.string = text
-                } label: { Label(l10n.t(.artworkV3CopyComment), systemImage: "doc.on.doc") }
-                Button {
-                    onTranslate(text)
-                } label: { Label(l10n.t(.artworkV3Translate), systemImage: "character.bubble") }
-            }
-            if let uid = comment.user?.id {
-                NavigationLink(value: AppRoute.userProfile(uid)) {
-                    Label(l10n.t(.artworkV3ViewUser), systemImage: "person.crop.circle")
-                }
-            }
-        }
-    }
-
-    private var avatarURL: URL? {
-        (comment.user?.profileImageUrls?.medium ?? comment.user?.profileImageUrls?.px170x170)
-            .flatMap(URL.init(string:))
-    }
 }
 
 /// `section_v3_author_works.xml` — the label + "see more", then a full-bleed

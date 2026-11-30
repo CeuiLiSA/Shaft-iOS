@@ -399,9 +399,7 @@ private struct ComicReaderScreen: View {
                 openReader(target)
             }
         case .comments:
-            NavigationStack {
-                CommentsView(target: .illust(illustId))
-            }
+            WorkCommentsSheet(target: .illust(illustId, authorID: vm.illust?.user?.id))
         case .share(let url):
             ComicShareSheet(items: [url])
         }

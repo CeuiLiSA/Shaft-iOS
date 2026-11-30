@@ -423,23 +423,34 @@ actor PixivAPI {
     }
 
     @discardableResult
-    func postIllustComment(_ illustId: Int64, comment: String, parentId: Int64? = nil) async throws -> EmptyResponse {
+    func postIllustComment(
+        _ illustId: Int64, comment: String, parentId: Int64? = nil, stampID: Int64? = nil
+    ) async throws -> PostedCommentResponse {
         var form: [String: String] = [
             "illust_id": "\(illustId)",
             "comment": comment,
         ]
         if let parentId { form["parent_comment_id"] = "\(parentId)" }
+        if let stampID { form["stamp_id"] = "\(stampID)" }
         return try await post(path: "/v1/illust/comment/add", form: form)
     }
 
     @discardableResult
-    func postNovelComment(_ novelId: Int64, comment: String, parentId: Int64? = nil) async throws -> EmptyResponse {
+    func postNovelComment(
+        _ novelId: Int64, comment: String, parentId: Int64? = nil, stampID: Int64? = nil
+    ) async throws -> PostedCommentResponse {
         var form: [String: String] = [
             "novel_id": "\(novelId)",
             "comment": comment,
         ]
         if let parentId { form["parent_comment_id"] = "\(parentId)" }
+        if let stampID { form["stamp_id"] = "\(stampID)" }
         return try await post(path: "/v1/novel/comment/add", form: form)
+    }
+
+    func commentStamps() async throws -> [CommentItem.CommentStamp] {
+        let response: CommentStampsResponse = try await get(path: "/v1/stamps")
+        return response.stamps
     }
 
     /// Delete one of the signed-in user's own comments. `type` is `illust` or
@@ -783,7 +794,10 @@ actor PixivAPI {
         guard (200..<300).contains(http.statusCode) else {
             throw APIError.http(code: http.statusCode, body: String(data: data, encoding: .utf8) ?? "")
         }
-        if data.isEmpty, let empty = EmptyResponse() as? T { return empty }
+        if data.isEmpty {
+            if let empty = EmptyResponse() as? T { return empty }
+            if let posted = PostedCommentResponse() as? T { return posted }
+        }
         do { return try JSONDecoder().decode(T.self, from: data) }
         catch { throw APIError.decoding(String(describing: error)) }
     }

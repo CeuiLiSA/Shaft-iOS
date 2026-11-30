@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import UIKit
 import SQLite3
 @testable import Shaft_iOS
@@ -66,6 +67,97 @@ final class SettingsPortRegressionTests: XCTestCase {
         XCTAssertEqual(CommentSpamFilter.visible(model.comments).map(\.id), [2])
     }
 
+    func testCommentPostingAcceptsLegacyEmptySuccessAndReturnedComment() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [CommentWriteFixture.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let api = PixivAPI(tokenProvider: CommentFixtureTokenProvider(), session: session)
+
+        let novel = try await api.postNovelComment(123, comment: "A comment")
+        XCTAssertNil(novel.comment)
+        let artwork = try await api.postIllustComment(456, comment: "", stampID: 1)
+        XCTAssertEqual(artwork.comment?.id, 321)
+    }
+
+    @MainActor
+    func testWorkCommentsAndPreviewDrawFullWidthSeparators() async throws {
+        let fixture = try decodeComments(#"""
+        {"comments":[
+          {"id":1,"comment":"The details in this illustration are wonderful. (star)","date":"2026-11-29T15:28:00+09:00","user":{"id":10,"name":"Kirari"},"has_replies":true},
+          {"id":2,"comment":"很喜欢这幅画的光影！","date":"2026-11-28T20:03:00+09:00","user":{"id":20,"name":"月白"},"has_replies":true},
+          {"id":3,"comment":"ありがとうございます！","date":"2026-11-27T13:45:00+09:00","user":{"id":30,"name":"Minato"}}
+        ]}
+        """#)
+        let target = AppRoute.CommentTarget.novel(123, authorID: 10)
+        let model = CommentsViewModel(target: target) { _ in fixture }
+        model.comments = fixture.comments
+        model.loadedReplies = [2]
+        model.replies[2] = Array(fixture.comments.suffix(1))
+
+        let language = OnboardingStore()
+        language.chosenTag = "zh-Hans"
+        for dark in [false, true] {
+            try await assertCommentSeparators(
+                NavigationStack { CommentsView(model: model) }.environment(language),
+                name: "work-comments", dark: dark
+            )
+            try await assertCommentSeparators(
+                V3CommentPreviewRows(comments: fixture.comments[...], authorID: 10)
+                    .background(Theme.v3Bg)
+                    .environment(language),
+                name: "work-comment-preview", dark: dark
+            )
+        }
+    }
+
+    @MainActor
+    private func assertCommentSeparators<Content: View>(_ content: Content, name: String, dark: Bool) async throws {
+        let bounds = CGRect(x: 0, y: 0, width: 414, height: 852)
+        let host = UIHostingController(rootView: content
+            .frame(width: bounds.width, height: bounds.height, alignment: .top)
+            .background(Theme.v3Bg)
+            .environment(\.colorScheme, dark ? .dark : .light)
+            .ignoresSafeArea())
+        host.overrideUserInterfaceStyle = dark ? .dark : .light
+        let window = UIWindow(frame: bounds)
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(300))
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        let screenshot = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
+            host.view.drawHierarchy(in: bounds, afterScreenUpdates: true)
+        }
+        let attachment = XCTAttachment(data: try XCTUnwrap(screenshot.pngData()), uniformTypeIdentifier: "public.png")
+        attachment.name = "\(name)-\(dark ? "dark" : "light")"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        let image = try XCTUnwrap(screenshot.cgImage)
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+            bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let pixels = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        // SwiftUI can split a half-point line across two pixels at fractional row positions.
+        let dividerRange = dark ? 22...56 : 202...236
+        let matchingRows = (0..<image.height).filter { y in
+            let left = (y * image.width) * 4
+            let right = left + (image.width - 1) * 4
+            let middle = left + (image.width / 2) * 4
+            return [left, middle, right].allSatisfy { offset in
+                dividerRange.contains(Int(pixels[offset])) &&
+                    abs(Int(pixels[offset]) - Int(pixels[offset + 2])) <= 6
+            }
+        }
+        XCTAssertGreaterThanOrEqual(matchingRows.count, 2, "Expected dividers from edge to edge")
+    }
+
     @MainActor
     func testNovelLimitsRejectOutOfRangeThresholdsAndLeaveSharedMuteUnchanged() throws {
         let decoder = JSONDecoder()
@@ -109,6 +201,40 @@ final class SettingsPortRegressionTests: XCTestCase {
     private func decodeComments(_ json: String) throws -> CommentsResponse {
         try JSONDecoder().decode(CommentsResponse.self, from: Data(json.utf8))
     }
+}
+
+private struct CommentFixtureTokenProvider: PixivTokenProvider {
+    func currentAccessToken() async -> String? { "comment-fixture" }
+    func refreshAccessToken() async -> String? { nil }
+}
+
+private final class CommentWriteFixture: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        let status: Int
+        switch url.path {
+        case "/v1/novel/comment/add": status = 204
+        case "/v1/illust/comment/add": status = 200
+        default: status = 404
+        }
+        guard let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        if status == 200 {
+            client?.urlProtocol(self, didLoad: Data(#"{"comment":{"id":321,"stamp":{"stamp_id":1}}}"#.utf8))
+        }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
 
 /// Pure-logic checks for the 2026-09 Android sync (TTS text, following-mirror

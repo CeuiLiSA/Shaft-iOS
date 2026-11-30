@@ -372,6 +372,26 @@ struct CommentsResponse: Codable, Sendable {
     }
 }
 
+struct PostedCommentResponse: Decodable, Sendable {
+    let comment: CommentItem?
+
+    init(comment: CommentItem? = nil) {
+        self.comment = comment
+    }
+
+    init(from decoder: Decoder) throws {
+        // Older responses can confirm the write without a usable comment.
+        let container = try? decoder.container(keyedBy: CodingKeys.self)
+        comment = try? container?.decode(CommentItem.self, forKey: .comment)
+    }
+
+    private enum CodingKeys: String, CodingKey { case comment }
+}
+
+struct CommentStampsResponse: Decodable, Sendable {
+    let stamps: [CommentItem.CommentStamp]
+}
+
 struct Novel: Codable, Hashable, Sendable, Identifiable {
     let id: Int64
     let title: String?

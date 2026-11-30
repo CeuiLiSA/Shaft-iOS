@@ -11,6 +11,7 @@ final class NovelDetailViewModel {
     /// regex replacement and must not run per body evaluation.
     private(set) var captionPlain: String = ""
     var comments: [CommentItem] = []
+    var commentsLoaded = false
     var totalComments: Int?
     var isLoading = false
     var errorMessage: String?
@@ -51,8 +52,10 @@ final class NovelDetailViewModel {
 
     private func loadComments() async {
         let resp = try? await api.novelComments(novelId)
+        guard !Task.isCancelled else { return }
         comments = resp?.comments ?? []
         totalComments = resp?.totalComments
+        commentsLoaded = true
     }
 
     func toggleBookmark(restrict: String? = nil) async {
@@ -247,17 +250,33 @@ struct NovelDetailView: View {
                             .padding(.horizontal, 16)
                         }
 
-                        let comments = CommentSpamFilter.visible(vm.comments)
-                        if !vm.comments.isEmpty {
-                            SectionLabel(title: l10n.t(.commentsTitle))
-                                .padding(.horizontal, 16)
-                            VStack(spacing: 12) {
-                                ForEach(comments.prefix(5)) { CommentRowMin(comment: $0) }
-                                NavigationLink(value: AppRoute.comments(target: .novel(novelId))) {
-                                    Text(l10n.t(.viewAllComments)).font(.footnote).foregroundStyle(.tint)
+                        VStack(alignment: .leading, spacing: 0) {
+                            HStack {
+                                Text(l10n.t(.commentsTitle).uppercased())
+                                    .font(.system(size: 12, weight: .bold))
+                                    .tracking(1.44)
+                                    .foregroundStyle(Theme.v3Text3)
+                                Spacer()
+                                NavigationLink(value: AppRoute.comments(target: .novel(novelId, authorID: novel.user?.id))) {
+                                    Text(l10n.t(.detailSeeMore))
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(PlazaPalette.accent)
                                 }
+                                .buttonStyle(.plain)
                             }
-                            .padding(.horizontal, 16)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 14)
+                            let comments = CommentSpamFilter.visible(vm.comments)
+                            if !vm.commentsLoaded {
+                                V3CommentSkeletons(style: .preview, count: 3)
+                            } else if comments.isEmpty {
+                                Text(l10n.t(.artworkV3NoCommentsYet))
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Theme.v3Text3)
+                                    .frame(maxWidth: .infinity, minHeight: 160)
+                            } else {
+                                V3CommentPreviewRows(comments: comments.prefix(3), authorID: novel.user?.id)
+                            }
                         }
 
                     } else if vm.isLoading {
@@ -489,26 +508,4 @@ private struct NovelHero: View {
 private struct NovelScrollOffsetKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {}
-}
-
-private struct CommentRowMin: View {
-    let comment: CommentItem
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            PixivAsyncImage(url: avatarURL)
-                .frame(width: 32, height: 32)
-                .clipShape(.circle)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(comment.user?.name ?? "").font(.caption.bold())
-                Text(comment.comment ?? "").font(.caption)
-            }
-            Spacer()
-        }
-    }
-
-    private var avatarURL: URL? {
-        (comment.user?.profileImageUrls?.medium ?? comment.user?.profileImageUrls?.px170x170)
-            .flatMap(URL.init(string:))
-    }
 }
