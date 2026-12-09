@@ -29,9 +29,13 @@
 
 | Android 列表基准 | iOS 同内容渲染 |
 | --- | --- |
-| ![Android 列表](android-reference/feed-light.png) | ![iOS 列表](screenshots/feed-390-light.png) |
+| ![Android 列表](android-reference/feed-light.webp) | ![iOS 列表](screenshots/feed-390-light.webp) |
 
-[iOS 完整列表](screenshots/timeline-390-light.png) · [深色详情](screenshots/detail-390-dark.png) · [发帖含照片](screenshots/compose-filled-390-light.png) · [320 宽大字号](screenshots/compose-320-large-dark.png)
+[iOS 完整列表](screenshots/timeline-390-light.webp) · [深色详情](screenshots/detail-390-dark.webp) · [发帖含照片](screenshots/compose-filled-390-light.webp) · [320 宽大字号](screenshots/compose-320-large-dark.webp)
+
+[iPhone 15 Pro Max 真机上的广场列表（白天模式）](screenshots/iphone15-pro-max-plaza.webp)
+
+广场列表的空态在话题栏下方居中。可查看 iPhone 模拟器的[浅色回归截图](screenshots/timeline-empty-light.webp)和[深色大字回归截图](screenshots/timeline-empty-dark-large.webp)。
 
 这些截图用于逐项视觉核对，**没有把跨平台整屏像素差为零作为已通过结论**：系统中文字体与 emoji、状态栏、键盘、相册选择器仍由 iOS 绘制。Android 离屏 `Canvas` 截图不能完整呈现 `clipToOutline`，基准中的方形图片在真实页面上有圆角；iOS 按源代码保留圆角。Android 发帖截图使用粉色主题，iOS 对照使用默认紫色主题。
 
@@ -50,7 +54,7 @@
 
 ## 验证与复现
 
-2026-09-18 在原目录完成最终验证：iPhone 17 Pro / iOS Simulator 26.5，**26/26 通过、0 失败、0 跳过**（20 项逻辑测试、1 项渲染测试、5 项入口与草稿 UI 测试）。最终结果包保留于 `/tmp/shaft-plaza-integrated-20260918.xcresult`。本目录保存 14 张渲染截图及 [实际草稿输入截图](screenshots/plaza-draft-interaction.png)。`git diff --check` 通过。
+2026-09-18 在原目录完成最终验证：iPhone 17 Pro / iOS Simulator 26.5，**26/26 通过、0 失败、0 跳过**（20 项逻辑测试、1 项渲染测试、5 项入口与草稿 UI 测试）。最终结果包保留于 `/tmp/shaft-plaza-integrated-20260918.xcresult`。本目录保留手机渲染截图及 [模拟器草稿输入截图](screenshots/plaza-draft-interaction.webp)。`git diff --check` 通过。
 
 ```sh
 xcodebuild -project Shaft-iOS.xcodeproj -scheme Shaft-iOS \
@@ -73,7 +77,7 @@ python3 scripts/sync-plaza-strings.py /path/to/Pixiv-Shaft
 python3 scripts/sync-plaza-icons.py /path/to/Pixiv-Shaft
 ```
 
-Android 对照图来自 `PlazaFigmaRenderTest` 与 `PlazaComposeRenderTest`。iOS 截图包括列表 / 详情深浅色，320/390/768 宽发帖，已填写标题正文与照片、评论、字体放大和空态 / 错误态。截图是视觉审核产物，不是自动逐像素断言；模拟接口测试不能替代真实账号的线上发帖验收。
+Android 对照图来自 `PlazaFigmaRenderTest` 与 `PlazaComposeRenderTest`。iOS 截图包括列表和详情的深浅主题、320pt 和 390pt 宽发帖、已填写标题正文与照片、评论、字体放大和空态或错误态。这些图片用于核对视觉和交互，模拟接口测试与真实账号线上发帖分别验收。
 
 ## 与另一 session 协作
 

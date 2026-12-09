@@ -58,7 +58,7 @@ xcodebuild -project Shaft-iOS.xcodeproj -scheme Shaft-iOS \
   -parallel-testing-enabled NO -only-testing:Shaft-iOSTests test
 ```
 
-测试覆盖备份互通 / 完整性 / 凭据白名单 / 设备保留规则、锁屏前后台时限和取消、下载模式 / 页数恢复 / 过期任务回调、真实 URLSession 断流与取消、DAV XML / 重定向 / 上传字节，以及深浅主题、320pt 窄屏、俄文大字号和 768pt 平板宽度渲染。移植初验 141 项通过；上线前 review 补充 4 项回归测试后，完整测试为 **145 项通过，0 失败**，其中本轮新增 57 项。`test` 构建及 `git diff --check` 均通过；保留 17 张页面截图。
+测试覆盖备份互通 / 完整性 / 凭据白名单 / 设备保留规则、锁屏前后台时限和取消、下载模式 / 页数恢复 / 过期任务回调、真实 URLSession 断流与取消、DAV XML / 重定向 / 上传字节，以及深浅主题、320pt 窄屏、俄文大字号和 768pt 平板宽度渲染。移植初验 141 项通过；上线前 review 补充 4 项回归测试后，完整测试为 **145 项通过，0 失败**，其中本轮新增 57 项。`test` 构建及 `git diff --check` 均通过。文档保留手机页面截图。
 
 上线前 review 修正了四条具体路径：
 
@@ -67,7 +67,7 @@ xcodebuild -project Shaft-iOS.xcodeproj -scheme Shaft-iOS \
 - 动图在相册提交期间暂停，提交成功后仍记住完成页数；继续和重启只补完成记录，不重复编码和保存。
 - 代理以 HTTP 200 返回错误页面时，解码失败会移除对应的坏缓存；下一次访问可重新请求。磁盘读写及条件失效在串行 actor 中执行，过期解码不会删除后来成功写入的字节。
 
-截图保留于 [screenshots](screenshots)：[布局选择器](screenshots/layouts-390-light.png)、[俄文大字号布局](screenshots/layouts-320-russian-large.png)、[WebDAV](screenshots/webdav-390-dark.png)、[豁免启停](screenshots/ai-exempt-states-320-russian-large.png)、[应用锁](screenshots/lock-320-light.png)。
+截图保留于 [screenshots](screenshots)：[布局选择器](screenshots/layouts-390-light.webp)、[俄文大字号布局](screenshots/layouts-320-russian-large.webp)、[WebDAV](screenshots/webdav-390-dark.webp)、[豁免启停](screenshots/ai-exempt-states-320-russian-large.webp)、[应用锁](screenshots/lock-320-light.webp)。
 
 同步脚本分别负责 Android 文案、共同设置白名单和 Xcode 文件注册：
 

@@ -50,19 +50,18 @@ python3 scripts/sync-referral-assets.py --check
 python3 scripts/sync-referral-assets.py  # Android 资源有意更新后重新生成
 ```
 
-稳定截图：构建 Debug 后，在已启动的 iPhone Pro Max 模拟器运行 `scripts/capture-referral.sh <UDID>`。界面测试另保存滚动位置与大字体截图。
+稳定截图：安装 `cwebp` 并构建 Debug 后，在已启动的 iPhone Pro Max 模拟器运行 `scripts/capture-referral.sh <UDID>`，脚本会输出缩小后的 WebP。界面测试另保存滚动位置与大字体截图。
 
 ## 截图
 
-- [Android Pixel 8 浅色基准](screenshots/android-pixel8-light.png)
-- [iOS 411.43pt 浅色](screenshots/phone-411-light.png) / [深色](screenshots/phone-411-dark.png)
-- [iPhone 402pt 浅色](screenshots/phone-light-top.png) / [深色](screenshots/phone-dark-top.png)
-- [320pt](screenshots/phone-320-top.png) / [大字体](screenshots/phone-320-large-top.png) / [俄文](screenshots/russian-320-top.png)
-- [卡包](screenshots/claimed-wallet.png) / [任务](screenshots/phone-light-tasks.png)
-- [邀请](screenshots/invite-sheet.png) / [规则](screenshots/rules-sheet.png) / [领取](screenshots/claim-sheet.png) / [激活](screenshots/activate-sheet.png) / [投稿](screenshots/submission-form.png)
-- [iPad 浅色](screenshots/ipad-light.png) / [深色](screenshots/ipad-dark.png)
+- [Android Pixel 8 浅色基准](screenshots/android-pixel8-light.webp)
+- [iOS 411.43pt 浅色](screenshots/phone-411-light.webp) / [深色](screenshots/phone-411-dark.webp)
+- [iPhone 402pt 浅色](screenshots/phone-light-top.webp) / [深色](screenshots/phone-dark-top.webp)
+- [320pt](screenshots/phone-320-top.webp) / [大字体](screenshots/phone-320-large-top.webp) / [俄文](screenshots/russian-320-top.webp)
+- [卡包](screenshots/claimed-wallet.webp) / [任务](screenshots/phone-light-tasks.webp)
+- [邀请](screenshots/invite-sheet.webp) / [规则](screenshots/rules-sheet.webp) / [领取](screenshots/claim-sheet.webp) / [激活](screenshots/activate-sheet.webp) / [投稿](screenshots/submission-form.webp)
 
-**对照限制：** Android 真机为 1080 × 2400 / 420dpi（411.43dp），iOS 截图来自 3× iPhone 与 2× iPad 模拟器。上述截图做了视觉和交互检查，不是零差异像素证明。系统状态栏 / 安全区、中文系统回退字体、文字抗锯齿、系统键盘与分享面板仍由各平台渲染，不能宣称整屏像素完全相同。
+Android 基准来自 1080 × 2400、420dpi 的 Pixel 8 真机（411.43dp），iOS 示例来自 iPhone 模拟器。文档图片经过缩放与压缩。系统状态栏、安全区、字体、键盘和分享面板由各平台分别渲染。
 
 ## 2026-09-18 上线前审查
 

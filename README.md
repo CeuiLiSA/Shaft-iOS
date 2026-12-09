@@ -28,21 +28,20 @@
 > [!NOTE]
 > 本项目是 [Pixiv](https://www.pixiv.net) 的非官方第三方客户端，与 pixiv Inc. 无关。站内插画、漫画与小说的版权归各自作者或 Pixiv 所有。
 
-<br>
+## 界面截图
+
+以下截图来自 iPhone 15 Pro Max 真机的白天模式。
 
 <table>
 <tr>
-<td width="58%" valign="top"><img src="docs/referral/screenshots/ipad-light.png" alt="iPad 上的 App 推荐计划"></td>
-<td width="42%" valign="top"><img src="docs/discover-social/screenshots/social-phone-light.png" alt="发现页 · 交流与分享"></td>
+<td width="33%" align="center" valign="top"><img src="docs/screenshots/iphone15-pro-max-recommend.webp" alt="首页的插画推荐流和今日排行榜入口" width="240"><br><sub>插画推荐</sub></td>
+<td width="33%" align="center" valign="top"><img src="docs/screenshots/iphone15-pro-max-search.webp" alt="风景关键词的插画搜索结果" width="240"><br><sub>搜索结果</sub></td>
+<td width="33%" align="center" valign="top"><img src="docs/screenshots/iphone15-pro-max-detail.webp" alt="插画详情页中的作品、作者以及下载与收藏按钮" width="240"><br><sub>作品详情</sub></td>
 </tr>
-</table>
-
-<table>
 <tr>
-<td><img src="docs/plaza/screenshots/feed-390-light.png" alt="广场"></td>
-<td><img src="docs/plaza/screenshots/detail-390-dark.png" alt="帖子详情 · 深色"></td>
-<td><img src="docs/plaza/screenshots/compose-filled-390-light.png" alt="发帖"></td>
-<td><img src="docs/stickers/screenshots/picker-390-light.png" alt="贴纸选择器"></td>
+<td align="center" valign="top"><img src="docs/screenshots/iphone15-pro-max-discover.webp" alt="发现页中的漫画、小说、Pixivision 与热度标签" width="240"><br><sub>发现</sub></td>
+<td align="center" valign="top"><img src="docs/screenshots/iphone15-pro-max-ranking.webp" alt="可切换插画、漫画和小说的排行榜" width="240"><br><sub>排行榜</sub></td>
+<td align="center" valign="top"><img src="docs/plaza/screenshots/iphone15-pro-max-plaza.webp" alt="广场里的话题栏、帖子与发帖按钮" width="240"><br><sub>广场</sub></td>
 </tr>
 </table>
 

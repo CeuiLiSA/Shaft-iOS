@@ -39,11 +39,10 @@ Debug 预览参数：`--discover-social-preview`；可追加 `--social-dark`、`
 
 ## 截图
 
-- [Android Pixel 8 基准](screenshots/android-pixel8-pink.png) / [iOS 411.43pt 同主色](screenshots/ios-411-pink.png)
-- [iOS 浅色](screenshots/social-phone-light.png) / [深色](screenshots/social-phone-dark.png) / [320pt 窄屏](screenshots/social-320-light.png)
-- [俄文大字体顶部](screenshots/social-320-russian-large-top.png) / [滚动至社区操作区域](screenshots/social-320-russian-large-bottom.png)
-- [iPhone 15 Pro Max 发现页实机](screenshots/iphone15-pro-max-discover.png)
-- [iPad 宽屏](screenshots/ipad-light.png)
+- [iPhone 15 Pro Max 发现页真机](screenshots/iphone15-pro-max-discover.webp)
+- [Android Pixel 8 基准](screenshots/android-pixel8-pink.webp) / [iOS 411.43pt 同主色](screenshots/ios-411-pink.webp)
+- [iPhone 模拟器浅色](screenshots/social-phone-light.webp) / [深色](screenshots/social-phone-dark.webp) / [320pt 窄屏](screenshots/social-320-light.webp)
+- [俄文大字体顶部](screenshots/social-320-russian-large-top.webp) / [滚动至社区操作区域](screenshots/social-320-russian-large-bottom.webp)
 
 对照采用 Android dp → iOS point。系统中文字体、文字抗锯齿、像素密度取整和系统安全区仍由各平台渲染；上述验收不是整屏零像素差异证明。
 

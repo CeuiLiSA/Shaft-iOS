@@ -60,7 +60,7 @@ ImageIO 读取真实 WebP/GIF/APNG 帧时长。只解码可见图像的当前帧
 
 `StickerTests` 覆盖 64 位 ID、旧历史兼容、post 回应 PUT/DELETE 路由、共享包去重、路径越界、CRC、截断 ZIP、部分安装门禁、离线重开、资源缺失 / 同长度损坏修复、真实 WebP 多帧及七语言文案。
 
-`StickerRenderTests` 验证分段和网格尺寸、拖动中间位置及取消回退、分类滚动位置、选择回调和重复点按，并输出手机 / 平板、深浅主题、320 宽俄语大字号、内嵌面板、加载 / 失败和聊天消息截图。
+`StickerRenderTests` 验证分段和网格尺寸、拖动中间位置及取消回退、分类滚动位置、选择回调和重复点按。文档保留手机深浅主题、320pt 宽俄语大字号、内嵌面板、加载和失败状态及聊天消息截图。
 
 ```sh
 python3 scripts/register-sticker-files.py
@@ -76,6 +76,6 @@ xcodebuild -project Shaft-iOS.xcodeproj -scheme Shaft-iOS \
 
 测试夹具从同一官方目录 / COS ZIP 提取：精选与表情各前 64 个、动态前 12 个；重新封装并计算独立 SHA-256，不用于生产目录。完整线上四包另在 `/tmp/shaft-sticker-assets` 校验，新存储层实际安装了 2,159 个贴纸、15,928 个文件 / 标记，包含 64/128 两档。
 
-[浅色选择器](screenshots/picker-390-light.png) · [深色选择器](screenshots/picker-390-dark.png) · [大字号俄语](screenshots/picker-320-large-russian.png) · [聊天贴纸](screenshots/chat-stickers-dark.png) · [全部截图](screenshots/)
+[浅色选择器](screenshots/picker-390-light.webp) · [深色选择器](screenshots/picker-390-dark.webp) · [大字号俄语](screenshots/picker-320-large-russian.webp) · [聊天贴纸](screenshots/chat-stickers-dark.webp) · [全部截图](screenshots/)
 
 验证不会向公屏或线上帖子发送测试内容；发包与回应协议通过本地捕获请求验证。
