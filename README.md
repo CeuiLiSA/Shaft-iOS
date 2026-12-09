@@ -35,13 +35,18 @@
 <table>
 <tr>
 <td width="33%" align="center" valign="top"><img src="docs/screenshots/iphone15-pro-max-recommend.webp" alt="首页的插画推荐流和今日排行榜入口" width="240"><br><sub>插画推荐</sub></td>
-<td width="33%" align="center" valign="top"><img src="docs/screenshots/iphone15-pro-max-search.webp" alt="风景关键词的插画搜索结果" width="240"><br><sub>搜索结果</sub></td>
-<td width="33%" align="center" valign="top"><img src="docs/screenshots/iphone15-pro-max-detail.webp" alt="插画详情页中的作品、作者以及下载与收藏按钮" width="240"><br><sub>作品详情</sub></td>
+<td width="33%" align="center" valign="top"><img src="docs/screenshots/iphone15-pro-max-discover.webp" alt="发现页中的漫画、小说、Pixivision 与热度标签" width="240"><br><sub>发现</sub></td>
+<td width="33%" align="center" valign="top"><img src="docs/screenshots/iphone15-pro-max-ranking.webp" alt="可切换插画、漫画和小说的排行榜" width="240"><br><sub>排行榜</sub></td>
 </tr>
 <tr>
-<td align="center" valign="top"><img src="docs/screenshots/iphone15-pro-max-discover.webp" alt="发现页中的漫画、小说、Pixivision 与热度标签" width="240"><br><sub>发现</sub></td>
-<td align="center" valign="top"><img src="docs/screenshots/iphone15-pro-max-ranking.webp" alt="可切换插画、漫画和小说的排行榜" width="240"><br><sub>排行榜</sub></td>
+<td align="center" valign="top"><img src="docs/screenshots/iphone15-pro-max-search.webp" alt="风景关键词的插画搜索结果" width="240"><br><sub>搜索结果</sub></td>
+<td align="center" valign="top"><img src="docs/screenshots/iphone15-pro-max-search-filter.webp" alt="插画搜索的匹配方式、排序、投稿时间和分辨率筛选" width="240"><br><sub>搜索筛选器</sub></td>
 <td align="center" valign="top"><img src="docs/plaza/screenshots/iphone15-pro-max-plaza.webp" alt="广场里的话题栏、帖子与发帖按钮" width="240"><br><sub>广场</sub></td>
+</tr>
+<tr>
+<td align="center" valign="top"><img src="docs/screenshots/iphone15-pro-max-detail.webp" alt="插画详情页中的作品、作者以及下载与收藏按钮" width="240"><br><sub>插画详情</sub></td>
+<td align="center" valign="top"><img src="docs/screenshots/iphone15-pro-max-novel-detail.webp" alt="小说详情页中的封面、作者、简介与阅读入口" width="240"><br><sub>小说详情</sub></td>
+<td align="center" valign="top"><img src="docs/screenshots/iphone15-pro-max-user-profile.webp" alt="用户主页中的头像、关注按钮和作品标签栏" width="240"><br><sub>用户主页</sub></td>
 </tr>
 </table>
 
