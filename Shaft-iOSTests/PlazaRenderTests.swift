@@ -88,6 +88,27 @@ private final class PlazaFixtureProtocol: URLProtocol {
         try await assertAllPagesLoad(NavigationStack { PlazaView(store: store) }, store: store, api: api)
     }
 
+    func testEmptyPlazaFillsTheViewportBelowTopicBar() async throws {
+        let language = OnboardingStore(); language.chosenTag = "zh-Hans"
+        func scrollViews(in view: UIView) -> [UIScrollView] {
+            (view as? UIScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews(in:))
+        }
+        for (width, dark, typeSize) in [(390.0, false, DynamicTypeSize.large), (320.0, true, .accessibility3)] {
+            let api = PlazaTestService()
+            await api.configure(emptyFeed: true)
+            let store = PlazaStore(api: api, currentUID: { 42 })
+            try await capture(NavigationStack { PlazaView(store: store, filter: .init(topic: "acgn")) }
+                .environment(language)
+                .environment(\.dynamicTypeSize, typeSize),
+                width: width, height: 844, name: "plaza-empty-centered-\(Int(width))", dark: dark) { view in
+                    let scroll = try XCTUnwrap(scrollViews(in: view).max { $0.bounds.height < $1.bounds.height })
+                    let viewport = scroll.bounds.height - scroll.adjustedContentInset.top - scroll.adjustedContentInset.bottom
+                    XCTAssertGreaterThan(viewport, 500)
+                    XCTAssertEqual(scroll.contentSize.height, viewport, accuracy: 2)
+                }
+        }
+    }
+
     func testCommentsContinuePagingAfterInitialLoadingFooter() async throws {
         let api = PlazaTestService()
         await api.paginate()
@@ -185,13 +206,15 @@ private final class PlazaFixtureProtocol: URLProtocol {
         XCTAssertEqual(count, 3)
     }
 
-    private func capture<V: View>(_ content: V, width: CGFloat, height: CGFloat, name: String, dark: Bool) async throws {
+    private func capture<V: View>(_ content: V, width: CGFloat, height: CGFloat, name: String, dark: Bool,
+                                  validate: (UIView) throws -> Void = { _ in }) async throws {
         let host = UIHostingController(rootView: content.frame(width: width, height: height, alignment: .top).environment(\.colorScheme, dark ? .dark : .light).ignoresSafeArea())
         host.view.frame = CGRect(x: 0, y: 0, width: width, height: height)
         host.overrideUserInterfaceStyle = dark ? .dark : .light
         let window = UIWindow(frame: host.view.frame)
         window.rootViewController = host
         window.isHidden = false
+        defer { window.isHidden = true }
         host.view.setNeedsLayout(); host.view.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(700))
         host.view.layoutIfNeeded()
@@ -202,6 +225,6 @@ private final class PlazaFixtureProtocol: URLProtocol {
         XCTAssertEqual(image.size.width, width)
         let attachment = XCTAttachment(image: image); attachment.name = name; attachment.lifetime = .keepAlways
         add(attachment)
-        window.isHidden = true
+        try validate(host.view)
     }
 }

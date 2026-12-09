@@ -18,6 +18,7 @@ actor PlazaTestService: PlazaServing {
     var attempts: [PlazaCreateRequest] = []
     var failCreate = false
     var holdPage = false
+    private var emptyFeed = false
     var pending: CheckedContinuation<Void, Never>?
     var pageStarted = false
     var requestCount = 0
@@ -26,7 +27,11 @@ actor PlazaTestService: PlazaServing {
     private func compactPost(_ id: Int64) -> PlazaPost {
         PlazaPost(id: id, uid: 42, displayName: "Test", text: "Page \(id)", createdAt: 1778371200000)
     }
-    func configure(failCreate: Bool = false, holdPage: Bool = false) { self.failCreate = failCreate; self.holdPage = holdPage }
+    func configure(failCreate: Bool = false, holdPage: Bool = false, emptyFeed: Bool = false) {
+        self.failCreate = failCreate
+        self.holdPage = holdPage
+        self.emptyFeed = emptyFeed
+    }
     func setPost(_ post: PlazaPost) { value = post }
     func resumePage() { pending?.resume(); pending = nil }
     func feed(uid: Int64, before: Int64?, author: Int64?, replyTo: Int64?) async throws -> PlazaPage {
@@ -42,7 +47,7 @@ actor PlazaTestService: PlazaServing {
             holdPage = false; pageStarted = true
             await withCheckedContinuation { pending = $0 }
         }
-        return .init(items: replyTo == nil ? [captured] : [], nextBefore: nil)
+        return .init(items: replyTo == nil && !emptyFeed ? [captured] : [], nextBefore: nil)
     }
     func post(uid: Int64, id: Int64) async throws -> PlazaPost { value }
     func create(uid: Int64, body: PlazaCreateRequest) async throws -> PlazaPost {

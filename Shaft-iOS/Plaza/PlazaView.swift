@@ -35,39 +35,39 @@ struct PlazaView: View {
     var body: some View {
         ScrollViewReader { scroll in
             ScrollView {
-                LazyVStack(spacing: 0) {
-                    Color.clear.frame(height: 0).id("plaza-top")
-                    if page.loading && page.ids.isEmpty { PlazaSkeleton() }
-                    else if !page.loaded && page.error == nil { PlazaSkeleton() }
-                    else if page.ids.isEmpty {
-                        if let error = page.error {
-                            PlazaStateView(text: copy.error(error), error: true, actionTitle: copy.text("retry")) { Task { await reload() } }
+                Group {
+                    if page.ids.isEmpty {
+                        if page.loading || (!page.loaded && page.error == nil) {
+                            PlazaSkeleton()
                         } else {
-                            if scope == .following {
-                                PlazaStateView(text: copy.text("plaza_following_empty_desc"), actionTitle: copy.text("plaza_following_empty_action")) { scope = .all }
-                            } else if isOtherAuthor {
-                                PlazaStateView(text: copy.text("user_tab_plaza_empty_other"))
-                            } else {
-                                PlazaStateView(text: copy.text(scope == .mine ? "mine_empty_desc" : "empty_desc"), actionTitle: copy.text("compose_title")) { composing = true }
+                            ZStack {
+                                Color.clear.containerRelativeFrame(.vertical).accessibilityHidden(true)
+                                emptyState
                             }
                         }
                     } else {
-                        ForEach(page.ids, id: \.self) { id in
-                            if let post = store.posts[id] {
-                                PlazaPostView(post: post, store: store, onReply: { selected = id })
-                                    .onTapGesture { selected = id }
-                                    .accessibilityIdentifier("plaza-post-\(id)")
-                                Rectangle().fill(Theme.v3PageDivider).frame(height: 0.5)
+                        LazyVStack(spacing: 0) {
+                            Color.clear.frame(height: 0).id("plaza-top")
+                            ForEach(page.ids, id: \.self) { id in
+                                if let post = store.posts[id] {
+                                    PlazaPostView(post: post, store: store, onReply: { selected = id })
+                                        .onTapGesture { selected = id }
+                                        .accessibilityIdentifier("plaza-post-\(id)")
+                                    Rectangle().fill(Theme.v3PageDivider).frame(height: 0.5)
+                                }
+                            }
+                            if let error = page.error {
+                                Button(copy.error(error) + " · " + copy.text("retry")) { Task { await loadMore() } }
+                                    .padding(16).frame(minHeight: 48)
+                            } else if page.next != nil {
+                                ProgressView().padding(20).task(id: page.next) { await loadMore() }
                             }
                         }
-                        if let error = page.error {
-                            Button(copy.error(error) + " · " + copy.text("retry")) { Task { await loadMore() } }
-                                .padding(16).frame(minHeight: 48)
-                        } else if page.next != nil {
-                            ProgressView().padding(20).task(id: page.next) { await loadMore() }
-                        }
+                        .padding(.bottom, 96)
                     }
-                }.frame(maxWidth: 720).frame(maxWidth: .infinity).padding(.bottom, 96)
+                }
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
             }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { old, new in
                 if new <= 0 || new < old - 8 { showFAB = true }
@@ -158,6 +158,18 @@ struct PlazaView: View {
             .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await reload() } } }
             .plazaErrorAlert(store: store, copy: copy)
             .plazaScreen()
+        }
+    }
+    @ViewBuilder
+    private var emptyState: some View {
+        if let error = page.error {
+            PlazaStateView(text: copy.error(error), error: true, actionTitle: copy.text("retry")) { Task { await reload() } }
+        } else if scope == .following {
+            PlazaStateView(text: copy.text("plaza_following_empty_desc"), actionTitle: copy.text("plaza_following_empty_action")) { scope = .all }
+        } else if isOtherAuthor {
+            PlazaStateView(text: copy.text("user_tab_plaza_empty_other"))
+        } else {
+            PlazaStateView(text: copy.text(scope == .mine ? "mine_empty_desc" : "empty_desc"), actionTitle: copy.text("compose_title")) { composing = true }
         }
     }
     private var unreadCount: Int { community.owner == store.uid ? community.unread?.count(.all) ?? 0 : 0 }
