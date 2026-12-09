@@ -163,6 +163,7 @@ struct PinnedTagsView: View {
         let searching = !terms.isEmpty
         let filtering = searching && searchResult?.request != request
         let matched = searching ? (searchResult?.matched ?? .empty) : all
+        let updateTags = Array(tags.tags.lazy.compactMap { Self.updateTag($0.name) }.prefix(12))
 
         ScrollView {
             LazyVStack(spacing: 10) {
@@ -222,6 +223,11 @@ struct PinnedTagsView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    if section == .tags, !updateTags.isEmpty {
+                        Button { pushRoute(.corpusTopicUpdates(tags: updateTags)) } label: {
+                            Label(l10n.t(.corpusTopicUpdates), systemImage: "sparkles")
+                        }
+                    }
                     Button { showExport = true } label: {
                         Label(l10n.t(.pinnedExportAction), systemImage: "square.and.arrow.up")
                     }
@@ -255,6 +261,12 @@ struct PinnedTagsView: View {
         } message: { entry in
             Text(l10n.t(.searchHistoryDeleteConfirm, entry.keyword))
         }
+    }
+
+    private static func updateTag(_ value: String) -> String? {
+        let terms = SearchTerms.split(value)
+        guard terms.count == 1, terms[0].utf16.count <= 128 else { return nil }
+        return terms[0]
     }
 
     private var clearMessage: LocalizedKey {
@@ -294,6 +306,11 @@ struct PinnedTagsView: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
+            if let name = Self.updateTag(tag.name) {
+                Button { pushRoute(.corpusTopicUpdates(tags: [name])) } label: {
+                    Label(l10n.t(.corpusTopicUpdates), systemImage: "sparkles")
+                }
+            }
             Button(role: .destructive) { tags.unpin(tag.name) } label: {
                 Label(l10n.t(.actionUnpinTag), systemImage: "pin.slash")
             }

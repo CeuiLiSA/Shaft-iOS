@@ -62,6 +62,8 @@ final class InteractionStore {
         novelBookmarked[novel.id] ?? novel.isBookmarked ?? false
     }
 
+    func knownFollowState(_ id: Int64) -> Bool? { userFollowed[id] }
+
     func isFollowed(_ user: PixivUser) -> Bool {
         userFollowed[user.id] ?? user.isFollowed ?? false
     }

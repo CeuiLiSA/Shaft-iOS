@@ -12,6 +12,8 @@ struct PlazaComposeView: View {
     @State private var objectType = "illust"
     @State private var objectID = ""
     @State private var referenceError = false
+    @State private var customTopic = false
+    @State private var topicText = ""
     @Environment(\.dismiss) private var dismiss
     @Environment(OnboardingStore.self) private var language
     private var copy: PlazaCopy { .init(tag: language.activeTag) }
@@ -25,6 +27,7 @@ struct PlazaComposeView: View {
                 textCard
                 photosCard
                 referenceRow
+                topicRow
                 if let error = model.error { PlazaText(value: copy.error(error), size: 13, weight: 500, color: Theme.v3Danger).padding(.horizontal, 4) }
                 if model.draft.title.unicodeScalars.count > 120 {
                     PlazaText(value: copy.format("title_limit", "120"), size: 13, color: Theme.v3Danger)
@@ -62,6 +65,14 @@ struct PlazaComposeView: View {
             }
         } message: { Text(copy.text("policy_body")) }
         .sheet(isPresented: $reference) { referenceSheet }
+        .alert(copy.text("plaza_topic_section"), isPresented: $customTopic) {
+            TextField(copy.text("plaza_topic_custom_hint"), text: $topicText)
+            Button(language.t(.actionCancel), role: .cancel) {}
+            Button(language.t(.actionDone)) {
+                let topic = PlazaTopic.normalize(topicText)
+                model.edit { $0.topic = topic.isEmpty ? nil : topic }
+            }
+        }
         .task { await model.loadAvatar() }
         .onChange(of: selection) { _, items in
             guard !items.isEmpty else { return }
@@ -148,6 +159,25 @@ struct PlazaComposeView: View {
                 .background(PlazaPalette.card, in: RoundedRectangle(cornerRadius: 20))
                 .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(PlazaPalette.hairline, lineWidth: 0.5) }
         }.buttonStyle(PlazaPressStyle()).disabled(model.sending)
+    }
+    private var topicRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            PlazaSectionLabel(text: copy.text("plaza_topic_section"))
+            Text(copy.text("plaza_topic_hint")).font(.footnote).foregroundStyle(.secondary)
+            Menu {
+                Button(copy.text("plaza_topic_all")) { model.edit { $0.topic = nil } }
+                ForEach(PlazaTopic.presets, id: \.self) { item in
+                    Button(PlazaTopic.label(item, copy: copy)) { model.edit { $0.topic = item } }
+                }
+                Button(copy.text("plaza_topic_custom")) {
+                    topicText = model.draft.topic ?? ""
+                    customTopic = true
+                }
+            } label: {
+                Label(model.draft.topic.map { PlazaTopic.label($0, copy: copy) } ?? copy.text("plaza_topic_section"),
+                      systemImage: "number").frame(minHeight: 44)
+            }
+        }.plazaCard().disabled(model.sending)
     }
     private var referenceSheet: some View {
         VStack(alignment: .leading, spacing: 20) {

@@ -548,3 +548,171 @@ final class AndroidSyncPortTests: XCTestCase {
         XCTAssertEqual(work.isMypixivOnly, true)
     }
 }
+
+final class RecentAndroidPortTests: XCTestCase {
+    func testInviteAndTopicNormalizationMatchAndroid() {
+        XCTAssertEqual(LoginInviteAPI.normalized(" ab_ -12 "), "AB_-12")
+        XCTAssertNil(LoginInviteAPI.normalized("AB#12"))
+        XCTAssertNil(LoginInviteAPI.normalized(String(repeating: "a", count: 101)))
+        XCTAssertEqual(PlazaTopic.normalize("  ##創作  🎨  "), "創作 🎨")
+        XCTAssertEqual(PlazaTopic.normalize(String(repeating: "🎨", count: 28)).unicodeScalars.count, 24)
+    }
+
+    func testCommunityNotificationRoutesAndGroupedReadIDs() throws {
+        let page = try JSONDecoder().decode(CommunityInboxPage.self, from: Data(#"{"items":[{"id":"like:123","type":"plaza_react","actorUid":9,"actorName":"Artist","groupedIds":["like:123","like:124"],"postId":31,"createdAt":19300,"read":false}],"unreadCount":4,"byCategory":{"like":2},"nextCursor":"signed","partial":true}"#.utf8))
+        XCTAssertEqual(page.items.first?.destination, .plazaPost(31))
+        XCTAssertEqual(page.items.first?.readIDs, ["like:123", "like:124"])
+        XCTAssertEqual(page.unread.count(.like), 2)
+        XCTAssertEqual(page.unread.count(.all), 4)
+        XCTAssertEqual(page.unread.partial, true)
+    }
+
+    func testGatedRanksKeepFreeRoutesAndSparseResults() throws {
+        let tag = try XCTUnwrap(RankAccessSpec(.tagRank))
+        XCTAssertEqual(tag.tier, .max)
+        XCTAssertEqual(tag.limit, 15)
+        XCTAssertEqual(RankAccessSpec(.wallpaperRank)?.tier, .pro)
+        XCTAssertNil(RankAccessSpec(.artistRank(mode: "total")))
+        let preview = RankPreview(spec: tag, gated: true)
+        XCTAssertFalse(preview.hasLockedRows(count: 0, next: true))
+        XCTAssertFalse(preview.hasLockedRows(count: 7, next: false))
+        XCTAssertTrue(preview.hasLockedRows(count: 7, next: true))
+        XCTAssertTrue(preview.hasLockedRows(count: 16, next: false))
+    }
+
+    func testAndroidHistoryImportAndCloudDecimalIDs() throws {
+        let backup = Data(#"{"browseHistory":[{"targetType":"manga","targetId":123,"viewedAt":1760000000000,"title":"Story","name":"Artist"},{"targetType":"user","targetId":-1,"viewedAt":1760000000000}]}"#.utf8)
+        let imported = try HistoryStore.decodeBackup(backup)
+        XCTAssertEqual(imported.map(\.kind), [.illust])
+        XCTAssertEqual(imported.first?.syncType, "manga")
+        XCTAssertEqual(imported.first?.viewedAt.timeIntervalSince1970, 1_760_000_000)
+        let cloud = try JSONDecoder().decode(HistoryCloudWindow.self, from: Data(#"{"generation":"2","status":"partial","items":[{"target_type":"novel","target_id":"9007199254740993","viewed_at":"1760000000000","title":"Novel"}]}"#.utf8))
+        XCTAssertEqual(cloud.items.first?.entry?.id, 9_007_199_254_740_993)
+        XCTAssertNil(cloud.nextCursor)
+    }
+
+    func testHistoryOutboxRejectsUnrepresentableBackupRowsAndRecognizesExpiredAuthorization() throws {
+        let backup = Data(#"{"browseHistory":[{"targetType":"manga","targetId":123,"viewedAt":9223372036854775807}]}"#.utf8)
+        let entry = try XCTUnwrap(HistoryStore.decodeBackup(backup).first)
+        let upsert = HistoryCloudAPI.Operation("upsert", entry: entry)
+        XCTAssertNil(upsert.viewedAtMilliseconds)
+        XCTAssertFalse(upsert.isValid)
+        XCTAssertTrue(HistoryCloudAPI.Operation("delete_one", entry: entry).isValid)
+        let oldEntry = HistoryStore.Entry(kind: .novel, id: 42, title: "", subtitle: "", imageURL: nil,
+                                          viewedAt: Date(timeIntervalSince1970: 1_760_000_000), cloudType: "manga")
+        XCTAssertEqual(oldEntry.syncType, "novel")
+        let valid = HistoryCloudAPI.Operation("upsert", entry: oldEntry)
+        XCTAssertEqual(valid.viewedAtMilliseconds, 1_760_000_000_000)
+        XCTAssertTrue(valid.isValid)
+        XCTAssertTrue(HistoryCloudFailure.requiresAuthorization(HistoryCloudFailure(status: 400, code: "invalid_grant")))
+        XCTAssertTrue(HistoryCloudFailure.requiresAuthorization(HistoryCloudFailure(status: 403, code: "history_verification_required")))
+        XCTAssertFalse(HistoryCloudFailure.requiresAuthorization(HistoryCloudFailure(status: 429, code: "rate_limited")))
+    }
+
+    func testLibraryBooleanQueryBindsLiteralsAndPreservesPrecedence() throws {
+        let input = try XCTUnwrap(LibrarySearchExpression.parse(#"(原神 OR "fate grand order") -AI"#))
+        var args: [SQLValue] = []
+        let sql = input.sql(&args) { value, values in values.append(.text(value)); return "?" }
+        XCTAssertEqual(sql, "((? OR ?) AND NOT (?))")
+        XCTAssertEqual(args, [.text("原神"), .text("fate grand order"), .text("ai")])
+        XCTAssertThrowsError(try LibrarySearchExpression.parse("某人 OR"))
+        XCTAssertThrowsError(try LibrarySearchExpression.parse("（作者 OR 标签"))
+        var filter = BookmarkFilter(shelfKey: BookmarkShelf(ownerUid: 23, contentType: .user, restrict: .public).key)
+        filter.allFollowingShelves = true
+        filter.followingScope = .tag
+        filter.keyword = "xyz_%"
+        let query = BookmarkMirrorQuery.rows(filter, limit: 30, offset: 0)
+        XCTAssertFalse(query.sql.contains("xyz"))
+        XCTAssertTrue(query.args.contains(.text("%xyz\\_\\%%")))
+    }
+
+    func testCombinedFollowingShelvesPageAndFilterPrivateTagsWithoutDoubleCounting() async throws {
+        let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let db = BookmarkMirrorDatabase(storageURL: folder.appendingPathComponent("mirror.sqlite"))
+        let publicShelf = BookmarkShelf(ownerUid: 7, contentType: .user, restrict: .public)
+        let privateShelf = publicShelf.with(restrict: .private)
+        let rows = try [(publicShelf, 11), (privateShelf, 11), (privateShelf, 22)].map { shelf, id in
+            let json = #"{"user":{"id":\#(id)},"illusts":[],"novels":[]}"#
+            let preview = try JSONDecoder().decode(UserPreview.self, from: Data(json.utf8))
+            return BookmarkMirrorMapper.fromUserPreview(shelf: shelf, preview: preview, bookmarkSeq: 1,
+                                                       generation: 1, now: 1, previewLoaded: false).row
+        }
+        let tags = [
+            BookmarkMirrorTagEntity(shelfKey: publicShelf.key, targetId: 11, tagName: "common", displayName: "common", translatedName: ""),
+            BookmarkMirrorTagEntity(shelfKey: privateShelf.key, targetId: 11, tagName: "common", displayName: "common", translatedName: ""),
+            BookmarkMirrorTagEntity(shelfKey: privateShelf.key, targetId: 22, tagName: "private", displayName: "Private", translatedName: "")
+        ]
+        try await db.writePage(rows: rows, tags: tags)
+        var filter = BookmarkFilter(shelfKey: publicShelf.key)
+        filter.allFollowingShelves = true
+        XCTAssertTrue(filter.hasAnyCondition)
+        let first = try await db.rawRows(BookmarkMirrorQuery.rows(filter, limit: 1, offset: 0))
+        let second = try await db.rawRows(BookmarkMirrorQuery.rows(filter, limit: 1, offset: 1))
+        XCTAssertEqual((first + second).map(\.targetId), [22, 11])
+        let facets = try await db.rawTagFacets(BookmarkMirrorQuery.tagFacets(filter, limit: 10))
+        XCTAssertEqual(facets.map(\.tagName), ["common", "private"])
+        XCTAssertEqual(facets.map(\.hitCount), [1, 1])
+        filter.tagNames = ["private"]
+        let included = try await db.rawTargetIDs(BookmarkMirrorQuery.targetIDs(filter))
+        XCTAssertEqual(included, [22])
+        filter.tagNames = []
+        filter.excludedTagNames = ["private"]
+        let excluded = try await db.rawTargetIDs(BookmarkMirrorQuery.targetIDs(filter))
+        XCTAssertEqual(excluded, [11])
+    }
+
+    func testPublicStickerIdentityChecksPinnedVersion() throws {
+        let checksum = String(repeating: "a", count: 64)
+        XCTAssertTrue(StickerCatalog.allowsPackageURL(try XCTUnwrap(URLComponents(string: "https://api.pixshaft.com/pixshaft-public/public/stickers/archive.zip?v=aaaaaaaaaaaaaaaa")), checksum: checksum))
+        XCTAssertFalse(StickerCatalog.allowsPackageURL(try XCTUnwrap(URLComponents(string: "https://api.pixshaft.com/pixshaft-public/public/stickers/archive.zip?v=bbb")), checksum: checksum))
+    }
+}
+
+extension RecentAndroidPortTests {
+    func testSecureDNSValidatesWireResponsesAndCloudflareRanges() throws {
+        let wire = Data([
+            0x12, 0x34, 0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0,
+            3, 102, 111, 111, 0, 0, 1, 0, 1,
+            0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 104, 18, 42, 239
+        ])
+        XCTAssertEqual(try SecureDNSResolver.addresses(wire, id: 0x1234), ["104.18.42.239"])
+        XCTAssertThrowsError(try SecureDNSResolver.addresses(Data(wire.dropLast()), id: 0x1234))
+        XCTAssertThrowsError(try SecureDNSResolver.addresses(wire, id: 0x1235))
+        XCTAssertEqual(SecureDNSServer.endpoint("HTTPS://DNS.Google:443")?.absoluteString, "https://dns.google/dns-query")
+        XCTAssertNil(SecureDNSServer.endpoint("https://name:secret@dns.google/dns-query"))
+        XCTAssertTrue(PreferredCloudflareEdge.contains("104.18.42.239"))
+        XCTAssertFalse(PreferredCloudflareEdge.contains("104.28.0.0"))
+        XCTAssertFalse(PreferredCloudflareEdge.contains("127.0.0.1"))
+    }
+
+    func testMoonRevisionIsScopedAndDoesNotReapplyOlderData() {
+        let first = MoonSettingsRevision(uid: 11, version: 3, updatedAt: 100)
+        XCTAssertTrue(MoonSettingsRevision(uid: 11, version: 4, updatedAt: 100).isNewer(than: first))
+        XCTAssertTrue(MoonSettingsRevision(uid: 11, version: 1, updatedAt: 101).isNewer(than: first))
+        XCTAssertFalse(MoonSettingsRevision(uid: 11, version: 4, updatedAt: 99).isNewer(than: first))
+        XCTAssertFalse(MoonSettingsRevision(uid: 12, version: 4, updatedAt: 101).isNewer(than: first))
+    }
+
+    @MainActor
+    func testArtworkPDFWritesOneA4PagePerImageAndRejectsIncompleteInput() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let sample = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 64)).image { context in
+            UIColor.purple.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 24, height: 64))
+        }
+        let image = directory.appendingPathComponent("source.png")
+        try XCTUnwrap(sample.pngData()).write(to: image)
+        let output = directory.appendingPathComponent("output.pdf")
+        try ArtworkPDFExport.write([image, image], to: output, original: false)
+        let document = try XCTUnwrap(CGPDFDocument(output as CFURL))
+        XCTAssertEqual(document.numberOfPages, 2)
+        try (1...2).forEach {
+            XCTAssertEqual(try XCTUnwrap(document.page(at: $0)).getBoxRect(.mediaBox).size, CGSize(width: 595, height: 842))
+        }
+        let missing = directory.appendingPathComponent("missing.png")
+        XCTAssertThrowsError(try ArtworkPDFExport.write([image, missing], to: output, original: true))
+    }
+}

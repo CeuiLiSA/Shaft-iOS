@@ -6,14 +6,50 @@ import UniformTypeIdentifiers
 struct HistoryView: View {
     @State private var store = HistoryStore.shared
     @State private var section: Section = .all
+    @State private var cloud = HistoryCloud.shared
+    @State private var cloudItems: [HistoryStore.Entry] = []
+    @State private var cloudNext: String?
+    @State private var cloudError = false
+    @State private var cloudLoading = false
+    @State private var cloudRequest = 0
+    @State private var onlyDevice = false
+    @State private var localLimit = 60
+    @State private var query = ""
+    @State private var importing = false
+    @State private var showLegacyImport = false
+    @State private var showClear = false
     @State private var showExporter = false
     @State private var showImporter = false
     @State private var exportDoc: HistoryBackupDocument?
     @State private var alertMessage: String?
     @Environment(OnboardingStore.self) private var l10n
 
+    private var copy: PlazaCopy { .init(tag: l10n.activeTag) }
+    private struct Request: Equatable {
+        let owner: Int64
+        let section: Section
+        let query: String
+        let enabled: Bool
+        let trusted: Bool
+        let local: Bool
+        let revision: Int
+    }
+    private var request: Request {
+        .init(owner: store.owner, section: section, query: query.trimmingCharacters(in: .whitespacesAndNewlines),
+              enabled: cloud.enabled, trusted: cloud.trusted, local: onlyDevice, revision: cloud.revision)
+    }
+
     enum Section: Hashable, CaseIterable {
         case all, illust, novel, user
+
+        var wireTypes: [String] {
+            switch self {
+            case .all: ["illust", "manga", "novel", "user"]
+            case .illust: ["illust", "manga"]
+            case .novel: ["novel"]
+            case .user: ["user"]
+            }
+        }
 
         var kind: HistoryStore.Kind? {
             switch self {
@@ -38,29 +74,51 @@ struct HistoryView: View {
                 selection: $section
             )
         }
-        .navigationTitle(l10n.t(.historyTitle))
+        .navigationTitle(onlyDevice ? copy.text("device_browse_history") : l10n.t(.historyTitle))
+        .searchable(text: $query, prompt: l10n.t(.searchTitle))
+        .task(id: request) {
+            localLimit = 60
+            cloudRequest += 1
+            cloudLoading = false
+            cloudItems = []; cloudNext = nil; cloudError = false
+            await loadCloud(reset: true)
+        }
+        .task(id: store.owner) { await cloud.prepare(store.owner) }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    if store.owner > 0 {
+                        NavigationLink(value: AppRoute.historyDeviceAccess) {
+                            Label(copy.text("history_device_access"), systemImage: "icloud")
+                        }
+                        if !store.legacyEntries.isEmpty {
+                            Toggle(copy.text("device_browse_history"), isOn: $onlyDevice)
+                            Button(copy.text("import_device_history_to_account")) { showLegacyImport = true }
+                                .disabled(importing)
+                        }
+                    }
                     Button {
-                        if store.entries.isEmpty {
+                        let entries = onlyDevice ? store.legacyEntries : store.entries
+                        if entries.isEmpty {
                             alertMessage = l10n.t(.historyExportEmpty)
-                        } else if let data = store.exportJSON() {
+                        } else if let data = try? JSONEncoder().encode(entries) {
                             exportDoc = HistoryBackupDocument(data: data)
                             showExporter = true
                         }
                     } label: {
                         Label(l10n.t(.actionExport), systemImage: "square.and.arrow.up")
                     }
-                    Button {
-                        showImporter = true
-                    } label: {
-                        Label(l10n.t(.actionImport), systemImage: "square.and.arrow.down")
+                    if !onlyDevice {
+                        Button {
+                            showImporter = true
+                        } label: {
+                            Label(l10n.t(.actionImport), systemImage: "square.and.arrow.down")
+                        }
                     }
-                    if !store.entries.isEmpty {
+                    if !onlyDevice, !store.entries.isEmpty {
                         Divider()
-                        Button(role: .destructive) { store.clear() } label: {
+                        Button(role: .destructive) { showClear = true } label: {
                             Label(l10n.t(.actionClear), systemImage: "trash")
                         }
                     }
@@ -76,6 +134,22 @@ struct HistoryView: View {
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
             handleImport(result)
         }
+        .alert(l10n.t(.actionClear), isPresented: $showClear) {
+            Button(l10n.t(.actionCancel), role: .cancel) {}
+            Button(l10n.t(.actionClear), role: .destructive) { store.clear() }
+        }
+        .alert(copy.text("history_import_legacy_title"), isPresented: $showLegacyImport) {
+            Button(l10n.t(.actionCancel), role: .cancel) {}
+            Button(copy.text("history_import_now")) {
+                let added = store.importDevice()
+                alertMessage = String(format: l10n.t(.historyImportedFmt), "\(added)")
+            }
+        } message: {
+            let user = KeychainTokenStore.shared.load()?.user
+            let name = user.map { copy.format("history_import_account_name", $0.name, String($0.id)) } ?? String(store.owner)
+            Text(copy.format("history_import_legacy_message", name) + "\n\n" +
+                 copy.text(cloud.enabled ? "history_import_cloud_on" : "history_import_cloud_off"))
+        }
         .alert(alertMessage ?? "", isPresented: Binding(
             get: { alertMessage != nil },
             set: { if !$0 { alertMessage = nil } }
@@ -89,43 +163,125 @@ struct HistoryView: View {
             alertMessage = l10n.t(.historyImportFailed)
             return
         }
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        do {
-            let data = try Data(contentsOf: url)
-            let imported = try HistoryStore.decodeBackup(data)
-            let added = store.merge(imported)
-            alertMessage = String(format: l10n.t(.historyImportedFmt), "\(added)")
-        } catch {
-            alertMessage = l10n.t(.historyImportFailed)
+        guard !importing else { alertMessage = copy.text("history_import_already_pending"); return }
+        importing = true
+        let owner = store.owner
+        Task {
+            defer { importing = false }
+            do {
+                let imported = try await Task.detached(priority: .utility) {
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    return try HistoryStore.decodeBackup(Data(contentsOf: url, options: .mappedIfSafe))
+                }.value
+                guard owner == store.owner else { return }
+                let added = store.merge(imported)
+                alertMessage = String(format: l10n.t(.historyImportedFmt), "\(added)")
+            } catch { alertMessage = l10n.t(.historyImportFailed) }
         }
     }
 
-    @ViewBuilder
     private func list(for section: Section) -> some View {
-        let entries = filtered(for: section)
-        List {
-            if entries.isEmpty {
-                ContentUnavailableView(l10n.t(.nothingHere),
-                                       systemImage: "clock.arrow.circlepath")
+        let local = filtered(for: section)
+        var merged = Dictionary(local.prefix(localLimit).map { ($0.compositeID, $0) }, uniquingKeysWith: { a, _ in a })
+        if self.section == section, !onlyDevice, cloud.owner == store.owner, cloud.enabled, cloud.trusted {
+            let pending = cloud.pendingDeletions
+            if !pending.all {
+                for entry in cloudItems where !pending.ids.contains(entry.compositeID) {
+                    if let existing = merged[entry.compositeID], existing.viewedAt >= entry.viewedAt { continue }
+                    merged[entry.compositeID] = entry
+                }
             }
-            ForEach(entries) { entry in
+        }
+        let entries = merged.values.sorted { $0.viewedAt > $1.viewedAt }
+        return List {
+            if importing { ProgressView() }
+            if cloud.enabled && !cloud.trusted && !onlyDevice {
+                NavigationLink(copy.text("history_cloud_permission_required"), value: AppRoute.historyDeviceAccess)
+            } else if cloudError && !onlyDevice {
+                InlineError(message: copy.text("history_cloud_retry")) { Task { await loadCloud(reset: true) } }
+            } else if cloud.issue != nil && !onlyDevice {
+                if cloud.hasPendingOperations {
+                    InlineError(message: copy.text("history_cloud_retry")) { cloud.flush() }
+                } else {
+                    NavigationLink(copy.text("history_cloud_retry"), value: AppRoute.historyDeviceAccess)
+                }
+            }
+            if entries.isEmpty && !cloudLoading && !importing {
+                ContentUnavailableView(l10n.t(.nothingHere), systemImage: "clock.arrow.circlepath")
+            }
+            ForEach(entries, id: \.compositeID) { entry in
                 NavigationLink(value: route(for: entry)) {
                     HistoryRow(entry: entry)
                 }
+                .swipeActions {
+                    if !onlyDevice {
+                        Button(role: .destructive) {
+                            cloudItems.removeAll { $0.compositeID == entry.compositeID }
+                            store.entries.removeAll { $0.compositeID == entry.compositeID }
+                            store.persist()
+                            cloud.delete(entry)
+                        } label: { Label(l10n.t(.actionDelete), systemImage: "trash") }
+                    }
+                }
             }
-            .onDelete { offsets in
-                let toDelete = offsets.map { entries[$0].compositeID }
-                store.entries.removeAll { toDelete.contains($0.compositeID) }
-                store.persist()
+            if self.section == section {
+                if cloudLoading { ProgressView() }
+                if local.count > localLimit {
+                    Color.clear.frame(height: 44)
+                        .accessibilityHidden(true)
+                        .task(id: localLimit) { localLimit += 60 }
+                }
+                if !onlyDevice, let cursor = cloudNext {
+                    Color.clear.frame(height: 44)
+                        .accessibilityHidden(true)
+                        .task(id: cursor) { await loadCloud(reset: false) }
+                }
             }
         }
         .listStyle(.plain)
+        .refreshable { if section == self.section { await loadCloud(reset: true) } }
     }
 
     private func filtered(for section: Section) -> [HistoryStore.Entry] {
-        guard let kind = section.kind else { return store.entries }
-        return store.entries.filter { $0.kind == kind }
+        let terms = query.split(whereSeparator: \.isWhitespace)
+        let entries = onlyDevice ? store.legacyEntries : store.entries
+        return entries.filter { entry in
+            (section.kind == nil || section.kind == entry.kind) &&
+                terms.allSatisfy { term in
+                    [entry.title, entry.subtitle, String(entry.id)].contains { $0.localizedStandardContains(String(term)) }
+                }
+        }
+    }
+
+    private func loadCloud(reset: Bool) async {
+        let input = request
+        guard input.enabled, input.trusted, !input.local, input.owner > 0,
+              reset || (!cloudLoading && cloudNext != nil) else { return }
+        cloudRequest += 1
+        let stamp = cloudRequest
+        cloudLoading = true
+        cloudError = false
+        defer { if cloudRequest == stamp { cloudLoading = false } }
+        let before = reset ? nil : cloudNext
+        if reset { cloudNext = nil }
+        do {
+            if reset && !input.query.isEmpty { try await Task.sleep(for: .milliseconds(280)) }
+            let result = try await HistoryCloudAPI.shared.page(owner: input.owner, types: input.section.wireTypes,
+                                                               query: input.query, before: before)
+            guard cloudRequest == stamp, input == request, !Task.isCancelled else { return }
+            let additions = result.items.compactMap(\.entry)
+            var seen = Set<String>()
+            cloudItems = ((reset ? [] : cloudItems) + additions).filter { seen.insert($0.compositeID).inserted }
+            cloudNext = result.nextCursor == before ? nil : result.nextCursor
+            cloudError = result.status == "partial"
+        } catch {
+            if cloudRequest == stamp, input == request, !isCancellation(error) {
+                cloud.handleReadFailure(error, owner: input.owner)
+                cloudError = true
+                cloudNext = nil
+            }
+        }
     }
 
     private func label(for s: Section) -> String {

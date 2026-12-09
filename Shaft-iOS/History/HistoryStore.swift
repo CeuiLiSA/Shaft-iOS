@@ -1,20 +1,43 @@
 import Foundation
 import Observation
 
-/// Local view-history. Persists to UserDefaults as a JSON array of entries.
-/// Capped at 500 entries (FIFO eviction).
+/// Device-only records from older installations and account-scoped history.
 @MainActor
 @Observable
 final class HistoryStore {
     static let shared = HistoryStore()
 
-    private let key = "view_history_v1"
-    private let cap = 500
+    private let legacyKey = "view_history_v1"
+    private(set) var owner: Int64 = 0
     private let defaults = UserDefaults.standard
+    private var deviceEntries: [Entry] = []
 
     var entries: [Entry] = []
 
-    init() { entries = load() }
+    init() { entries = load(key: legacyKey) }
+
+    var legacyEntries: [Entry] { owner == 0 ? entries : deviceEntries }
+
+    func useAccount(_ uid: Int64) {
+        guard uid != owner else { return }
+        saveNow()
+        if owner == 0 { deviceEntries = entries }
+        owner = uid
+        entries = load(key: storageKey)
+        if uid == 0 { deviceEntries = [] }
+    }
+
+    @discardableResult
+    func importDevice() -> Int {
+        let original = legacyEntries
+        let existing = Set(entries.map(\.compositeID))
+        let added = merge(original)
+        saveNow()
+        HistoryCloud.shared.record(original.filter { !existing.contains($0.compositeID) })
+        return added
+    }
+
+    private var storageKey: String { owner > 0 ? "view_history_v2.\(owner)" : legacyKey }
 
     enum Kind: String, Codable, Sendable, CaseIterable {
         case illust, novel, user
@@ -28,6 +51,9 @@ final class HistoryStore {
         let imageURL: String?
         let viewedAt: Date
         var sourceJSON: String? = nil
+        var cloudType: String? = nil
+
+        var syncType: String { kind == .illust && cloudType == "manga" ? "manga" : kind.rawValue }
 
         var compositeID: String { "\(kind.rawValue):\(id)" }
         var idForList: String { compositeID }
@@ -43,7 +69,8 @@ final class HistoryStore {
             title: illust.title ?? "",
             subtitle: illust.user?.name ?? "",
             imageURL: illust.imageUrls?.squareMedium ?? illust.imageUrls?.medium,
-            viewedAt: Date(), sourceJSON: (try? JSONEncoder().encode(illust)).flatMap { String(data: $0, encoding: .utf8) }
+            viewedAt: Date(), sourceJSON: (try? JSONEncoder().encode(illust)).flatMap { String(data: $0, encoding: .utf8) },
+            cloudType: illust.type == "manga" ? "manga" : nil
         )
         prepend(entry)
     }
@@ -67,7 +94,8 @@ final class HistoryStore {
             title: user.name ?? "",
             subtitle: "@" + (user.account ?? ""),
             imageURL: user.profileImageUrls?.medium ?? user.profileImageUrls?.px170x170,
-            viewedAt: Date()
+            viewedAt: Date(),
+            sourceJSON: (try? JSONEncoder().encode(user)).map { String(decoding: $0, as: UTF8.self) }
         )
         prepend(entry)
     }
@@ -105,15 +133,64 @@ final class HistoryStore {
             }
         }
         entries = byID.values.sorted { $0.viewedAt > $1.viewedAt }
-        if entries.count > cap { entries.removeLast(entries.count - cap) }
         save()
         return added
     }
 
     /// Decode a backup file's bytes into entries. Throws on malformed JSON so
     /// the caller can surface the "couldn't read that file" message.
-    static func decodeBackup(_ data: Data) throws -> [Entry] {
-        try JSONDecoder().decode([Entry].self, from: data)
+    nonisolated static func decodeBackup(_ data: Data) throws -> [Entry] {
+        struct Portable: Decodable {
+            let targetType: String
+            let targetId: Int64
+            let viewedAt: Int64
+            let title: String?
+            let payload: String?
+            let thumbnailUrl: String?
+            let name: String?
+        }
+        struct LegacyUser: Decodable {
+            let id: Int64
+            let json: String?
+            let updatedTime: Int64
+        }
+        struct Backup: Decodable {
+            let browseHistory: [Portable]?
+            let illustHistory: [BackupHistoryRow]?
+            let illustHistoryEntityList: [BackupHistoryRow]?
+            let userHistory: [LegacyUser]?
+        }
+        let decoder = JSONDecoder()
+        if let data = try? decoder.decode([Entry].self, from: data) { return data }
+        let backup = try decoder.decode(Backup.self, from: data)
+        guard backup.browseHistory != nil || backup.illustHistory != nil || backup.illustHistoryEntityList != nil || backup.userHistory != nil else {
+            throw URLError(.cannotParseResponse)
+        }
+        var entries = (backup.browseHistory ?? []).compactMap { row -> Entry? in
+            guard let kind = Kind(rawValue: row.targetType == "manga" ? "illust" : row.targetType),
+                  row.targetId > 0, row.viewedAt > 0 else { return nil }
+            return Entry(kind: kind, id: row.targetId, title: row.title ?? "", subtitle: row.name ?? "",
+                         imageURL: row.thumbnailUrl, viewedAt: Date(timeIntervalSince1970: Double(row.viewedAt) / 1000),
+                         sourceJSON: row.payload, cloudType: row.targetType)
+        }
+        for row in backup.illustHistory ?? backup.illustHistoryEntityList ?? [] {
+            guard let at = row.time, at > 0, row.illustID > 0, let source = row.illustJson else { continue }
+            let payload = (try? decoder.decode(BackupValue.self, from: Data(source.utf8)))?.object
+            let images = payload?["image_urls"]?.object
+            entries.append(.init(kind: row.type == 1 ? .novel : .illust, id: row.illustID,
+                                 title: payload?["title"]?.text ?? "", subtitle: payload?["user"]?.object?["name"]?.text ?? "",
+                                 imageURL: images?["square_medium"]?.text ?? images?["medium"]?.text,
+                                 viewedAt: Date(timeIntervalSince1970: Double(at) / 1000), sourceJSON: source,
+                                 cloudType: payload?["type"]?.text == "manga" ? "manga" : nil))
+        }
+        for row in backup.userHistory ?? [] {
+            guard row.id > 0, row.updatedTime > 0, let json = row.json,
+                  let user = try? decoder.decode(PixivUser.self, from: Data(json.utf8)) else { continue }
+            entries.append(.init(kind: .user, id: row.id, title: user.name ?? "", subtitle: user.account ?? "",
+                                 imageURL: user.profileImageUrls?.medium, viewedAt: Date(timeIntervalSince1970: Double(row.updatedTime) / 1000),
+                                 sourceJSON: json))
+        }
+        return entries
     }
 
     /// Persist the current entries array. Useful after callers mutate
@@ -126,15 +203,22 @@ final class HistoryStore {
         // Dedupe by compositeID.
         entries.removeAll { $0.compositeID == e.compositeID }
         entries.insert(e, at: 0)
-        if entries.count > cap { entries.removeLast(entries.count - cap) }
+        HistoryCloud.shared.record(e)
         save()
     }
 
-    private func load() -> [Entry] {
+    private func load(key: String) -> [Entry] {
         guard let data = defaults.data(forKey: key),
               let decoded = try? JSONDecoder().decode([Entry].self, from: data)
         else { return [] }
         return decoded
+    }
+
+    private func saveNow() {
+        guard saveTask != nil else { return }
+        saveTask?.cancel()
+        saveTask = nil
+        if let data = try? JSONEncoder().encode(entries) { defaults.set(data, forKey: storageKey) }
     }
 
     @ObservationIgnored private var saveTask: Task<Void, Never>?
@@ -146,13 +230,14 @@ final class HistoryStore {
     private func save() {
         saveTask?.cancel()
         let snapshot = entries
-        saveTask = Task { [defaults, key] in
+        saveTask = Task { [defaults, key = storageKey] in
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
             let data = await Task.detached(priority: .utility) { try? JSONEncoder().encode(snapshot) }.value
             // Publish on the same actor that cancels superseded writes.
             guard !Task.isCancelled, let data else { return }
             defaults.set(data, forKey: key)
+            saveTask = nil
         }
     }
 }

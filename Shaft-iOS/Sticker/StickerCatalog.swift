@@ -80,9 +80,8 @@ struct StickerCatalog: Codable, Sendable {
                 // `pkg.url` is the legacy wire / cache identity; the ZIP itself is fetched from
                 // the GitHub release asset by checksum (`StickerDownloadSource`).
                 guard let url = URLComponents(string: pkg.url), url.scheme == "https",
-                      url.host == "shaft-1300933917.cos.ap-osaka.myqcloud.com",
-                      url.port == nil, url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
-                      url.path.hasPrefix("/public/stickers/"), url.path.hasSuffix(".zip"),
+                      url.port == nil, url.user == nil, url.password == nil, url.fragment == nil,
+                      Self.allowsPackageURL(url, checksum: pkg.sha256), url.path.hasSuffix(".zip"),
                       !url.path.split(separator: "/").contains(".."),
                       (1...128 * 1024 * 1024).contains(pkg.size),
                       pkg.sha256.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil,
@@ -91,6 +90,17 @@ struct StickerCatalog: Codable, Sendable {
                 if let previous = known[pkg.url], previous != pkg { throw StickerFailure.catalog }
                 known[pkg.url] = pkg
             }
+        }
+    }
+    static func allowsPackageURL(_ url: URLComponents, checksum: String) -> Bool {
+        switch url.host {
+        case "shaft-1300933917.cos.ap-osaka.myqcloud.com":
+            return url.query == nil && url.path.hasPrefix("/public/stickers/")
+        case "api.pixshaft.com":
+            return url.path.hasPrefix("/pixshaft-public/public/stickers/")
+                && (url.query == nil || url.query == "v=\(checksum.prefix(16))")
+        default:
+            return false
         }
     }
     func encoded() throws -> Data {

@@ -28,6 +28,7 @@ struct PlazaPostView: View {
                         PlazaText(value: post.displayName, size: 15, weight: 600).lineLimit(2)
                         PlazaText(value: post.date.formatted(.dateTime.year().month().day().locale(language.currentLocale)), size: 12, weight: 500, color: Theme.v3Text3)
                     }.frame(maxWidth: .infinity, alignment: .leading)
+                    CommunityFollowButton(target: post.uid, initial: post.authorFollowing ?? false)
                     if !detail { PlazaPostMenu(post: post, store: store).padding(.trailing, -12) }
                 }
                 content
@@ -77,6 +78,13 @@ struct PlazaPostView: View {
                         .background(PlazaPalette.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(PlazaPalette.primary.opacity(0.15), lineWidth: 0.5) }
                 }.buttonStyle(PlazaPressStyle()).padding(.top, detail ? 16 : 12)
+            }
+            if let topic = post.topic, !topic.isEmpty {
+                NavigationLink(value: AppRoute.plazaFeed(.init(topic: topic))) {
+                    Text("# \(PlazaTopic.label(topic, copy: copy))").font(.subheadline).frame(minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .padding(.top, 8)
             }
             reactions.padding(.top, detail || comment ? 12 : 8)
             if !detail, let previews = post.commentsPreview, !previews.isEmpty {

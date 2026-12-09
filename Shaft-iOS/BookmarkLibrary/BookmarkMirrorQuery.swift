@@ -10,6 +10,8 @@ struct BookmarkFilter: Hashable, Sendable {
 
     /// 自由文本，空格分词后逐词 AND 匹配 `BookmarkMirrorEntity.searchText`。
     var keyword: String = ""
+    var followingScope = FollowingSearchScope.all
+    var allFollowingShelves = false
 
     /// 必须命中的标签（**小写归一**后的 tagName）。
     var tagNames: [String] = []
@@ -49,12 +51,18 @@ struct BookmarkFilter: Hashable, Sendable {
 
     /// 除了书架本身，用户还额外加了条件吗（界面上「清空筛选」按钮的可用性）。
     var hasAnyCondition: Bool {
-        !keyword.trimmingCharacters(in: .whitespaces).isEmpty || !tagNames.isEmpty || !excludedTagNames.isEmpty ||
+        alternateFollowingShelfKey != nil ||
+            !keyword.trimmingCharacters(in: .whitespaces).isEmpty || !tagNames.isEmpty || !excludedTagNames.isEmpty ||
             !authorIds.isEmpty || !workTypes.isEmpty || !orientations.isEmpty ||
             ai != .any || age != .any || pages != .any ||
             validity != .any || minBookmarks != nil || maxBookmarks != nil ||
             minTextLength != nil || maxTextLength != nil ||
             createdFromMs != nil || createdToMs != nil || seriesOnly
+    }
+
+    var alternateFollowingShelfKey: String? {
+        guard allFollowingShelves, let shelf = BookmarkShelf.parse(shelfKey), shelf.contentType == .user else { return nil }
+        return shelf.with(restrict: shelf.restrict == .public ? .private : .public).key
     }
 
     /// chip 上那个数字：用户开了几个筛选维度。排序不算——它不减少结果。
@@ -217,11 +225,13 @@ enum BookmarkMirrorQuery {
     /// 刻意把已选标签也算进筛选条件（而不是把它们从条件里摘掉）：这样列出来的就是
     /// 「和已选标签**共现**的标签」，正是继续下钻时想看的东西。
     static func tagFacets(_ filter: BookmarkFilter, limit: Int) -> SQLQuery {
-        var args: [SQLValue] = [.text(filter.shelfKey)]
+        var args: [SQLValue] = []
+        let shelfClause = tagShelfClause(filter, &args)
         let whereClause = buildWhere(filter, &args)
+        let hits = filter.alternateFollowingShelfKey == nil ? "COUNT(*)" : "COUNT(DISTINCT t.targetId)"
         let sql = "SELECT t.tagName AS tagName, MAX(t.displayName) AS displayName, " +
-            "MAX(t.translatedName) AS translatedName, COUNT(*) AS hitCount " +
-            "FROM \(tagsTable) t WHERE t.shelfKey = ? AND t.targetId IN " +
+            "MAX(t.translatedName) AS translatedName, \(hits) AS hitCount " +
+            "FROM \(tagsTable) t WHERE \(shelfClause) AND t.targetId IN " +
             "(SELECT targetId FROM \(rowsTable) WHERE \(whereClause)) " +
             "GROUP BY t.tagName ORDER BY hitCount DESC, t.tagName ASC LIMIT ?"
         args.append(.int(Int64(limit)))
@@ -266,15 +276,22 @@ enum BookmarkMirrorQuery {
         // 排序键本身已经唯一时不再补兜底键：多那一列会让 SQLite 为「ORDER BY 的最后一项」
         // 起一棵临时 B 树。键不唯一时兜底键是必须的：并列行的相对次序 SQLite 不保证，
         // 而我们是 LIMIT/OFFSET 翻页的，次序一抖就会出现某条重复出现、另一条永远看不到。
-        return filter.sort.uniqueKey ? primary : "\(primary), targetId DESC"
+        return filter.sort.uniqueKey && filter.alternateFollowingShelfKey == nil ? primary : "\(primary), targetId DESC"
     }
 
     /// 拼 WHERE，同时把绑定值按出现顺序追加进 `args`。
     private static func buildWhere(_ filter: BookmarkFilter, _ args: inout [SQLValue]) -> String {
         var clauses: [String] = []
 
-        clauses.append("shelfKey = ?")
-        args.append(.text(filter.shelfKey))
+        if let alternate = filter.alternateFollowingShelfKey {
+            clauses.append("shelfKey IN (?, ?)")
+            args += [.text(filter.shelfKey), .text(alternate)]
+            clauses.append("NOT EXISTS (SELECT 1 FROM \(rowsTable) duplicate WHERE duplicate.shelfKey = ? AND duplicate.targetId = \(rowsTable).targetId AND \(rowsTable).shelfKey = ?)")
+            args += [.text(filter.shelfKey), .text(alternate)]
+        } else {
+            clauses.append("shelfKey = ?")
+            args.append(.text(filter.shelfKey))
+        }
 
         appendKeyword(filter, &clauses, &args)
         appendTags(filter, &clauses, &args)
@@ -324,58 +341,77 @@ enum BookmarkMirrorQuery {
         return clauses.joined(separator: " AND ")
     }
 
-    /// 关键词：按空白分词，**逐词 AND**。
-    ///
-    /// 分词而不是整串匹配，是因为用户脑子里的检索是「东方 + 灵梦」而不是一个连续子串；
-    /// 而逐词 AND 而不是 OR，是因为多打一个词的意图永远是「再缩小一点」。
     private static func appendKeyword(_ filter: BookmarkFilter, _ clauses: inout [String], _ args: inout [SQLValue]) {
-        var seen = Set<String>()
-        let terms = filter.keyword.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            .split(whereSeparator: { $0.isWhitespace })
-            .map(String.init)
-            .filter { !$0.isEmpty && seen.insert($0).inserted }
-            .prefix(maxKeywordTerms)
-        for term in terms {
-            if let asId = Int64(term), asId > 0 {
-                // 纯数字：既可能是想找某一件作品（illust_id），也可能是想找某个画师的全部收藏
-                //（作者 uid）—— 用户脑子里就是「我把这串数字贴进来」，不该逼他先选类型。
-                // 同时保留文本匹配：标题/标签里本来就带数字的作品照样命中。
-                clauses.append("(searchText LIKE ? ESCAPE '\(likeEscape)' OR targetId = ? OR authorId = ?)")
-                args.append(.text("%\(escapeLike(term))%"))
-                args.append(.int(asId))
-                args.append(.int(asId))
-            } else {
-                clauses.append("searchText LIKE ? ESCAPE '\(likeEscape)'")
-                args.append(.text("%\(escapeLike(term))%"))
+        let trimmed = filter.keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let expression = try? LibrarySearchExpression.parse(trimmed) {
+            clauses.append(expression.sql(&args) { compile($0, filter: filter, args: &$1) })
+        } else {
+            for term in Set(trimmed.lowercased().split(whereSeparator: \.isWhitespace)).sorted().prefix(maxKeywordTerms) {
+                clauses.append(compile(String(term), filter: filter, args: &args))
             }
         }
+    }
+
+    private static func compile(_ term: String, filter: BookmarkFilter, args: inout [SQLValue]) -> String {
+        let like = SQLValue.text("%\(escapeLike(term))%")
+        let shelf = BookmarkShelf.parse(filter.shelfKey)
+        var conditions: [String] = []
+        if shelf?.contentType == .user && filter.followingScope == .tag {
+            let field = tagShelfClause(filter, &args)
+            conditions.append("EXISTS (SELECT 1 FROM \(tagsTable) t WHERE \(field) AND t.targetId = \(rowsTable).targetId AND (LOWER(t.displayName) LIKE ? ESCAPE '\(likeEscape)' OR LOWER(t.translatedName) LIKE ? ESCAPE '\(likeEscape)'))")
+            args += [like, like]
+        } else {
+            if shelf?.contentType == .user && filter.followingScope == .bio {
+                conditions.append("LOWER(authorName) LIKE ? ESCAPE '\(likeEscape)'")
+                args.append(like)
+            } else {
+                conditions.append("searchText LIKE ? ESCAPE '\(likeEscape)'")
+                args.append(like)
+            }
+            if shelf?.contentType == .user {
+                conditions.append("LOWER(COALESCE(json_extract(CASE WHEN json_valid(payloadJson) THEN payloadJson ELSE '{}' END, '$.user.comment'), '')) LIKE ? ESCAPE '\(likeEscape)'")
+                args.append(like)
+            }
+            if let id = Int64(term), id > 0 {
+                conditions += ["targetId = ?", "authorId = ?"]
+                args += [.int(id), .int(id)]
+            }
+        }
+        return "(" + conditions.joined(separator: " OR ") + ")"
     }
 
     private static func appendTags(_ filter: BookmarkFilter, _ clauses: inout [String], _ args: inout [SQLValue]) {
         let include = distinct(filter.tagNames.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty })
         if !include.isEmpty {
+            let shelfClause = tagShelfClause(filter, &args)
             let placeholders = Array(repeating: "?", count: include.count).joined(separator: ",")
             if filter.tagMatchAll {
                 clauses.append(
-                    "targetId IN (SELECT targetId FROM \(tagsTable) WHERE shelfKey = ? AND tagName IN (\(placeholders)) " +
+                    "targetId IN (SELECT t.targetId FROM \(tagsTable) t WHERE \(shelfClause) AND t.tagName IN (\(placeholders)) " +
                         "GROUP BY targetId HAVING COUNT(DISTINCT tagName) = ?)"
                 )
-                args.append(.text(filter.shelfKey))
                 args.append(contentsOf: include.map { SQLValue.text($0) })
                 args.append(.int(Int64(include.count)))
             } else {
-                clauses.append("targetId IN (SELECT targetId FROM \(tagsTable) WHERE shelfKey = ? AND tagName IN (\(placeholders)))")
-                args.append(.text(filter.shelfKey))
+                clauses.append("targetId IN (SELECT t.targetId FROM \(tagsTable) t WHERE \(shelfClause) AND t.tagName IN (\(placeholders)))")
                 args.append(contentsOf: include.map { SQLValue.text($0) })
             }
         }
         let exclude = distinct(filter.excludedTagNames.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty })
         if !exclude.isEmpty {
+            let shelfClause = tagShelfClause(filter, &args)
             let placeholders = Array(repeating: "?", count: exclude.count).joined(separator: ",")
-            clauses.append("targetId NOT IN (SELECT targetId FROM \(tagsTable) WHERE shelfKey = ? AND tagName IN (\(placeholders)))")
-            args.append(.text(filter.shelfKey))
+            clauses.append("targetId NOT IN (SELECT t.targetId FROM \(tagsTable) t WHERE \(shelfClause) AND t.tagName IN (\(placeholders)))")
             args.append(contentsOf: exclude.map { SQLValue.text($0) })
         }
+    }
+
+    private static func tagShelfClause(_ filter: BookmarkFilter, _ args: inout [SQLValue]) -> String {
+        args.append(.text(filter.shelfKey))
+        guard let alternate = filter.alternateFollowingShelfKey else { return "t.shelfKey = ?" }
+        args.append(.text(alternate))
+        return "t.shelfKey IN (?, ?)"
     }
 
     private static func appendInList(_ clauses: inout [String], _ args: inout [SQLValue], column: String, values: [SQLValue]) {
@@ -410,5 +446,132 @@ enum BookmarkMirrorQuery {
             out.append(ch)
         }
         return out
+    }
+}
+
+enum FollowingSearchScope: String, CaseIterable, Hashable, Sendable {
+    case all, tag, bio
+}
+
+indirect enum LibrarySearchExpression {
+    case term(String)
+    case and(Self, Self)
+    case or(Self, Self)
+    case not(Self)
+
+    enum Failure: String, Error { case paren, operatorToken, empty_group, too_many_terms
+        var copyKey: String { self == .operatorToken ? "operator" : rawValue }
+    }
+
+    private enum Token: Equatable { case term(String), left, right, and, or, not }
+
+    static func parse(_ input: String) throws -> Self? {
+        guard input.utf16.count <= 2048 else { throw Failure.too_many_terms }
+        let characters = Array(input)
+        var tokens: [Token] = []
+        var index = 0
+        var terms = 0
+        func add(_ term: String) throws {
+            guard !term.isEmpty else { throw Failure.empty_group }
+            terms += 1
+            guard terms <= 16 else { throw Failure.too_many_terms }
+            tokens.append(.term(term.lowercased()))
+        }
+        while index < characters.count {
+            let char = characters[index]
+            if char.isWhitespace { index += 1; continue }
+            switch char {
+            case "(", "（": tokens.append(.left); index += 1
+            case ")", "）": tokens.append(.right); index += 1
+            case "-": tokens.append(.not); index += 1
+            case "\"":
+                index += 1
+                var phrase = ""
+                while index < characters.count, characters[index] != "\"" {
+                    if characters[index] == "\\", index + 1 < characters.count,
+                       characters[index + 1] == "\"" || characters[index + 1] == "\\" {
+                        index += 1
+                    }
+                    phrase.append(characters[index]); index += 1
+                }
+                guard index < characters.count else { throw Failure.operatorToken }
+                index += 1
+                try add(phrase.trimmingCharacters(in: .whitespacesAndNewlines))
+            default:
+                let start = index
+                while index < characters.count, !characters[index].isWhitespace,
+                      !["(", "（", ")", "）", "\""].contains(characters[index]) {
+                    index += 1
+                }
+                let word = String(characters[start..<index])
+                switch word.lowercased() {
+                case "and": tokens.append(.and)
+                case "or": tokens.append(.or)
+                case "not": tokens.append(.not)
+                default: try add(word)
+                }
+            }
+            guard tokens.count <= 64 else { throw Failure.too_many_terms }
+        }
+        if tokens.isEmpty { return nil }
+        guard terms > 0 else { throw Failure.empty_group }
+        var parser = Parser(tokens: tokens)
+        let result = try parser.disjunction()
+        guard parser.current == nil else { throw Failure.paren }
+        return result
+    }
+
+    func sql(_ args: inout [SQLValue], term: (String, inout [SQLValue]) -> String) -> String {
+        switch self {
+        case .term(let value): return term(value, &args)
+        case .not(let child): return "NOT (\(child.sql(&args, term: term)))"
+        case .and(let a, let b):
+            let lhs = a.sql(&args, term: term), rhs = b.sql(&args, term: term)
+            return "(\(lhs) AND \(rhs))"
+        case .or(let a, let b):
+            let lhs = a.sql(&args, term: term), rhs = b.sql(&args, term: term)
+            return "(\(lhs) OR \(rhs))"
+        }
+    }
+
+    private struct Parser {
+        let tokens: [Token]
+        var index = 0
+        var current: Token? { tokens.indices.contains(index) ? tokens[index] : nil }
+
+        mutating func disjunction() throws -> LibrarySearchExpression {
+            var result = try conjunction()
+            while current == .or {
+                index += 1
+                result = .or(result, try conjunction())
+            }
+            return result
+        }
+
+        mutating func conjunction() throws -> LibrarySearchExpression {
+            var result = try unary()
+            while let token = current, token != .or && token != .right {
+                if token == .and { index += 1 }
+                result = .and(result, try unary())
+            }
+            return result
+        }
+
+        mutating func unary() throws -> LibrarySearchExpression {
+            guard let token = current else { throw Failure.operatorToken }
+            index += 1
+            switch token {
+            case .term(let value): return .term(value)
+            case .not: return .not(try unary())
+            case .left:
+                if current == .right { throw Failure.empty_group }
+                let nested = try disjunction()
+                guard current == .right else { throw Failure.paren }
+                index += 1
+                return nested
+            case .right: throw Failure.paren
+            case .and, .or: throw Failure.operatorToken
+            }
+        }
     }
 }

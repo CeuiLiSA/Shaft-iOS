@@ -8,6 +8,7 @@ struct HomeDrawer: View {
 
     @Environment(OnboardingStore.self) private var l10n
     @State private var mute = MuteStore.shared
+    @State private var community = CommunityState.shared
     @State private var discoveryReady = false
     @ScaledMetric(relativeTo: .body) private var rowTextSize = 15.0
 
@@ -27,9 +28,11 @@ struct HomeDrawer: View {
                         row(.novelMarkersTitle, "drawer-markers", .novelMarkers)
                         row(.drawerFollowing, "drawer-following", .userFollowing(userId: user.id))
                         row(.drawerFollowers, "drawer-followers", .userFollower(userId: user.id))
+                        row(PlazaCopy(tag: l10n.activeTag).text("community_follows_entry"), "drawer-following", .communityFollows(.following), badge: nil)
                     }
                     section(.drawerSearchUsage) {
                         row(.drawerUsageTitle, "drawer-usage", .searchUsage, badge: "NEW")
+                        row(PlazaCopy(tag: l10n.activeTag).text("my_invite_title"), "drawer-referral", .myLoginInvite, badge: "NEW")
                         if accountInfo?.referralEnabled == true {
                             row(ReferralCopy(tag: l10n.activeTag).text("entry"), "drawer-referral", .referral(), badge: "NEW")
                         }
@@ -40,6 +43,11 @@ struct HomeDrawer: View {
                     row(.downloadsTitle, "drawer-downloads", .downloads)
                     row(.snapshotTitle, "drawer-snapshots", .artworkSnapshots)
                     row(.drawerAnnouncements, "drawer-notifications", .notifications)
+                    if let user {
+                        let count = community.owner == user.id ? community.unread?.count(.all) ?? 0 : 0
+                        row(PlazaCopy(tag: l10n.activeTag).text("community_notif_tab_title"),
+                            "drawer-notifications", .communityInbox, badge: count > 0 ? String(min(99, count)) + (count > 99 ? "+" : "") : nil)
+                    }
                     row(.mutedTitle, "drawer-muted", .mute)
                     row(.eventHistory, "drawer-events", .eventHistory)
                 }
@@ -70,6 +78,7 @@ struct HomeDrawer: View {
         .accessibilityIdentifier("home-drawer")
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, onDismiss)
+        .task(id: user?.id) { await community.refreshUnread(user?.id ?? 0) }
         .task(id: user?.id) {
             discoveryReady = false
             if let uid = user?.id, uid > 0 {
@@ -323,6 +332,9 @@ struct AccountManagementView: View {
     @Environment(OnboardingStore.self) private var l10n
     @State private var removal: PixivOAuthUser?
     @State private var adding = false
+    @State private var addInvite = false
+    @State private var shouldLogin = false
+    @State private var addInviteCode: String?
 
     var body: some View {
         ScrollView {
@@ -356,9 +368,22 @@ struct AccountManagementView: View {
         .background(Theme.v3Bg)
         .settingsToolbar(l10n.t(.stAccountManage))
         .confirmationDialog(l10n.t(.accountAdd), isPresented: $adding, titleVisibility: .visible) {
-            Button(l10n.t(.loginNow)) { Task { await auth.login() } }
+            Button(l10n.t(.loginNow)) { addInvite = true }
             Button(l10n.t(.loginRestoreEmail)) { restoring = true }
             Button(l10n.t(.actionCancel), role: .cancel) {}
+        }
+        .sheet(isPresented: $addInvite, onDismiss: {
+            guard shouldLogin else { return }
+            let code = addInviteCode
+            addInviteCode = nil
+            shouldLogin = false
+            Task { await auth.login(inviteCode: code) }
+        }) {
+            LoginInviteSheet { code in
+                addInviteCode = code
+                shouldLogin = true
+                addInvite = false
+            }
         }
         .sheet(isPresented: $restoring) {
             NavigationStack { EmailAccountView(auth: auth, mode: .restore) }

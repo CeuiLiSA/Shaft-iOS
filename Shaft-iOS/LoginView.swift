@@ -20,7 +20,7 @@ final class AuthViewModel {
         }
     }
 
-    func login(provisional: Bool = false) async {
+    func login(provisional: Bool = false, inviteCode: String? = nil) async {
         guard !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
@@ -28,8 +28,12 @@ final class AuthViewModel {
 
         switch await loginSession.login(provisional: provisional, ephemeral: token != nil) {
         case .success(let response, _):
-            do { try accept(response) }
-            catch { errorMessage = error.localizedDescription }
+            do {
+                try accept(response)
+                if let inviteCode, let uid = response.user?.id {
+                    LoginInviteRedemption.shared.set(owner: uid, code: inviteCode, signup: provisional)
+                }
+            } catch { errorMessage = error.localizedDescription }
         case .failure(let failure):
             if case .userCancelled = failure { return }
             errorMessage = failure.message
@@ -113,6 +117,9 @@ struct LoginView: View {
 
     @State private var termsAccepted = false
     @State private var showProxyHint = false
+    @State private var showInvite = false
+    @State private var inviteCode: String?
+    @State private var confirmedInviteStep = false
     @State private var showReadAgreement = false
     @State private var showEmailRestore = false
     @State private var pendingProvisional = false
@@ -178,15 +185,29 @@ struct LoginView: View {
         }
         .preferredColorScheme(.dark)
         .alert(l10n.t(.loginProxyTitle), isPresented: $showProxyHint) {
-            Button(l10n.t(.actionCancel), role: .cancel) {}
+            Button(l10n.t(.actionCancel), role: .cancel) { inviteCode = nil }
             Button(l10n.t(.loginProxyConfirm)) {
-                Task { await auth.login(provisional: pendingProvisional) }
+                let code = inviteCode
+                inviteCode = nil
+                Task { await auth.login(provisional: pendingProvisional, inviteCode: code) }
             }
         } message: {
             Text(l10n.t(.loginProxyMessage))
         }
         .alert(l10n.t(.readAgreement), isPresented: $showReadAgreement) {
             Button("OK", role: .cancel) {}
+        }
+        .sheet(isPresented: $showInvite, onDismiss: {
+            if inviteCode != nil || confirmedInviteStep {
+                confirmedInviteStep = false
+                showProxyHint = true
+            }
+        }) {
+            LoginInviteSheet { code in
+                inviteCode = code
+                confirmedInviteStep = true
+                showInvite = false
+            }
         }
         .sheet(isPresented: $showEmailRestore) {
             NavigationStack { EmailAccountView(auth: auth, mode: .restore) }
@@ -198,7 +219,8 @@ struct LoginView: View {
     private func attempt(provisional: Bool) {
         guard termsAccepted else { showReadAgreement = true; return }
         pendingProvisional = provisional
-        showProxyHint = true
+        inviteCode = nil
+        showInvite = true
     }
 
     /// `round_corner_white_r20` pill: 50pt tall, white r16, Montserrat

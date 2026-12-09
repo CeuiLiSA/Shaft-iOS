@@ -30,6 +30,8 @@ struct IllustWaterfallList: View {
     /// When true the caller already applied mute / R-18 filtering (e.g. search,
     /// whose per-search R-18 mode governs) — skip the built-in `mute.filter`.
     let prefiltered: Bool
+    let rankFooter: RankPreviewFooter?
+    let paginationID: Int?
 
     @State private var mute = MuteStore.shared
     @Environment(OnboardingStore.self) private var l10n
@@ -41,7 +43,9 @@ struct IllustWaterfallList: View {
         onRefresh: @escaping () async -> Void,
         onLoadMore: (() async -> Void)? = nil,
         hasMore: Bool = false,
-        prefiltered: Bool = false
+        prefiltered: Bool = false,
+        rankFooter: RankPreviewFooter? = nil,
+        paginationID: Int? = nil
     ) {
         self.illusts = illusts
         self.isLoading = isLoading
@@ -50,6 +54,8 @@ struct IllustWaterfallList: View {
         self.onLoadMore = onLoadMore
         self.hasMore = hasMore
         self.prefiltered = prefiltered
+        self.rankFooter = rankFooter
+        self.paginationID = paginationID
     }
 
     var body: some View {
@@ -82,12 +88,17 @@ struct IllustWaterfallList: View {
                     }
                     .padding(.horizontal, 8)
                 }
+                if let rankFooter { rankFooter }
                 if isLoading, !illusts.isEmpty {
                     ProgressView().frame(maxWidth: .infinity).padding()
                 } else if hasMore, !illusts.isEmpty {
-                    Color.clear
-                        .frame(height: 40)
-                        .onAppear { Task { await onLoadMore?() } }
+                    if let paginationID {
+                        Color.clear.frame(height: 40)
+                            .task(id: paginationID) { await onLoadMore?() }
+                    } else {
+                        Color.clear.frame(height: 40)
+                            .onAppear { Task { await onLoadMore?() } }
+                    }
                 }
             }
             .padding(.vertical, 8)
@@ -117,6 +128,7 @@ struct IllustWaterfallCell: View {
                 }
             }
             .clipShape(.rect(cornerRadius: 6))
+            .modifier(FollowedAuthorMark(author: illust.user, alignment: .bottomLeading))
             .overlay(alignment: .topTrailing) {
                 if (illust.pageCount ?? 1) > 1 {
                     Label("\(illust.pageCount ?? 1)", systemImage: "square.on.square")
@@ -250,5 +262,69 @@ struct InlineError: View {
         }
         .padding(10)
         .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 8))
+    }
+}
+
+
+@MainActor @Observable
+final class FollowedAuthorSnapshot {
+    static let shared = FollowedAuthorSnapshot()
+    private(set) var owner: Int64 = 0
+    private(set) var ids: Set<Int64> = []
+
+    func refresh(owner uid: Int64, enabled: Bool) async {
+        if owner != uid || !enabled { owner = uid; ids = [] }
+        guard enabled, uid > 0 else { return }
+        do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+        let publicShelf = BookmarkShelf(ownerUid: uid, contentType: .user, restrict: .public)
+        let privateShelf = publicShelf.with(restrict: .private)
+        let query = SQLQuery(sql: "SELECT targetId FROM \(BookmarkMirrorQuery.rowsTable) WHERE shelfKey IN (?, ?)",
+                             args: [.text(publicShelf.key), .text(privateShelf.key)])
+        let keys = try? await BookmarkMirrorDatabase.shared.rawTargetIDs(query)
+        guard !Task.isCancelled, owner == uid, InteractionStore.shared.ownerUid == uid else { return }
+        if let keys { ids = Set(keys) }
+    }
+}
+
+private struct TrustWorkFollowField: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    var trustWorkFollowField: Bool {
+        get { self[TrustWorkFollowField.self] }
+        set { self[TrustWorkFollowField.self] = newValue }
+    }
+}
+
+struct FollowedAuthorMark: ViewModifier {
+    let author: PixivUser?
+    let alignment: Alignment
+    @State private var settings = AppSettingsStore.shared
+    @State private var snapshot = FollowedAuthorSnapshot.shared
+    @State private var interactions = InteractionStore.shared
+    @Environment(OnboardingStore.self) private var l10n
+    @Environment(\.trustWorkFollowField) private var trustWorkField
+
+    func body(content: Content) -> some View {
+        let owner = interactions.ownerUid
+        let id = author?.id ?? 0
+        let known = interactions.knownFollowState(id) ?? (trustWorkField ? author?.isFollowed : nil)
+        let followed = settings.showFollowedAuthorBadge && owner > 0 && id > 0 && owner != id &&
+            (known ?? (snapshot.owner == owner && snapshot.ids.contains(id)))
+        return content
+            .overlay {
+                if followed {
+                    RoundedRectangle(cornerRadius: 6).strokeBorder(.tint, lineWidth: 2).allowsHitTesting(false)
+                }
+            }
+            .overlay(alignment: alignment) {
+                if followed {
+                    Label(PlazaCopy(tag: l10n.activeTag).text("illust_badge_followed"), systemImage: "person.fill.checkmark")
+                        .font(.caption2.weight(.semibold)).padding(5)
+                        .foregroundStyle(.white).background(.black.opacity(0.65), in: .capsule)
+                        .padding(4).allowsHitTesting(false)
+                }
+            }
     }
 }

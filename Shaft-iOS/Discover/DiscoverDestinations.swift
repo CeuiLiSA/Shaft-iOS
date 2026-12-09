@@ -404,18 +404,22 @@ private final class DailyRecommendationsVM {
 struct DailyRecommendationsView: View {
     @State private var vm = DailyRecommendationsVM()
     @Environment(OnboardingStore.self) private var l10n
+    @Environment(\.rankPreview) private var preview
     @Environment(\.scenePhase) private var scenePhase
     @State private var mute = MuteStore.shared
 
     var body: some View {
+        let visible = mute.filter(vm.illusts)
         Group {
             IllustWaterfallList(
-                illusts: vm.illusts,
+                illusts: Array(visible.prefix(preview.limit)),
                 isLoading: vm.isLoading,
                 errorMessage: vm.errorKey.map { l10n.t($0) } ?? vm.errorMessage,
                 onRefresh: { await vm.load() },
                 onLoadMore: { await vm.loadMore() },
-                hasMore: vm.nextCursor != nil && vm.errorKey == nil
+                hasMore: !preview.gated && vm.nextCursor != nil && vm.errorKey == nil,
+                prefiltered: true,
+                rankFooter: RankPreviewFooter(count: visible.count, next: vm.nextCursor != nil && vm.errorKey == nil)
             )
             .overlay {
                 if mute.filter(vm.illusts).isEmpty, !vm.isLoading,
@@ -532,6 +536,7 @@ struct CorpusLibraryView: View {
     @State private var vm = CorpusLibraryVM()
     @State private var mute = MuteStore.shared
     @Environment(OnboardingStore.self) private var l10n
+    @Environment(\.rankPreview) private var preview
 
     private var restriction: Int? { ranked ? (mute.hideR18 ? 0 : 2) : nil }
 
@@ -550,7 +555,7 @@ struct CorpusLibraryView: View {
                 } else if vm.tags.isEmpty {
                     ContentUnavailableView(l10n.t(.nothingHere), systemImage: "tag")
                 } else {
-                    ForEach(vm.tags) { tag in
+                    ForEach(vm.tags.prefix(preview.limit)) { tag in
                         NavigationLink(value: AppRoute.corpusTagDetail(tag: tag.name)) {
                             if ranked { RankedCorpusTagCard(tag: tag) }
                             else { CorpusTagCard(tag: tag) }
@@ -560,7 +565,8 @@ struct CorpusLibraryView: View {
                     if let error = vm.errorMessage {
                         InlineError(message: error) { Task { await vm.load(r18: restriction) } }
                     }
-                    if let restriction, let cursor = vm.nextCursor, vm.errorMessage == nil {
+                    RankPreviewFooter(count: vm.tags.count, next: vm.nextCursor != nil)
+                    if !preview.gated, let restriction, let cursor = vm.nextCursor, vm.errorMessage == nil {
                         if vm.pagingError {
                             Button(l10n.t(.actionRetry)) { Task { await vm.loadMore(r18: restriction) } }
                                 .frame(minHeight: 48)
@@ -720,17 +726,24 @@ private final class CorpusTagWorksVM {
 struct CorpusTagWorksView: View {
     let tag: String
     @State private var vm: CorpusTagWorksVM
+    @State private var mute = MuteStore.shared
+    @Environment(\.pushRoute) private var push
+    @Environment(OnboardingStore.self) private var l10n
+    @Environment(\.rankPreview) private var preview
 
     init(tag: String) { self.tag = tag; _vm = State(wrappedValue: CorpusTagWorksVM(tag: tag)) }
 
     var body: some View {
+        let visible = mute.filter(vm.illusts)
         IllustWaterfallList(
-            illusts: vm.illusts,
+            illusts: Array(visible.prefix(preview.limit)),
             isLoading: vm.isLoading,
             errorMessage: vm.errorMessage,
             onRefresh: { await vm.load() },
             onLoadMore: { await vm.loadMore() },
-            hasMore: vm.cursor != nil
+            hasMore: !preview.gated && vm.cursor != nil,
+                prefiltered: true,
+                rankFooter: RankPreviewFooter(count: visible.count, next: vm.cursor != nil)
         )
         .overlay(alignment: .bottom) {
             if let error = vm.errorMessage, !vm.illusts.isEmpty {
@@ -740,6 +753,274 @@ struct CorpusTagWorksView: View {
         }
         .navigationTitle(tag)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    if preview.gated { preview.open(.topic) }
+                    else { push(.corpusTopicAuthors(tag: tag)) }
+                } label: {
+                    Label(l10n.t(.corpusTopicAuthors), systemImage: "person.2")
+                }
+            }
+        }
         .task { await vm.loadIfNeeded() }
     }
+}
+
+// Both shelves are bounded. During a cold build keep polling the same request
+// briefly, and keep any partial results usable after that.
+@MainActor
+@Observable
+private final class CorpusTopicLoader<Row> {
+    enum Phase {
+        case loading, ready, partial, failed
+    }
+
+    var items: [Row] = []
+    var phase: Phase = .loading
+    @ObservationIgnored private var generation = 0
+
+    func load(request: () async throws -> (items: [Row], pending: Bool, incomplete: Bool)) async {
+        generation += 1
+        let current = generation
+        phase = .loading
+        do {
+            var page = try await request()
+            for wait in [1500, 3000, 5500] where page.pending && page.items.isEmpty {
+                guard generation == current else { return }
+                try await Task.sleep(for: .milliseconds(wait))
+                page = try await request()
+            }
+            try Task.checkCancellation()
+            guard generation == current else { return }
+            items = page.items
+            if page.pending || page.incomplete {
+                phase = items.isEmpty ? .failed : .partial
+            } else {
+                phase = .ready
+            }
+        } catch {
+            if generation == current, !isCancellation(error) { phase = .failed }
+        }
+    }
+}
+
+struct CorpusTopicAuthorsView: View {
+    let tag: String
+    @State private var model = CorpusTopicLoader<CorpusTopicAuthor>()
+    @State private var mute = MuteStore.shared
+    @State private var mirroredAuthors: Set<Int64> = []
+    @State private var mirrorOwner: Int64 = 0
+    @Environment(OnboardingStore.self) private var l10n
+
+    var body: some View {
+        let visible = model.items.compactMap { author -> CorpusTopicAuthor? in
+            let works = mute.filter(author.illusts)
+            return works.isEmpty ? nil : CorpusTopicAuthor(user: author.user, illusts: works)
+        }
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(visible) { author in
+                    ArtistPreviewRow(
+                        user: author.user,
+                        illusts: author.illusts,
+                        requireKnownFollowState: true,
+                        mirroredFollow: mirrorOwner == InteractionStore.shared.ownerUid && mirroredAuthors.contains(author.id)
+                    )
+                    Divider()
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
+        }
+        .overlay {
+            if model.phase == .loading && visible.isEmpty {
+                RowSkeletonList { MediaRowSkeleton(coverWidth: 48, coverHeight: 48) }
+            } else if visible.isEmpty && model.phase == .failed {
+                InlineError(message: l10n.t(.corpusTopicUnavailable)) { Task { await load() } }.padding()
+            } else if visible.isEmpty {
+                ContentUnavailableView(l10n.t(.nothingHere), systemImage: "person.2")
+            }
+        }
+        .refreshable { await load() }
+        .task(id: mute.hideR18) { await load() }
+        .task(id: model.items.map(\.id)) {
+            let ids = model.items.map(\.id)
+            let owner = InteractionStore.shared.ownerUid
+            let followed = await BookmarkMirrorService.shared.bookmarkedAmong(contentType: .user, targetIds: ids)
+            guard !Task.isCancelled, owner == InteractionStore.shared.ownerUid,
+                  ids == model.items.map(\.id) else { return }
+            mirroredAuthors = followed
+            mirrorOwner = owner
+        }
+        .navigationTitle(l10n.t(.corpusTopicAuthors))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func load() async {
+        let r18 = mute.hideR18 ? 0 : 2
+        await model.load {
+            let page = try await ShaftApiV2Client.shared.corpusTopicAuthors(tag: tag, r18: r18)
+            return (page.authors, page.pending, page.incomplete)
+        }
+    }
+}
+
+private struct CorpusTopicLane: Sendable {
+    enum Stage: Sendable { case tagPopular, keywordPopular, tagNew, keywordNew, done }
+
+    let tag: String
+    var stage = Stage.tagPopular
+    var cursor: String?
+    var tagged = 0
+    var keyword = 0
+
+    func fetch(r18: Int, excludeAI: Bool) async throws -> (Self, [Illust]) {
+        var lane = self
+        while lane.stage != .done {
+            let byKeyword = lane.stage == .keywordPopular || lane.stage == .keywordNew
+            let isNew = lane.stage == .tagNew || lane.stage == .keywordNew
+            let page = try await ShaftApiV2Client.shared.corpusWorks(tag: tag, cursor: lane.cursor, limit: 15,
+                r18: r18, byKeyword: byKeyword, sort: isNew ? "new" : "popular", excludeAI: excludeAI)
+            let count = page.illusts.count
+            if byKeyword { lane.keyword += count } else { lane.tagged += count }
+            if let next = page.nextCursor, !next.isEmpty, next != lane.cursor, count > 0 {
+                lane.cursor = next
+                return (lane, page.illusts)
+            }
+            lane.cursor = nil
+            switch lane.stage {
+            case .tagPopular: lane.stage = lane.tagged < 30 ? .keywordPopular : .tagNew
+            case .keywordPopular: lane.stage = lane.tagged > 0 ? .tagNew : lane.keyword > 0 ? .keywordNew : .done
+            case .tagNew: lane.stage = lane.keyword > 0 ? .keywordNew : .done
+            case .keywordNew: lane.stage = .done
+            case .done: break
+            }
+            if count > 0 { return (lane, page.illusts) }
+        }
+        return (lane, [])
+    }
+}
+
+@MainActor @Observable
+private final class CorpusTopicUpdatesModel {
+    var items: [Illust] = []
+    var loading = false
+    var paging = false
+    var failed = false
+    var nextRound = 0
+    var hasMore: Bool { lanes.contains { $0.stage != .done } }
+    private var laneOffset = 0
+    private var lanes: [CorpusTopicLane] = []
+    private var generation = 0
+
+    func reset(tags: [String], r18: Int, excludeAI: Bool) async {
+        generation += 1
+        let request = generation
+        let clean = tags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        var unique = Set<String>()
+        lanes = clean.filter { !$0.isEmpty && unique.insert($0.lowercased()).inserted }
+            .prefix(12).map { .init(tag: $0) }
+        items = []; nextRound = 0; laneOffset = 0; paging = false; failed = false
+        guard !lanes.isEmpty else { return }
+        loading = true
+        defer { if request == generation { loading = false } }
+        do {
+            var first = try await ShaftApiV2Client.shared.corpusTopicUpdates(tags: lanes.map(\.tag), r18: r18, excludeAI: excludeAI)
+            for delay in [1200, 2000] where first.pending && first.illusts.count < 24 {
+                try await Task.sleep(for: .milliseconds(delay))
+                first = try await ShaftApiV2Client.shared.corpusTopicUpdates(tags: lanes.map(\.tag), r18: r18, excludeAI: excludeAI)
+            }
+            guard request == generation, !Task.isCancelled else { return }
+            append(first.illusts)
+        } catch { if isCancellation(error) || request != generation { return } }
+        if items.count < 24 && hasMore {
+            await loadMore(r18: r18, excludeAI: excludeAI)
+        }
+    }
+
+    func loadMore(r18: Int, excludeAI: Bool) async {
+        guard !paging, hasMore else { return }
+        let request = generation
+        paging = true
+        failed = false
+        defer { if request == generation { paging = false } }
+        let indices = lanes.indices.map { ($0 + laneOffset) % lanes.count }.filter { lanes[$0].stage != .done }.prefix(3)
+        let work = indices.map { ($0, lanes[$0]) }
+        let pages = await withTaskGroup(of: (Int, CorpusTopicLane?, [Illust]).self) { group in
+            for (index, lane) in work {
+                group.addTask {
+                    guard let (next, items) = try? await lane.fetch(r18: r18, excludeAI: excludeAI) else { return (index, nil, []) }
+                    return (index, next, items)
+                }
+            }
+            var pages: [Int: (CorpusTopicLane, [Illust])] = [:]
+            for await (index, lane, items) in group {
+                if let lane { pages[index] = (lane, items) }
+            }
+            return pages
+        }
+        guard generation == request, !Task.isCancelled else { return }
+        failed = pages.isEmpty
+        let ordered = work.compactMap { pages[$0.0] }
+        for (index, result) in pages { lanes[index] = result.0 }
+        laneOffset = ((indices.last ?? laneOffset) + 1) % lanes.count
+        nextRound += 1
+        let depth = ordered.map { $0.1.count }.max() ?? 0
+        let merged = (0..<depth).flatMap { row in
+            ordered.compactMap { $0.1.indices.contains(row) ? $0.1[row] : nil }
+        }
+        append(merged)
+    }
+
+    private func append(_ incoming: [Illust]) {
+        var seen = Set(items.map(\.id))
+        items += incoming.filter { $0.id > 0 && seen.insert($0.id).inserted }
+    }
+}
+
+struct CorpusTopicUpdatesView: View {
+    let tags: [String]
+    @State private var model = CorpusTopicUpdatesModel()
+    @State private var mute = MuteStore.shared
+    @State private var settings = AppSettingsStore.shared
+    @Environment(OnboardingStore.self) private var l10n
+
+    private var r18: Int { mute.hideR18 ? 0 : 2 }
+    private var excludeAI: Bool { settings.deleteAIIllust && settings.aiBlockExemptAuthorIds.isEmpty }
+
+    var body: some View {
+        let visible = mute.filter(model.items)
+        IllustWaterfallList(
+            illusts: visible,
+            isLoading: model.loading,
+            errorMessage: model.failed && visible.isEmpty ? l10n.t(.corpusTopicUnavailable) : nil,
+            onRefresh: { await load() },
+            onLoadMore: { await more() },
+            hasMore: model.hasMore && !model.failed,
+            prefiltered: true,
+            paginationID: model.nextRound
+        )
+        .overlay {
+            if !model.loading && !model.paging && !model.failed && visible.isEmpty && !model.hasMore {
+                ContentUnavailableView(l10n.t(.nothingHere), systemImage: "sparkles").allowsHitTesting(false)
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if model.failed && !visible.isEmpty {
+                InlineError(message: l10n.t(.corpusTopicUnavailable)) { Task { await more() } }
+                    .padding(.horizontal, 12)
+            }
+        }
+        .task(id: [r18, excludeAI ? 1 : 0]) { await load() }
+        .task(id: [model.nextRound, model.loading ? 1 : 0]) {
+            if visible.isEmpty, !model.loading, model.hasMore, !model.failed { await more() }
+        }
+        .navigationTitle(l10n.t(.corpusTopicUpdates))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func load() async { await model.reset(tags: tags, r18: r18, excludeAI: excludeAI) }
+    private func more() async { await model.loadMore(r18: r18, excludeAI: excludeAI) }
 }

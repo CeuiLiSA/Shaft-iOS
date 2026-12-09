@@ -34,6 +34,8 @@ enum BackupPreferenceSchema {
         "st_filterComment": .boolean,
         "st_filterInvalidBookmarks": .boolean,
         "st_filterRankBookmarked": .boolean,
+        "st_filterAuthorBookmarked": .boolean,
+        "st_showFollowedAuthorBadge": .boolean,
         "st_hideStarButtonAtMyCollection": .boolean,
         "st_illustDetailKeepScreenOn": .boolean,
         "st_illustListLayout": .integer,

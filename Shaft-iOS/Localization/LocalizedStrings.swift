@@ -9,6 +9,11 @@ enum LocalizedStrings {
 
     private static let table: [String: [LocalizedKey: String]] = [
         "en": [
+            .corpusTopicOpenAuthor: "Profile",
+            .corpusTopicUpdatesPartial: "Some tags are missing results. Refresh to try again.",
+            .corpusTopicAuthors: "Topic artists",
+            .corpusTopicUpdates: "Tag highlights",
+            .corpusTopicUnavailable: "The highlights are still being prepared. Try again shortly.",
             .followingExportMenu: "Export this list…",
             .followingExportTitle: "Export following",
             .followingExportHint: "Copy the current search and filter results, one artist per line. Tap to select fields and drag the handles to reorder them.",
@@ -1132,6 +1137,11 @@ enum LocalizedStrings {
             .nrMsgLoadFail: "Load failed",
         ],
         "zh-Hans": [
+            .corpusTopicOpenAuthor: "作者主页",
+            .corpusTopicUpdatesPartial: "部分标签暂未返回结果，刷新重试。",
+            .corpusTopicAuthors: "题材作者",
+            .corpusTopicUpdates: "精选更新",
+            .corpusTopicUnavailable: "内容正在准备，请稍后重试。",
             .followingExportMenu: "导出该列表…",
             .followingExportTitle: "导出关注列表",
             .followingExportHint: "复制当前搜索和筛选结果，每人一行。点按选择字段，拖动行末的手柄调整顺序。",
@@ -2252,6 +2262,11 @@ enum LocalizedStrings {
             .nrMsgLoadFail: "加载失败",
         ],
         "zh-Hant": [
+            .corpusTopicOpenAuthor: "作者主頁",
+            .corpusTopicUpdatesPartial: "部分標籤暫未傳回結果，重新整理再試。",
+            .corpusTopicAuthors: "題材作者",
+            .corpusTopicUpdates: "精選更新",
+            .corpusTopicUnavailable: "內容正在準備，請稍後重試。",
             .followingExportMenu: "匯出此列表…",
             .followingExportTitle: "匯出關注列表",
             .followingExportHint: "複製目前的搜尋和篩選結果，每位作者一行。點按選擇欄位，拖動行尾的控制項調整順序。",
@@ -3191,6 +3206,11 @@ enum LocalizedStrings {
             .nrMsgLoadFail: "載入失敗",
         ],
         "ja": [
+            .corpusTopicOpenAuthor: "プロフィール",
+            .corpusTopicUpdatesPartial: "一部のタグの結果がまだありません。更新して再試行してください。",
+            .corpusTopicAuthors: "タグの作者",
+            .corpusTopicUpdates: "タグの新着ピックアップ",
+            .corpusTopicUnavailable: "準備中です。少し待ってからお試しください。",
             .followingExportMenu: "このリストをエクスポート…",
             .followingExportTitle: "フォロー一覧をエクスポート",
             .followingExportHint: "現在の検索・絞り込み結果を1人1行でコピーします。項目をタップして選択し、行末のハンドルをドラッグして並べ替えます。",
@@ -4027,6 +4047,11 @@ enum LocalizedStrings {
             .actionDelete: "削除",
         ],
         "ko": [
+            .corpusTopicOpenAuthor: "프로필",
+            .corpusTopicUpdatesPartial: "일부 태그 결과가 아직 없습니다. 새로고침하여 다시 시도하세요.",
+            .corpusTopicAuthors: "태그의 작가",
+            .corpusTopicUpdates: "태그 추천 신작",
+            .corpusTopicUnavailable: "준비 중입니다. 잠시 후 다시 시도하세요.",
             .followingExportMenu: "이 목록 내보내기…",
             .followingExportTitle: "팔로우 목록 내보내기",
             .followingExportHint: "현재 검색 및 필터 결과를 한 사람당 한 줄로 복사합니다. 항목을 탭해 선택하고 행 끝의 핸들을 끌어 순서를 바꿀 수 있습니다.",
@@ -4863,6 +4888,11 @@ enum LocalizedStrings {
             .actionDelete: "삭제",
         ],
         "ru": [
+            .corpusTopicOpenAuthor: "Профиль",
+            .corpusTopicUpdatesPartial: "Для некоторых тегов пока нет результатов. Обновите список.",
+            .corpusTopicAuthors: "Авторы по теме",
+            .corpusTopicUpdates: "Новинки по тегам",
+            .corpusTopicUnavailable: "Подборка готовится. Попробуйте чуть позже.",
             .followingExportMenu: "Экспортировать этот список…",
             .followingExportTitle: "Экспорт подписок",
             .followingExportHint: "Скопируйте результаты поиска и фильтрации: один автор на строку. Нажмите на поля, чтобы выбрать их, и перетащите за ручки, чтобы изменить порядок.",
@@ -5700,6 +5730,11 @@ enum LocalizedStrings {
             .actionDelete: "Удалить",
         ],
         "tr": [
+            .corpusTopicOpenAuthor: "Profil",
+            .corpusTopicUpdatesPartial: "Bazı etiketlerin sonuçları henüz hazır değil. Yenileyip tekrar deneyin.",
+            .corpusTopicAuthors: "Konunun sanatçıları",
+            .corpusTopicUpdates: "Etiket seçkisi",
+            .corpusTopicUnavailable: "Seçki hazırlanıyor. Biraz sonra tekrar deneyin.",
             .followingExportMenu: "Bu listeyi dışa aktar…",
             .followingExportTitle: "Takip listesini dışa aktar",
             .followingExportHint: "Arama ve filtre sonuçlarını her sanatçı bir satır olacak şekilde kopyala. Alanları seçmek için dokun, sıralamak için tutamaçları sürükle.",

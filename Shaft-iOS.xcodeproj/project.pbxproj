@@ -15,6 +15,15 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXBuildFile section */
+		BF6475D383F18659CDE8B148 /* SecureDNS.swift */ = {isa = PBXBuildFile; fileRef = D8C3DAD6CA345F0E7594D5AE; };
+		78D59783E3FBB2352966AF3E /* MoonSettingsView.swift */ = {isa = PBXBuildFile; fileRef = 46E17298C49F295327F96035; };
+		9D100A9CA3E3FCDFBCB50844 /* HistoryCloud.swift */ = {isa = PBXBuildFile; fileRef = 535CD2CC6F5E8D6DD9318000; };
+		572A0E3E9A9A13823F16B877 /* YearInReviewView.swift */ = {isa = PBXBuildFile; fileRef = 9C39AD583D212E95ACD00B94; };
+		3EBBDBC00C26A05C39CB48D0 /* YearInReviewReport.swift */ = {isa = PBXBuildFile; fileRef = 215CEFF78CEE5C9E9D6F4235; };
+		A89AE6C7636FF18AB637DD7C /* RankAccess.swift */ = {isa = PBXBuildFile; fileRef = 03086F46E81B28DE812D4B09; };
+		61077C683AD590E0F48D0C3D /* LoginInvite.swift */ = {isa = PBXBuildFile; fileRef = 94E119D8EA5E30568723D72D; };
+		585A14A8B33855703AC4E45C /* ArtworkPDFExport.swift */ = {isa = PBXBuildFile; fileRef = 1C04BF0A9C2972F6A6A8E987; };
+		E3DF0F6C7C4774D22032F775 /* CommunityViews.swift */ = {isa = PBXBuildFile; fileRef = DCB662B1195D887827DD2AE3; };
 		38629121DB90FF273EDF38FE /* Real-ESRGANv3-anime in Resources */ = {isa = PBXBuildFile; fileRef = B170930920EA3248D1991C7D; };
 		994F23AEE084A479070B7318 /* Real-CUGAN-pro in Resources */ = {isa = PBXBuildFile; fileRef = 838A60662456740B929F50B0; };
 		C5FF8380C6DF52BB947A6816 /* ncnn.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = C8B65AF808C1611FFC979528; };
@@ -297,6 +306,15 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		D8C3DAD6CA345F0E7594D5AE /* SecureDNS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PixivAPI/SecureDNS.swift"; sourceTree = "<group>"; };
+		46E17298C49F295327F96035 /* MoonSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Backup/MoonSettingsView.swift"; sourceTree = "<group>"; };
+		535CD2CC6F5E8D6DD9318000 /* HistoryCloud.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "History/HistoryCloud.swift"; sourceTree = "<group>"; };
+		9C39AD583D212E95ACD00B94 /* YearInReviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Discover/YearInReviewView.swift"; sourceTree = "<group>"; };
+		215CEFF78CEE5C9E9D6F4235 /* YearInReviewReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Discover/YearInReviewReport.swift"; sourceTree = "<group>"; };
+		03086F46E81B28DE812D4B09 /* RankAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Recommend/RankAccess.swift"; sourceTree = "<group>"; };
+		94E119D8EA5E30568723D72D /* LoginInvite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Account/LoginInvite.swift"; sourceTree = "<group>"; };
+		1C04BF0A9C2972F6A6A8E987 /* ArtworkPDFExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Detail/ArtworkPDFExport.swift"; sourceTree = "<group>"; };
+		DCB662B1195D887827DD2AE3 /* CommunityViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Plaza/CommunityViews.swift"; sourceTree = "<group>"; };
 		B170930920EA3248D1991C7D /* Real-ESRGANv3-anime */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "ImageEnhance/Real-ESRGANv3-anime"; sourceTree = "<group>"; };
 		838A60662456740B929F50B0 /* Real-CUGAN-pro */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "ImageEnhance/Real-CUGAN-pro"; sourceTree = "<group>"; };
 		C8B65AF808C1611FFC979528 /* ncnn.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = "Vendor/ncnn.xcframework"; sourceTree = "<group>"; };
@@ -631,6 +649,15 @@
 		A1000000000000000000G002 /* Shaft-iOS */ = {
 			isa = PBXGroup;
 			children = (
+				D8C3DAD6CA345F0E7594D5AE /* SecureDNS.swift */,
+				46E17298C49F295327F96035 /* MoonSettingsView.swift */,
+				535CD2CC6F5E8D6DD9318000 /* HistoryCloud.swift */,
+				9C39AD583D212E95ACD00B94 /* YearInReviewView.swift */,
+				215CEFF78CEE5C9E9D6F4235 /* YearInReviewReport.swift */,
+				03086F46E81B28DE812D4B09 /* RankAccess.swift */,
+				94E119D8EA5E30568723D72D /* LoginInvite.swift */,
+				1C04BF0A9C2972F6A6A8E987 /* ArtworkPDFExport.swift */,
+				DCB662B1195D887827DD2AE3 /* CommunityViews.swift */,
 				5D6C08E66B46F42D02C6E372 /* ImageFilterPreview.swift */,
 				E209C5CFC71469C85A7C9065 /* ImageFilterView.swift */,
 				187234E897DBA4E717857F18 /* LocalMangaImage.swift */,
@@ -1189,6 +1216,15 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				BF6475D383F18659CDE8B148 /* SecureDNS.swift */,
+				78D59783E3FBB2352966AF3E /* MoonSettingsView.swift */,
+				9D100A9CA3E3FCDFBCB50844 /* HistoryCloud.swift */,
+				572A0E3E9A9A13823F16B877 /* YearInReviewView.swift */,
+				3EBBDBC00C26A05C39CB48D0 /* YearInReviewReport.swift */,
+				A89AE6C7636FF18AB637DD7C /* RankAccess.swift */,
+				61077C683AD590E0F48D0C3D /* LoginInvite.swift */,
+				585A14A8B33855703AC4E45C /* ArtworkPDFExport.swift */,
+				E3DF0F6C7C4774D22032F775 /* CommunityViews.swift */,
 				5651B2D109FB6F1EB8046BF0 /* ImageFilterPreview.swift */,
 				2A43B629454C9C070F4724A9 /* ImageFilterView.swift */,
 				217575B1352CC5E74245BE8C /* LocalMangaImage.swift in Sources */,

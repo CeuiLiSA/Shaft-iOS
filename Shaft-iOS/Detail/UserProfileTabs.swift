@@ -21,6 +21,7 @@ final class UserWorksFeed {
     var nextUrl: String?
     var isLoading = false
     var errorMessage: String?
+    var pagingError: String?
     /// Top tags aggregated from the first page (issue #569/#996): frequency
     /// desc, capped at 20, then re-sorted by rendered chip width so the two
     /// rows stack tidily.
@@ -28,6 +29,7 @@ final class UserWorksFeed {
 
     @ObservationIgnored private var loaded = false
     @ObservationIgnored private var isLoadingMore = false
+    @ObservationIgnored private var pageGeneration = 0
     @ObservationIgnored private let api: PixivAPI
 
     private static let maxTagChips = 20
@@ -47,8 +49,11 @@ final class UserWorksFeed {
     }
 
     func load() async {
+        guard !isLoading else { return }
+        pageGeneration += 1
         isLoading = true
         errorMessage = nil
+        pagingError = nil
         defer { isLoading = false }
         do {
             switch kind {
@@ -78,18 +83,26 @@ final class UserWorksFeed {
     }
 
     func loadMore() async {
-        guard let url = nextUrl, !isLoadingMore else { return }
+        guard let url = nextUrl, !isLoading, !isLoadingMore else { return }
+        let generation = pageGeneration
         isLoadingMore = true
+        pagingError = nil
         defer { isLoadingMore = false }
-        if isNovelKind {
-            if let r: NovelResponse = try? await api.nextPage(url) {
+        do {
+            if isNovelKind {
+                let r: NovelResponse = try await api.nextPage(url)
+                guard generation == pageGeneration, !Task.isCancelled else { return }
                 novels.append(contentsOf: r.novels)
-                nextUrl = r.nextUrl
-            }
-        } else {
-            if let r: IllustResponse = try? await api.nextPage(url) {
+                nextUrl = r.nextUrl == url ? nil : r.nextUrl
+            } else {
+                let r: IllustResponse = try await api.nextPage(url)
+                guard generation == pageGeneration, !Task.isCancelled else { return }
                 illusts.append(contentsOf: r.illusts)
-                nextUrl = r.nextUrl
+                nextUrl = r.nextUrl == url ? nil : r.nextUrl
+            }
+        } catch {
+            if generation == pageGeneration, !isCancellation(error) {
+                pagingError = error.localizedDescription
             }
         }
     }
@@ -229,6 +242,10 @@ struct UserV3WorkTab: View {
     @State private var pickedTag: UserWorkTag?
     @State private var mute = MuteStore.shared
 
+    @State private var settings = AppSettingsStore.shared
+    @State private var interactions = InteractionStore.shared
+    @Environment(OnboardingStore.self) private var l10n
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !feed.tagChips.isEmpty {
@@ -242,33 +259,26 @@ struct UserV3WorkTab: View {
                 .padding(.top, 8)
             }
 
-            if feed.isNovelKind {
-                if feed.novels.isEmpty {
-                    V3TabPlaceholder(
-                        isLoading: feed.isLoading, error: feed.errorMessage, style: .rows
-                    ) { Task { await feed.load() } }
-                } else {
-                    NovelListContent(
-                        novels: feed.novels,
-                        hasMore: feed.nextUrl != nil,
-                        onLoadMore: { await feed.loadMore() }
-                    )
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                }
+            let hideBookmarks = settings.filterAuthorBookmarked
+            let novels = hideBookmarks ? feed.novels.filter { !interactions.isBookmarked($0) } : feed.novels
+            let illusts = mute.filter(hideBookmarks ? feed.illusts.filter { !interactions.isBookmarked($0) } : feed.illusts)
+            let empty = feed.isNovelKind ? novels.isEmpty : illusts.isEmpty
+            if empty, let error = feed.pagingError {
+                InlineError(message: error) { Task { await feed.loadMore() } }
+                    .padding(.horizontal, 20)
+            } else if empty, feed.nextUrl != nil, !feed.isLoading {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 72)
+                    .task(id: feed.nextUrl) { await feed.loadMore() }
+            } else if empty, hideBookmarks, !feed.isEmpty, !feed.isLoading {
+                ContentUnavailableView(PlazaCopy(tag: l10n.activeTag).text("user_works_bookmarked_empty"), systemImage: "heart.slash")
+            } else if empty {
+                V3TabPlaceholder(isLoading: feed.isLoading, error: feed.errorMessage,
+                                 style: feed.isNovelKind ? .rows : .waterfall) { Task { await feed.load() } }
+            } else if feed.isNovelKind {
+                NovelListContent(novels: novels, hasMore: feed.nextUrl != nil, onLoadMore: { await feed.loadMore() })
+                    .padding(.horizontal, 12).padding(.vertical, 8)
             } else {
-                let visible = mute.filter(feed.illusts)
-                if visible.isEmpty {
-                    V3TabPlaceholder(isLoading: feed.isLoading, error: feed.errorMessage) {
-                        Task { await feed.load() }
-                    }
-                } else {
-                    V3InlineIllustGrid(
-                        illusts: visible,
-                        hasMore: feed.nextUrl != nil,
-                        onLoadMore: { await feed.loadMore() }
-                    )
-                }
+                V3InlineIllustGrid(illusts: illusts, hasMore: feed.nextUrl != nil, onLoadMore: { await feed.loadMore() })
             }
         }
         .task { await feed.loadIfNeeded() }

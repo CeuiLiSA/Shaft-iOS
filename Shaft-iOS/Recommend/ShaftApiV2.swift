@@ -217,13 +217,16 @@ actor ShaftApiV2Client {
         return CorpusTagPage(tags: tags, nextCursor: obj["next_cursor"] as? String)
     }
 
-    func corpusWorks(tag: String, cursor: String? = nil, limit: Int = 30, r18: Int = 0) async throws -> CorpusWorksPage {
+    func corpusWorks(tag: String, cursor: String? = nil, limit: Int = 30, r18: Int = 0,
+                     byKeyword: Bool = false, sort: String? = nil, excludeAI: Bool = false) async throws -> CorpusWorksPage {
         var query = [
-            URLQueryItem(name: "tag", value: tag),
+            URLQueryItem(name: byKeyword ? "keyword" : "tag", value: tag),
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "r18", value: String(r18)),
         ]
         if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+        if let sort { query.append(.init(name: "sort", value: sort)) }
+        if excludeAI { query.append(.init(name: "ai", value: "exclude")) }
         let data = try await getCorpusData(path: "/v1/corpus/works", query: query)
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw ShaftApiError.decode
@@ -241,6 +244,26 @@ actor ShaftApiV2Client {
             illusts: illusts,
             nextCursor: (obj["next_cursor"] as? String) ?? (obj["nextCursor"] as? String)
         )
+    }
+
+    func corpusTopicAuthors(tag: String, r18: Int) async throws -> CorpusTopicAuthors {
+        let data = try await getCorpusData(path: "/v1/corpus/topic-authors", query: [
+            URLQueryItem(name: "tag", value: tag), URLQueryItem(name: "r18", value: String(r18)),
+        ])
+        return try JSONDecoder().decode(CorpusTopicAuthors.self, from: data)
+    }
+
+    func corpusTopicUpdates(tags: [String], r18: Int, excludeAI: Bool = false) async throws -> CorpusTopicUpdates {
+        let url = corpusBase.appendingPathComponent("/v1/corpus/topic-updates")
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(CorpusTopicUpdatesQuery(tags: tags, r18: r18, limit: 60, excludeAi: excludeAI ? true : nil))
+        let (data, response) = try await session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+        guard (200..<300).contains(status) else { throw ShaftApiError.http(status) }
+        return try JSONDecoder().decode(CorpusTopicUpdates.self, from: data)
     }
 
     /// Follow a server-supplied absolute `next_url` verbatim (trending/recent paging).
@@ -405,6 +428,31 @@ struct CorpusTagPage: Sendable {
 struct CorpusWorksPage: Sendable {
     let illusts: [Illust]
     let nextCursor: String?
+}
+
+struct CorpusTopicAuthor: Decodable, Sendable, Identifiable {
+    let user: PixivUser
+    let illusts: [Illust]
+    var id: Int64 { user.id }
+}
+
+struct CorpusTopicAuthors: Decodable, Sendable {
+    let authors: [CorpusTopicAuthor]
+    let pending: Bool
+    let incomplete: Bool
+}
+
+private struct CorpusTopicUpdatesQuery: Encodable {
+    let tags: [String]
+    let r18: Int
+    let limit: Int
+    let excludeAi: Bool?
+}
+
+struct CorpusTopicUpdates: Decodable, Sendable {
+    let illusts: [Illust]
+    let pending: Bool
+    let incomplete: Bool
 }
 
 struct DailyRecommendationsPage: Sendable {

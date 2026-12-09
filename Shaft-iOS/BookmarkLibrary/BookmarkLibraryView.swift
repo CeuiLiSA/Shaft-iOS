@@ -24,6 +24,7 @@ struct BookmarkLibraryView: View {
     @State private var mute = MuteStore.shared
 
     @State private var searchText = ""
+    @State private var queryError: LibrarySearchExpression.Failure?
     @State private var searchTask: Task<Void, Never>?
     @State private var showFilter = false
     @State private var exportFilter: BookmarkFilter?
@@ -75,6 +76,11 @@ struct BookmarkLibraryView: View {
                     Color.clear.frame(height: 0).id("bookmark-library-top")
                     syncBanner
                     searchField
+                    if let queryError {
+                        let copy = PlazaCopy(tag: l10n.activeTag)
+                        Text(copy.format("library_query_error_\(queryError.copyKey)", "16"))
+                            .font(.footnote).foregroundStyle(Theme.v3Danger).padding(.horizontal, 16)
+                    }
                     chipRow
                     cleanupBanner
                     listBody
@@ -153,6 +159,11 @@ struct BookmarkLibraryView: View {
             }
         }
         .onChange(of: observed.states) { _, _ in applyMirrorState() }
+        .onChange(of: observed.readyShelfKeys) { old, new in
+            guard let alternate = vm.filter.alternateFollowingShelfKey,
+                  !old.contains(alternate), new.contains(alternate) else { return }
+            vm.refresh()
+        }
         // 按 owner 订阅：页面可以就地切书架，按 shelfKey 订的话每切一次都要重订
         .onChange(of: observed.ownerCount) { _, _ in vm.onMirrorChanged() }
         // 进度条上的「已 N 件」跟着镜像行数走；顺带在这里判「屏幕上的内容是不是已经过期」
@@ -180,7 +191,14 @@ struct BookmarkLibraryView: View {
             searchTask = Task {
                 try? await Task.sleep(for: Self.searchDebounce)
                 guard !Task.isCancelled else { return }
-                if vm.updateFilter({ $0.keyword = text }) { applyFilterChange() }
+                do {
+                    _ = try LibrarySearchExpression.parse(text)
+                    queryError = nil
+                    if vm.updateFilter({ $0.keyword = text }) { applyFilterChange() }
+                } catch let issue as LibrarySearchExpression.Failure {
+                    queryError = issue
+                } catch { }
+
             }
         }
     }
@@ -235,7 +253,10 @@ struct BookmarkLibraryView: View {
             }
             if vm.isShelfComplete {
                 Button(role: .destructive) {
-                    if vm.updateFilter({ $0.validity = .invalidOnly }) {
+                    if vm.updateFilter({
+                        $0.allFollowingShelves = false
+                        $0.validity = .invalidOnly
+                    }) {
                         applyFilterChange()
                     } else {
                         prepareCleanup()
@@ -339,13 +360,39 @@ struct BookmarkLibraryView: View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(Theme.v3Text3)
-            TextField(l10n.t(profile.searchHint), text: $searchText)
+            let copy = PlazaCopy(tag: l10n.activeTag)
+            TextField(profile.isUser ? copy.text("following_library_search_hint_\(vm.filter.followingScope.rawValue)") : l10n.t(profile.searchHint), text: $searchText)
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.v3Text1)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 // 补齐前只按默认顺序浏览：搜索、排序与筛选在全量完成后开放（#1109）。
                 .disabled(!vm.isShelfComplete)
+            if profile.isUser {
+                Menu {
+                    Picker(copy.text("following_search_scope_all"), selection: Binding(
+                        get: { vm.filter.followingScope },
+                        set: { scope in if vm.updateFilter({ $0.followingScope = scope }) { applyFilterChange() } }
+                    )) {
+                        ForEach(FollowingSearchScope.allCases, id: \.self) { scope in
+                            Text(copy.text("following_search_scope_\(scope.rawValue)")).tag(scope)
+                        }
+                    }
+                    Toggle(copy.text("following_shelf_all_full"), isOn: Binding(
+                        get: { vm.filter.allFollowingShelves },
+                        set: { all in
+                            if vm.updateFilter({ $0.allFollowingShelves = all }) { applyFilterChange() }
+                            if all {
+                                let other = vm.shelf.with(restrict: vm.shelf.restrict == .public ? .private : .public)
+                                Task { await BookmarkMirrorService.shared.ensureShelf(other, reason: "Following library search") }
+                            }
+                        }
+                    ))
+                } label: {
+                    Image(systemName: "line.3.horizontal.decrease.circle").frame(minWidth: 44, minHeight: 44)
+                        .accessibilityLabel(copy.text("following_search_scope_all"))
+                }.disabled(!vm.isShelfComplete)
+            }
             if !searchText.isEmpty {
                 Button {
                     searchText = ""
@@ -436,7 +483,8 @@ struct BookmarkLibraryView: View {
                     Button(l10n.t(.stSure)) { cleanup.clearOutcome() }
                         .buttonStyle(.borderless)
                 }
-            } else if displayingInvalid, let count = vm.resultCount, count > 0 {
+            } else if displayingInvalid, vm.filter.alternateFollowingShelfKey == nil,
+                      let count = vm.resultCount, count > 0 {
                 cleanupCard(l10n.t(profile.cleanupTitle, BookmarkLibraryFormat.count(count)), subtitle: cleanupQueryError ?? l10n.t(.libraryCleanupReadySubtitle)) {
                     Button(action: prepareCleanup) {
                         Text(l10n.t(profile.cleanupAction))
@@ -487,7 +535,7 @@ struct BookmarkLibraryView: View {
 
     private func prepareCleanup() {
         guard !preparingCleanup, cleanup.remaining == 0, vm.isShelfComplete,
-              vm.filter.validity == .invalidOnly else { return }
+              vm.filter.validity == .invalidOnly, vm.filter.alternateFollowingShelfKey == nil else { return }
         let filter = vm.filter
         preparingCleanup = true
         cleanupQueryError = nil

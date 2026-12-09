@@ -226,7 +226,8 @@ actor BorrowedSearchCacheClient {
         requestID: String?,
         maxAgeMS: Int64,
         requesterUID: Int64,
-        stage: String
+        stage: String,
+        bypass: Bool = false
     ) async -> T? {
         guard requesterUID > 0 else { return nil }
         let fillKey = FillKey(uid: requesterUID, kind: kind, key: key)
@@ -238,7 +239,8 @@ actor BorrowedSearchCacheClient {
                 .init(
                     uid: requesterUID, kind: kind.rawValue, key: key,
                     maxAgeMs: maxAgeMS, page: page.rawValue, requestId: requestID
-                )
+                ),
+                bypass: bypass
             )
             guard (200..<300).contains(status) else {
                 cacheLog.warning("stage=\(stage, privacy: .public) cache=http_\(status, privacy: .public)")

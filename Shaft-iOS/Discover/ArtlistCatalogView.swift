@@ -13,6 +13,8 @@ struct ArtlistSelection: Identifiable {
 
 struct ArtlistCatalogView: View {
     let isMine: Bool
+    var author: Int64? = nil
+    var workID: Int64? = nil
     var selection: ArtlistSelection?
     @State private var scope: ArtlistScope
     @State private var feed = ArtlistCatalogModel()
@@ -30,15 +32,18 @@ struct ArtlistCatalogView: View {
     @Environment(\.pushRoute) private var pushRoute
     @Environment(\.dismiss) private var dismiss
 
-    init(isMine: Bool, selection: ArtlistSelection? = nil) {
+    init(isMine: Bool, selection: ArtlistSelection? = nil, author: Int64? = nil, workID: Int64? = nil) {
         self.isMine = isMine
         self.selection = selection
+        self.author = author
+        self.workID = workID
         _scope = State(initialValue: isMine || selection != nil ? .mine : .all)
     }
 
     private var params: ArtlistCatalogModel.Parameters {
         .init(scope: scope, restriction: mute.hideR18 ? 0 : 2,
-              contains: selection?.workIDs.count == 1 ? selection?.workIDs.first : nil,
+              contains: workID ?? (selection?.workIDs.count == 1 ? selection?.workIDs.first : nil),
+              author: author,
               uid: changes.viewerUID, revision: changes.revision)
     }
     private var isPicker: Bool { selection != nil }
@@ -52,14 +57,20 @@ struct ArtlistCatalogView: View {
                         .font(.subheadline)
                         .foregroundStyle(Theme.v3Text2)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    Picker("", selection: $scope) {
-                        ForEach(ArtlistScope.allCases, id: \.self) {
-                            Text(l10n.t($0.title)).tag($0)
+                } else if author == nil && workID == nil {
+                    ScrollView(.horizontal) {
+                        HStack {
+                            ForEach(ArtlistScope.allCases, id: \.self) { option in
+                                Button(option == .recommended ? PlazaCopy(tag: l10n.activeTag).text("artlist_recommended") : l10n.t(option.title)) {
+                                    scope = option
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(option == scope ? .accentColor : .secondary)
+                                .accessibilityAddTraits(option == scope ? .isSelected : [])
+                                .frame(minHeight: 44)
+                            }
                         }
-                    }
-                    .pickerStyle(.segmented)
-                    .accessibilityLabel(l10n.t(.artlistTitle))
+                    }.scrollIndicators(.hidden)
                 }
                 if canCreate {
                     Button(l10n.t(.artlistCreate)) { showCreate = true }
@@ -229,6 +240,7 @@ private final class ArtlistCatalogModel {
         let scope: ArtlistScope
         let restriction: Int
         let contains: Int64?
+        let author: Int64?
         let uid: Int64
         let revision: Int
     }
@@ -267,7 +279,7 @@ private final class ArtlistCatalogModel {
         defer { if id == request { loading = false } }
         do {
             let page = try await ArtlistAPI().lists(uid: parameters.uid, scope: parameters.scope, before: before,
-                                                   work: parameters.contains, restriction: parameters.restriction)
+                                                   work: parameters.contains, restriction: parameters.restriction, author: parameters.author)
             guard id == request, !Task.isCancelled else { return }
             var seen = Set(replacing ? [] : items.map(\.id))
             let new = page.items.filter { seen.insert($0.id).inserted }
@@ -331,6 +343,10 @@ struct ArtlistCard: View {
             Text(String(format: l10n.t(.artlistCounts), list.workCount, list.saveCount))
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(Theme.v3Text2)
+            if let count = list.overlapCount, count > 0 {
+                Text(PlazaCopy(tag: l10n.activeTag).format("artlist_overlap_badge", String(count)))
+                    .font(.footnote).foregroundStyle(Theme.v3TextAccent)
+            }
             if picker {
                 Text(l10n.t(list.containsWork == true ? .artlistAdded : .artlistAdd))
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.v3TextAccent)

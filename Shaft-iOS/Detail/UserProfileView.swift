@@ -63,7 +63,7 @@ enum WebUserDetailAPI {
 /// Upstream `UserActivityV3.TabKind`, same order:
 /// 插画 · [漫画] · [漫画系列] · [小说] · [小说系列] · 收藏 · [约稿中] · 资料.
 enum UserV3Tab: Hashable {
-    case illust, manga, mangaSeries, novel, novelSeries, collection, request, info
+    case illust, manga, mangaSeries, novel, novelSeries, collection, request, info, artlists, plaza
 }
 
 // MARK: - View model
@@ -356,6 +356,7 @@ struct UserProfileView: View {
     let userId: Int64
     @State private var vm: UserProfileViewModel
     @State private var tab: UserV3Tab = .illust
+    @State private var communitySummary: CommunitySummary?
     @State private var scrollOffset: CGFloat = 0
     @State private var headerHeight: CGFloat = 0
     @State private var tabBarGlobalY: CGFloat = .greatestFiniteMagnitude
@@ -423,6 +424,7 @@ struct UserProfileView: View {
                     V3ProfileHeader(
                         vm: vm,
                         isSelf: isSelf,
+                        community: communitySummary,
                         headerAlpha: 1 - progress,
                         onShowImage: { url in
                             viewerIndex = 0
@@ -494,9 +496,10 @@ struct UserProfileView: View {
             await vm.loadIfNeeded()
             if let u = vm.user { HistoryStore.shared.record(user: u) }
         }
+        .task(id: userId) { await loadCommunity() }
         .onChange(of: vm.tabs) { _, newTabs in
             // The default tab is whatever comes first (a novelist has no 插画).
-            if !newTabs.contains(tab), let first = newTabs.first { tab = first }
+            if !(newTabs + [.artlists, .plaza]).contains(tab), let first = newTabs.first { tab = first }
         }
         .fullScreenCover(item: $viewerItem) { item in
             ImageViewerView(pages: [IllustPageURLs(large: nil, original: item.url)],
@@ -633,6 +636,10 @@ struct UserProfileView: View {
         }
     }
 
+    private func loadCommunity() async {
+        communitySummary = try? await ArtlistAPI().communitySummary(owner: plazaCurrentUID(), target: userId)
+    }
+
     // MARK: Tab strip + paged content
 
     private func tabTitle(for t: UserV3Tab) -> String {
@@ -646,14 +653,17 @@ struct UserProfileView: View {
         case .collection: base = l10n.t(.userV3TabBookmarks)
         case .request: base = l10n.t(.userV3TabRequest)
         case .info: base = l10n.t(.v3LabelProfileDetails)
+        case .artlists: base = PlazaCopy(tag: l10n.activeTag).text("user_tab_artlist_self_title")
+        case .plaza: base = PlazaCopy(tag: l10n.activeTag).text("user_tab_plaza_self_title")
         }
-        guard let count = vm.tabCounts[t] else { return base }
+        let communityCount = t == .artlists ? communitySummary?.artlistCount : t == .plaza ? communitySummary?.plazaPostCount : nil
+        guard let count = communityCount ?? vm.tabCounts[t] else { return base }
         return "\(base) \(count.formatted())"
     }
 
     private var tabStrip: some View {
         V3ProfileTabBar(
-            tabs: vm.tabs.map { ($0, tabTitle(for: $0)) },
+            tabs: (vm.tabs + [.artlists, .plaza]).map { ($0, tabTitle(for: $0)) },
             selection: $tab
         )
     }
@@ -684,8 +694,38 @@ struct UserProfileView: View {
             UserV3RequestTab(feed: vm.requestFeed)
         case .info:
             V3ProfileInfoPage(vm: vm, isSelf: isSelf)
+        case .artlists:
+            communityTab(isArtlists: true)
+        case .plaza:
+            communityTab(isArtlists: false)
         }
     }
+    private func communityTab(isArtlists: Bool) -> some View {
+        let copy = PlazaCopy(tag: l10n.activeTag)
+        let route: AppRoute = isArtlists ? .authorArtlists(userId) : .plazaFeed(.init(author: userId))
+        return VStack(alignment: .leading, spacing: 12) {
+            if !isSelf {
+                CommunityFollowButton(target: userId, initial: communitySummary?.following,
+                                      followedBy: communitySummary?.followedBy == true) { _ in
+                    Task { await loadCommunity() }
+                }
+            }
+            if isArtlists || plazaCurrentUID() > 0 {
+                NavigationLink(value: route) {
+                    Label(copy.text(isArtlists ? "user_tab_artlist_self_title" :
+                                        isSelf ? "user_tab_plaza_self_title" : "plaza_title"),
+                          systemImage: isArtlists ? "rectangle.stack" : "bubble.left.and.bubble.right")
+                        .frame(minHeight: 44)
+                }
+            }
+            if (isArtlists ? communitySummary?.artlistCount : communitySummary?.plazaPostCount) == 0 {
+                Text(copy.text(isSelf ? (isArtlists ? "user_tab_artlist_self_desc" : "user_tab_plaza_self_desc")
+                                    : (isArtlists ? "user_tab_artlists_empty_other" : "user_tab_plaza_empty_other")))
+                    .foregroundStyle(.secondary)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
+    }
+
 }
 
 // MARK: - Header (banner + avatar + name + stats strip)
@@ -697,6 +737,7 @@ struct UserProfileView: View {
 private struct V3ProfileHeader: View {
     @Bindable var vm: UserProfileViewModel
     let isSelf: Bool
+    let community: CommunitySummary?
     let headerAlpha: CGFloat
     var onShowImage: (URL) -> Void
 
@@ -968,24 +1009,28 @@ private struct V3ProfileHeader: View {
     /// Inline 关注 · 好P友 strip. The numbers (18pt Montserrat) and labels
     /// (12pt) are baseline-aligned — centering them reads as misaligned.
     private var statsStrip: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            statSegment(
-                value: vm.profile?.totalFollowUsers ?? 0,
-                label: l10n.t(.v3LabelFollowing),
-                color: Color(light: 0x6366F1, dark: 0xA5B4FC),
-                route: .userFollowing(userId: vm.userId)
-            )
-            Text("·")
-                .font(.system(size: 16))
-                .foregroundStyle(Theme.v3Text3)
-                .opacity(0.5)
-                .padding(.horizontal, 12)
-            statSegment(
-                value: vm.profile?.totalMypixivUsers ?? 0,
-                label: l10n.t(.v3LabelMyPixiv),
-                color: Color(light: 0x0EA574, dark: 0x2DD4A8),
-                route: .userMyPixiv(userId: vm.userId)
-            )
+        ScrollView(.horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                statSegment(value: vm.profile?.totalFollowUsers ?? 0, label: l10n.t(.v3LabelFollowing),
+                            color: Color(light: 0x6366F1, dark: 0xA5B4FC), route: .userFollowing(userId: vm.userId))
+                statSegment(value: vm.profile?.totalMypixivUsers ?? 0, label: l10n.t(.v3LabelMyPixiv),
+                            color: Color(light: 0x0EA574, dark: 0x2DD4A8), route: .userMyPixiv(userId: vm.userId))
+                if let community, community.degraded != true {
+                    let copy = PlazaCopy(tag: l10n.activeTag)
+                    communityStat(community.followingCount ?? 0, label: copy.text("user_community_following_label"), kind: .following)
+                    communityStat(community.followerCount ?? 0, label: copy.text("user_community_followers_label"), kind: .followers)
+                }
+            }
+        }.scrollIndicators(.hidden)
+    }
+
+    @ViewBuilder
+    private func communityStat(_ count: Int, label: String, kind: CommunityFollowKind) -> some View {
+        if isSelf {
+            statSegment(value: count, label: label, color: .accentColor, route: .communityFollows(kind))
+        } else {
+            Text(count.formatted()).font(.subheadline.weight(.bold)).foregroundStyle(.tint)
+            + Text(" " + label).font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -1099,17 +1144,20 @@ struct NovelList: View {
     let isLoading: Bool
     let onLoadMore: (() async -> Void)?
     let hasMore: Bool
+    let rankFooter: RankPreviewFooter?
 
     init(
         novels: [Novel],
         isLoading: Bool = false,
         onLoadMore: (() async -> Void)? = nil,
-        hasMore: Bool = false
+        hasMore: Bool = false,
+        rankFooter: RankPreviewFooter? = nil
     ) {
         self.novels = novels
         self.isLoading = isLoading
         self.onLoadMore = onLoadMore
         self.hasMore = hasMore
+        self.rankFooter = rankFooter
     }
 
     var body: some View {
@@ -1120,6 +1168,7 @@ struct NovelList: View {
                 NovelListContent(
                     novels: novels, hasMore: hasMore, onLoadMore: onLoadMore
                 )
+                if let rankFooter { rankFooter }
             }
         }
     }
@@ -1265,6 +1314,7 @@ struct NovelRow: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .contentShape(.rect)
+        .modifier(FollowedAuthorMark(author: novel.user, alignment: .bottomTrailing))
         // "屏蔽此作品" (`NovelMuteStore`): the card stays in place under a blur;
         // a tap lifts the mute instead of opening the work (upstream `unmuteOr`).
         .overlay {

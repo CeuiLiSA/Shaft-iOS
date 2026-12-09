@@ -151,6 +151,8 @@ enum LocalizedKey: String, CaseIterable, Sendable {
     case fanboxEntry                  // pixiv FANBOX
     case corpusLibrary                // 热门搜索
     case corpusTagWorkCount           // %@ 件作品
+    case corpusTopicAuthors, corpusTopicUpdates, corpusTopicUnavailable
+    case corpusTopicUpdatesPartial, corpusTopicOpenAuthor
     case dailyRecommendations         // 每日推荐
     case dailyRecommendationsIntro, dailyRecommendationsPersonalized, dailyRecommendationsPopular
     case dailyRecommendationsLogin, dailyRecommendationsUnavailable, dailyRecommendationsExpired, dailyRecommendationsEmpty

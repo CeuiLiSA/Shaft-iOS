@@ -5,6 +5,7 @@ struct ArtlistDetailView: View {
     @State private var model = ArtlistDetailModel()
     @State private var changes = ArtlistChanges.shared
     @State private var mute = MuteStore.shared
+    @State private var related: [Artlist] = []
     @State private var editing: Artlist?
     @State private var confirmation: Confirmation?
     @State private var showConfirmation = false
@@ -39,6 +40,25 @@ struct ArtlistDetailView: View {
                 if let list = model.list {
                     ArtlistCard(list: list, header: true)
                     actions(list, first: works.first)
+                    if list.uid != params.uid {
+                        HStack {
+                            NavigationLink(value: AppRoute.userProfile(list.uid)) { Label(list.ownerName, systemImage: "person") }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            CommunityFollowButton(target: list.uid)
+                        }.padding(.horizontal, 16)
+                    }
+                    if !related.isEmpty {
+                        Text(PlazaCopy(tag: l10n.activeTag).text("artlist_related_title")).font(.headline)
+                        ScrollView(.horizontal) {
+                            HStack {
+                                ForEach(related) { entry in
+                                    NavigationLink(value: AppRoute.artlistDetail(entry.id)) {
+                                        ArtlistCard(list: entry).frame(width: 230)
+                                    }.buttonStyle(.plain)
+                                }
+                            }
+                        }.scrollIndicators(.hidden)
+                    }
                     if !model.loading && model.error == nil && works.isEmpty && model.next == nil {
                         Text(l10n.t(list.workCount == 0 ? .artlistWorksEmpty : .artlistFilteredEmpty))
                             .multilineTextAlignment(.center)
@@ -81,8 +101,8 @@ struct ArtlistDetailView: View {
                 ToolbarItem(placement: .topBarTrailing) { menu(list) }
             }
         }
-        .task(id: LoadKey(parameters: params, revision: changes.revision)) { await model.reset(params) }
-        .refreshable { await model.reset(params) }
+        .task(id: LoadKey(parameters: params, revision: changes.revision)) { await reload(clear: true) }
+        .refreshable { await reload() }
         .scrollEdgeFeedback()
         .cardMenuHost()
         .sheet(item: $editing) { ArtlistEditor(list: $0) { _ in } }
@@ -94,6 +114,16 @@ struct ArtlistDetailView: View {
             case .delete(let list): Text(l10n.t(.artlistDeleteConfirm, list.name))
             case .remove(let work): Text(l10n.t(.artlistRemoveConfirm, work.title ?? ""))
             }
+        }
+    }
+
+    private func reload(clear: Bool = false) async {
+        let request = params
+        if clear { related = [] }
+        async let suggestions = ArtlistAPI().related(uid: request.uid, id: id, restriction: request.restriction)
+        await model.reset(request)
+        if let results = try? await suggestions, !Task.isCancelled, request == params {
+            related = results
         }
     }
 

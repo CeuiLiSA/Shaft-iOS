@@ -56,6 +56,7 @@ enum AppRoute: Hashable, Codable, Sendable {
     case searchUsage
     case referral(code: String? = nil)
     case history
+    case historyDeviceAccess
     case downloads
     case localManga
     case artworkSnapshots
@@ -98,6 +99,8 @@ enum AppRoute: Hashable, Codable, Sendable {
     case artlists(mine: Bool)
     case artlistDetail(Int64)
     case corpusTagDetail(tag: String)
+    case corpusTopicAuthors(tag: String)
+    case corpusTopicUpdates(tags: [String])
     case dailyRecommendations
     case artistRank(mode: String)        // "total" 画师榜 / "avg" 画师均分榜
     case viewRank
@@ -118,6 +121,14 @@ enum AppRoute: Hashable, Codable, Sendable {
     case chatRoomList
     /// Discover's community entry; the native plaza will replace its pending page.
     case plaza
+    case plazaFeed(PlazaFeedFilter)
+    case plazaPost(Int64)
+    case yearInReview
+    case myLoginInvite
+    case communityInbox
+    case communityFollows(CommunityFollowKind)
+    case authorArtlists(Int64)
+    case workArtlists(Int64)
     /// One thread's message list. `peerUid == nil` is the public 公屏闲聊 room;
     /// non-nil is a 1v1 DM with that pixiv uid.
     case chatThread(peerUid: Int64?, title: String?)

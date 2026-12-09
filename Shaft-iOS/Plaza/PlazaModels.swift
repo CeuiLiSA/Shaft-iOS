@@ -51,6 +51,8 @@ struct PlazaPost: Codable, Hashable, Identifiable, Sendable {
     var commentsPreview: [PlazaCommentPreview]?
     var avatarUrl: String?
     var objectExtensions: PlazaObjectExtensions?
+    var topic: String?
+    var authorFollowing: Bool?
     var date: Date { Date(timeIntervalSince1970: createdAt / 1000) }
     var needsFreshImages: Bool { images.contains { $0.expiresAt < plazaNow() + 15_000 } }
     var linkedPages: [String] {
@@ -77,6 +79,7 @@ struct PlazaCreateRequest: Codable, Sendable {
     var avatarUrl: String?
     var policyVersion = PlazaPolicy.version
     var objectExtensions: PlazaObjectExtensions?
+    var topic: String?
 }
 
 struct PlazaBlockedUser: Codable, Identifiable, Sendable {
@@ -147,7 +150,7 @@ struct PlazaCopy {
     }()
     func text(_ key: String) -> String {
         let full = key.hasPrefix("discover_") || key == "cancel" || key == "comments" || key.hasPrefix("sticker_") ? key : "plaza_" + key
-        return Self.strings[tag]?[full] ?? Self.strings["en"]?[full] ?? key
+        return Self.strings[tag]?[key] ?? Self.strings[tag]?[full] ?? Self.strings["en"]?[key] ?? Self.strings["en"]?[full] ?? key
     }
     func format(_ key: String, _ args: String...) -> String {
         var value = text(key)
@@ -161,3 +164,38 @@ struct PlazaCopy {
         return text(error is URLError ? "network_error" : "generic_error")
     }
 }
+
+struct PlazaFeedFilter: Hashable, Codable, Sendable {
+    var author: Int64?
+    var topic: String?
+    var objectID: Int64?
+    var objectType: String?
+    var following = false
+    var query: [URLQueryItem] {
+        [
+            ("author", author.map(String.init)), ("topic", topic),
+            ("objectId", objectID.map(String.init)), ("objectType", objectType),
+            ("scope", following ? "following" : nil)
+        ].compactMap { name, value in value.map { URLQueryItem(name: name, value: $0) } }
+    }
+}
+
+struct PlazaTopic: Decodable, Identifiable, Sendable {
+    let id: String
+    let postCount: Int?
+    static let presets = ["art_share", "acgn", "creation", "novel_chat", "shaft_tips"]
+
+    static func normalize(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "^#+", with: "", options: .regularExpression)
+        let collapsed = trimmed.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return String(String.UnicodeScalarView(collapsed.unicodeScalars.prefix(24)))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func label(_ id: String, copy: PlazaCopy) -> String {
+        presets.contains(id) ? copy.text("plaza_topic_\(id)") : id
+    }
+}
+
+struct PlazaTopicPage: Decodable, Sendable { let items: [PlazaTopic] }

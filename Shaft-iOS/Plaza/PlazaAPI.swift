@@ -2,6 +2,7 @@ import Foundation
 
 protocol PlazaServing: Sendable {
     func feed(uid: Int64, before: Int64?, author: Int64?, replyTo: Int64?) async throws -> PlazaPage
+    func filteredFeed(uid: Int64, before: Int64?, filter: PlazaFeedFilter) async throws -> PlazaPage
     func post(uid: Int64, id: Int64) async throws -> PlazaPost
     func create(uid: Int64, body: PlazaCreateRequest) async throws -> PlazaPost
     func like(uid: Int64, id: Int64, selected: Bool) async throws -> PlazaPost
@@ -10,6 +11,12 @@ protocol PlazaServing: Sendable {
     func blocks(uid: Int64) async throws -> PlazaBlocks
     func block(uid: Int64, author: Int64, selected: Bool) async throws
     func report(uid: Int64, id: Int64, body: PlazaReportRequest) async throws -> PlazaReportReceipt
+}
+
+extension PlazaServing {
+    func filteredFeed(uid: Int64, before: Int64?, filter: PlazaFeedFilter) async throws -> PlazaPage {
+        try await feed(uid: uid, before: before, author: filter.author, replyTo: nil)
+    }
 }
 
 /// Tokyo Bearer credentials are separate from the main API and Pixiv OAuth.
@@ -67,6 +74,14 @@ actor PlazaAPI: PlazaServing {
         }
         return try await request(uid: uid, path: "v1/plaza/posts", query: query)
     }
+    func filteredFeed(uid: Int64, before: Int64?, filter: PlazaFeedFilter) async throws -> PlazaPage {
+        var query = filter.query + [URLQueryItem(name: "limit", value: "20")]
+        if let before { query.append(.init(name: "before", value: String(before))) }
+        return try await request(uid: uid, path: "v1/plaza/posts", query: query)
+    }
+    func topics(uid: Int64) async throws -> PlazaTopicPage {
+        try await request(uid: uid, path: "v1/plaza/topics")
+    }
     func post(uid: Int64, id: Int64) async throws -> PlazaPost {
         try await request(uid: uid, path: "v1/plaza/posts/\(id)")
     }
@@ -74,11 +89,17 @@ actor PlazaAPI: PlazaServing {
         try await request(uid: uid, path: "v1/plaza/posts", method: "POST", body: JSONEncoder().encode(body))
     }
     func like(uid: Int64, id: Int64, selected: Bool) async throws -> PlazaPost {
-        try await request(uid: uid, path: "v1/plaza/posts/\(id)/like", method: selected ? "PUT" : "DELETE")
+        try await request(uid: uid, path: "v1/plaza/posts/\(id)/like", method: selected ? "PUT" : "DELETE",
+                          body: selected ? actorBody(uid: uid) : nil)
     }
     func react(uid: Int64, id: Int64, reaction: PlazaReaction) async throws -> PlazaPost {
         let component = reaction.stickerId.map { "stickers/\($0)" } ?? reaction.emoji
-        return try await request(uid: uid, path: "v1/plaza/posts/\(id)/reactions/\(component)", method: reaction.selected ? "DELETE" : "PUT")
+        return try await request(uid: uid, path: "v1/plaza/posts/\(id)/reactions/\(component)", method: reaction.selected ? "DELETE" : "PUT",
+                                 body: reaction.selected ? nil : actorBody(uid: uid))
+    }
+    private func actorBody(uid: Int64) throws -> Data? {
+        guard let user = KeychainTokenStore.shared.load()?.user, user.id == uid else { return nil }
+        return try JSONEncoder().encode(CommunityActorMetadata(displayName: user.name, avatarUrl: nil))
     }
     func delete(uid: Int64, id: Int64) async throws {
         let _: PlazaOK = try await request(uid: uid, path: "v1/plaza/posts/\(id)", method: "DELETE")

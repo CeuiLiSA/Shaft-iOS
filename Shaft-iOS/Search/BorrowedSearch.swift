@@ -132,17 +132,21 @@ private struct RateLimitResponse: Codable {
 
 private struct RemoteConfigResponse: Decodable {
     let nana7miSearchEnabled: Bool?
+    let nana7miSearchCacheBypassEnabled: Bool?
     /// Whether `/v1/account/nana7mi` and the search cache accept `requestId`.
     /// Absent means an older server whose strict body rejects the field.
     let nana7miRequestIdEnabled: Bool?
     let referralEnabled: Bool?
+    let rankGateEnabled: Bool?
     let plan: BorrowedSearchPlan?
 }
 
 struct BorrowedRemoteConfig: Sendable, Equatable {
     var searchEnabled: Bool?
+    var cacheBypassEnabled = false
     var requestIDEnabled: Bool
     var referralEnabled: Bool? = nil
+    var rankGateEnabled: Bool? = nil
     var plan: BorrowedSearchPlan? = nil
 }
 
@@ -218,6 +222,7 @@ actor PixshaftAccountClient {
         components.queryItems = [URLQueryItem(name: "uid", value: String(uid))]
         var request = URLRequest(url: components.url!)
         request.timeoutInterval = 8
+        request.setValue("ios", forHTTPHeaderField: "X-Shaft-Flavor")
         if !ShaftEventsConfig.hmacSecret.isEmpty {
             request.setValue(
                 Self.sign(Data(String(uid).utf8)),
@@ -234,10 +239,24 @@ actor PixshaftAccountClient {
         // answer from an older server, unlike the search kill switch.
         return .init(
             searchEnabled: wire.nana7miSearchEnabled,
+            cacheBypassEnabled: wire.nana7miSearchCacheBypassEnabled == true,
             requestIDEnabled: wire.nana7miRequestIdEnabled == true,
             referralEnabled: wire.referralEnabled,
+            rankGateEnabled: wire.rankGateEnabled,
             plan: wire.plan
         )
+    }
+
+    func historyCapabilities(uid: Int64) async throws -> HistoryCloudCapabilities {
+        var address = URLComponents(url: baseURL.appendingPathComponent("v1/config"), resolvingAgainstBaseURL: false)!
+        address.queryItems = [.init(name: "uid", value: String(uid))]
+        var request = URLRequest(url: address.url!, timeoutInterval: 8)
+        request.setValue("ios", forHTTPHeaderField: "X-Shaft-Flavor")
+        let (data, response) = try await session.data(for: request)
+        guard (200..<300).contains((response as? HTTPURLResponse)?.statusCode ?? 0) else {
+            throw URLError(.badServerResponse)
+        }
+        return try JSONDecoder().decode(HistoryCloudCapabilities.self, from: data)
     }
 
     func usage(uid: Int64) async throws -> BorrowedSearchUsage {
@@ -319,9 +338,9 @@ actor PixshaftAccountClient {
 
     /// Borrowed-search cache lookup. Any status is returned, never thrown: the
     /// caller treats everything but a clean hit as a miss.
-    func searchCacheLookup(_ request: BorrowedSearchCacheLookupRequest) async throws -> (Data, Int) {
+    func searchCacheLookup(_ request: BorrowedSearchCacheLookupRequest, bypass: Bool = false) async throws -> (Data, Int) {
         let (data, http) = try await send(
-            path: "/v1/account/nana7mi/search-cache/lookup",
+            path: "/v1/account/nana7mi/search-cache/" + (bypass ? "bypass" : "lookup"),
             body: JSONEncoder().encode(request)
         )
         return (data, http.statusCode)
@@ -366,6 +385,7 @@ actor BorrowedSearchRemoteConfig {
     /// `true` must never make a request carry `requestId` to an older server.
     private var requestIDMemory: [Int64: Bool] = [:]
     private var accountConfig: [Int64: BorrowedRemoteConfig] = [:]
+    private var planRevision: [Int64: Int] = [:]
     /// Mirrors Android's single `fetchedForUid`: switching A → B → A must
     /// refresh A again instead of treating any historical process read as fresh.
     private var fetchedForUID: Int64?
@@ -384,9 +404,11 @@ actor BorrowedSearchRemoteConfig {
            ProcessInfo.processInfo.systemUptime - failure < retryCooldown {
             return cached
         }
+        let expectedPlanRevision = planRevision[uid]
         let task = Task<Void, Never> {
             do {
-                let config = try await PixshaftAccountClient.shared.remoteConfig(uid: uid)
+                var config = try await PixshaftAccountClient.shared.remoteConfig(uid: uid)
+                if planRevision[uid] != expectedPlanRevision { config.plan = accountConfig[uid]?.plan }
                 self.finishRefresh(
                     uid: uid, value: config.searchEnabled ?? cached,
                     config: config
@@ -403,6 +425,14 @@ actor BorrowedSearchRemoteConfig {
         _ = enabled(uid: uid)
         await inFlight[uid]?.value
         return accountConfig[uid]
+    }
+
+    func applyPlan(_ plan: BorrowedSearchPlan, uid: Int64) {
+        guard uid == plazaCurrentUID() else { return }
+        planRevision[uid, default: 0] += 1
+        var config = accountConfig[uid] ?? BorrowedRemoteConfig(searchEnabled: nil, requestIDEnabled: false)
+        config.plan = plan
+        accountConfig[uid] = config
     }
 
     /// Whether this uid's server accepts the request-id protocol the search
@@ -579,12 +609,14 @@ actor BorrowedAccountSession {
     /// Cache tolerance set by the first page and kept by its page turns: paging
     /// past midnight must not switch the same list to another rule.
     private(set) var cacheMaxAgeMS = BorrowedSearchCache.maxAgeFreshMS
+    private(set) var bypassCache = false
     private let oauth = PixivOAuthClient(config: .pixivAndroid)
     private static let validMS: Int64 = 55 * 60 * 1_000
 
-    func beginFirstPage(requesterUID: Int64, cacheMaxAgeMS: Int64) {
+    func beginFirstPage(requesterUID: Int64, cacheMaxAgeMS: Int64, bypassCache: Bool = false) {
         self.requesterUID = requesterUID
         self.cacheMaxAgeMS = cacheMaxAgeMS
+        self.bypassCache = bypassCache
     }
 
     func markCursorFromCache(requestID: String?, requestIDProtocolEnabled: Bool) {
@@ -768,8 +800,16 @@ actor SearchRequestCoordinator {
     func startIllustGeneration() { illustBorrow = BorrowedAccountSession() }
     func startNovelGeneration() { novelBorrow = BorrowedAccountSession() }
 
+    func canBypass(_ filter: SearchFilter, isNovel: Bool, owner: Int64) async -> Bool {
+        let session = isNovel ? novelBorrow : illustBorrow
+        guard filter.r18 == .r18Only, filter.sort != SortType.popularPreview,
+              SortType.isPremiumOnly(filter.sort, isNovel: isNovel), !filter.groupBySeries,
+              await session.cursorFromCache, await session.requesterUID == owner else { return false }
+        return await BorrowedSearchRemoteConfig.shared.accountInfo(uid: owner)?.cacheBypassEnabled == true
+    }
+
     func firstIllust(
-        word: String, filter: SearchFilter, requesterUID: Int64, isPremium: Bool
+        word: String, filter: SearchFilter, requesterUID: Int64, isPremium: Bool, bypassCache: Bool = false
     ) async throws -> IllustResponse {
         // Freeze the repository-generation session before the first suspension.
         // A newer search may replace the coordinator property while remote
@@ -798,13 +838,13 @@ actor SearchRequestCoordinator {
             params: BorrowedSearchCache.params(of: filter.queryItems(word: word, isNovel: false, today: today))
         )
         let cacheMaxAgeMS = Self.cacheMaxAgeMS(filter, today: today)
-        await session.beginFirstPage(requesterUID: requesterUID, cacheMaxAgeMS: cacheMaxAgeMS)
+        await session.beginFirstPage(requesterUID: requesterUID, cacheMaxAgeMS: cacheMaxAgeMS, bypassCache: bypassCache)
         let requestIDEnabled = await BorrowedSearchRemoteConfig.shared.requestIDEnabled(uid: requesterUID)
         let firstRequestID = requestIDEnabled ? BorrowedSearchCache.newRequestID() : nil
         if let cached = await BorrowedSearchCacheClient.shared.lookup(
             IllustResponse.self, kind: .illust, key: cacheKey, page: .first,
             requestID: firstRequestID, maxAgeMS: cacheMaxAgeMS,
-            requesterUID: requesterUID, stage: "official_search"
+            requesterUID: requesterUID, stage: "official_search", bypass: bypassCache
         ) {
             // The server already billed this hit as one search.
             await session.markCursorFromCache(
@@ -839,7 +879,7 @@ actor SearchRequestCoordinator {
     }
 
     func firstNovel(
-        word: String, filter: SearchFilter, requesterUID: Int64, isPremium: Bool
+        word: String, filter: SearchFilter, requesterUID: Int64, isPremium: Bool, bypassCache: Bool = false
     ) async throws -> NovelResponse {
         let session = novelBorrow
         let safeFilter = withNovelSafeSort(filter)
@@ -882,13 +922,13 @@ actor SearchRequestCoordinator {
                 + [("title_fallback", titleFallback ? "true" : "false")]
         )
         let cacheMaxAgeMS = Self.cacheMaxAgeMS(safeFilter, today: today)
-        await session.beginFirstPage(requesterUID: requesterUID, cacheMaxAgeMS: cacheMaxAgeMS)
+        await session.beginFirstPage(requesterUID: requesterUID, cacheMaxAgeMS: cacheMaxAgeMS, bypassCache: bypassCache)
         let requestIDEnabled = await BorrowedSearchRemoteConfig.shared.requestIDEnabled(uid: requesterUID)
         let firstRequestID = requestIDEnabled ? BorrowedSearchCache.newRequestID() : nil
         if let cached = await BorrowedSearchCacheClient.shared.lookup(
             NovelResponse.self, kind: .novel, key: cacheKey, page: .first,
             requestID: firstRequestID, maxAgeMS: cacheMaxAgeMS,
-            requesterUID: requesterUID, stage: "novel_official_search"
+            requesterUID: requesterUID, stage: "novel_official_search", bypass: bypassCache
         ) {
             await session.markCursorFromCache(
                 requestID: firstRequestID, requestIDProtocolEnabled: requestIDEnabled
@@ -968,7 +1008,7 @@ actor SearchRequestCoordinator {
             T.self, kind: kind, key: cacheKey, page: .next,
             requestID: requestIDEnabled ? BorrowedSearchCache.newRequestID() : nil,
             maxAgeMS: await session.cacheMaxAgeMS,
-            requesterUID: requesterUID, stage: stage
+            requesterUID: requesterUID, stage: stage, bypass: await session.bypassCache
         ) {
             // The server already billed this hit as one page turn.
             return cached

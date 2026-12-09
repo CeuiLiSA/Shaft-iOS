@@ -983,6 +983,19 @@ final class SearchResultsViewModel {
         else { illustFilter = newFilter }
     }
 
+    private(set) var canBypassIllust = false
+    private(set) var canBypassNovel = false
+
+    func bypassCache(isNovel: Bool) async {
+        if isNovel {
+            guard canBypassNovel, novelItems.isEmpty else { return }
+            await startNovelGeneration(filter: novelFilter, clearCurrent: false, bypassCache: true)
+        } else {
+            guard canBypassIllust, illusts.isEmpty else { return }
+            await startIllustGeneration(filter: illustFilter, clearCurrent: false, bypassCache: true)
+        }
+    }
+
     func reloadIllust() async {
         await startIllustGeneration(filter: illustFilter, clearCurrent: false)
     }
@@ -1025,7 +1038,8 @@ final class SearchResultsViewModel {
         }
     }
 
-    private func startIllustGeneration(filter: SearchFilter, clearCurrent: Bool) async {
+    private func startIllustGeneration(filter: SearchFilter, clearCurrent: Bool, bypassCache: Bool = false) async {
+        canBypassIllust = false
         illustHasLoaded = true
         illustGeneration += 1
         let generation = illustGeneration
@@ -1038,7 +1052,7 @@ final class SearchResultsViewModel {
         errorMessage = nil
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
-            await self.performIllustGeneration(filter: filter, generation: generation)
+            await self.performIllustGeneration(filter: filter, generation: generation, bypassCache: bypassCache)
         }
         illustLoadTask = task
         await withTaskCancellationHandler {
@@ -1048,7 +1062,7 @@ final class SearchResultsViewModel {
         }
     }
 
-    private func performIllustGeneration(filter: SearchFilter, generation: Int) async {
+    private func performIllustGeneration(filter: SearchFilter, generation: Int, bypassCache: Bool) async {
         defer {
             if illustGeneration == generation { isLoadingIllust = false }
         }
@@ -1063,9 +1077,11 @@ final class SearchResultsViewModel {
         do {
             let response = try await requests.firstIllust(
                 word: word, filter: filter,
-                requesterUID: requesterUID, isPremium: isPremium
+                requesterUID: requesterUID, isPremium: isPremium, bypassCache: bypassCache
             )
+            let canBypass = await requests.canBypass(filter, isNovel: false, owner: requesterUID)
             guard illustGeneration == generation else { return }
+            canBypassIllust = canBypass
             rawIllusts = response.illusts
             illustNext = response.nextUrl
             recomputeIllusts()
@@ -1074,7 +1090,8 @@ final class SearchResultsViewModel {
         }
     }
 
-    private func startNovelGeneration(filter: SearchFilter, clearCurrent: Bool) async {
+    private func startNovelGeneration(filter: SearchFilter, clearCurrent: Bool, bypassCache: Bool = false) async {
+        canBypassNovel = false
         novelHasLoaded = true
         novelGeneration += 1
         let generation = novelGeneration
@@ -1090,7 +1107,7 @@ final class SearchResultsViewModel {
         errorMessage = nil
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
-            await self.performNovelGeneration(filter: filter, generation: generation)
+            await self.performNovelGeneration(filter: filter, generation: generation, bypassCache: bypassCache)
         }
         novelLoadTask = task
         await withTaskCancellationHandler {
@@ -1100,7 +1117,7 @@ final class SearchResultsViewModel {
         }
     }
 
-    private func performNovelGeneration(filter: SearchFilter, generation: Int) async {
+    private func performNovelGeneration(filter: SearchFilter, generation: Int, bypassCache: Bool) async {
         defer {
             if novelGeneration == generation { isLoadingNovel = false }
         }
@@ -1125,9 +1142,11 @@ final class SearchResultsViewModel {
             } else {
                 let response = try await requests.firstNovel(
                     word: word, filter: filter,
-                    requesterUID: requesterUID, isPremium: isPremium
+                    requesterUID: requesterUID, isPremium: isPremium, bypassCache: bypassCache
                 )
+                let canBypass = await requests.canBypass(filter, isNovel: true, owner: requesterUID)
                 guard novelGeneration == generation else { return }
+                canBypassNovel = canBypass
                 rawNovelItems = response.novels.map(SearchNovelItem.novel)
                 novelNext = response.nextUrl
             }
@@ -1262,6 +1281,16 @@ struct SearchResultsView: View {
         }
     }
 
+    private func cacheBypassButton(isNovel: Bool) -> some View {
+        let copy = PlazaCopy(tag: l10n.activeTag)
+        return ContentUnavailableView {
+            Label(copy.text("search_cache_empty"), systemImage: "magnifyingglass")
+        } actions: {
+            Button(copy.text("search_cache_bypass")) { Task { await vm.bypassCache(isNovel: isNovel) } }
+                .buttonStyle(.borderedProminent)
+        }.background(Theme.v3Bg)
+    }
+
     var body: some View {
         TabView(selection: $section) {
             IllustWaterfallList(
@@ -1271,7 +1300,9 @@ struct SearchResultsView: View {
                 onLoadMore: { await vm.loadMoreIllusts() },
                 hasMore: vm.illustNext != nil,
                 prefiltered: true
-            ).tag(Section.illust)
+            )
+            .overlay { if vm.canBypassIllust && vm.illusts.isEmpty && !vm.isLoadingIllust { cacheBypassButton(isNovel: false) } }
+            .tag(Section.illust)
             SearchNovelList(
                 items: vm.novelItems,
                 isLoading: vm.isLoadingNovel,
@@ -1280,7 +1311,9 @@ struct SearchResultsView: View {
                 onWebLogin: { showWebLogin = true },
                 onLoadMore: { await vm.loadMoreNovels() },
                 hasMore: vm.novelNext != nil
-            ).tag(Section.novel)
+            )
+            .overlay { if vm.canBypassNovel && vm.novelItems.isEmpty && !vm.isLoadingNovel { cacheBypassButton(isNovel: true) } }
+            .tag(Section.novel)
             UserPreviewList(
                 items: vm.users,
                 isLoading: vm.isLoadingUsers,

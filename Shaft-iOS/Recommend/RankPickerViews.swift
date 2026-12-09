@@ -192,6 +192,7 @@ struct RankPickerPage: View {
     let pickTitle: String
     let loadFailedText: String
     @State private var showPicker = false
+    @Environment(\.rankPreview) private var preview
 
     var body: some View {
         VStack(spacing: 0) {
@@ -209,6 +210,8 @@ struct RankPickerPage: View {
             RankSelectorBar(text: vm.selectorText ?? (vm.loadFailed ? loadFailedText : "")) {
                 if vm.options.isEmpty {
                     Task { await vm.retryOptions() }
+                } else if preview.gated {
+                    preview.open(.picker)
                 } else {
                     showPicker = true
                 }
@@ -342,6 +345,7 @@ struct MonthRankView: View {
     @State private var vm = MonthRankVM()
     @State private var selection = "illust"
     @State private var showPicker = false
+    @Environment(\.rankPreview) private var preview
     @Environment(OnboardingStore.self) private var l10n
 
     var body: some View {
@@ -363,6 +367,8 @@ struct MonthRankView: View {
             RankSelectorBar(text: vm.selectorText ?? (vm.loadFailed ? l10n.t(.monthRankLoadFailed) : "")) {
                 if vm.buckets.isEmpty {
                     Task { await vm.load() }
+                } else if preview.gated {
+                    preview.open(.picker)
                 } else {
                     showPicker = true
                 }

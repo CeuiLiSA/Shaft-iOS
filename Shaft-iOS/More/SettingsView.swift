@@ -590,6 +590,9 @@ private struct SettingsCategoryView: View {
                 }
             }
             Button(l10n.t(.actionCancel), role: .cancel) {}
+        } message: {
+            let copy = PlazaCopy(tag: l10n.activeTag)
+            Text(copy.format("image_host_recommendation", copy.text("image_host_pixiv_official")))
         }
         .alert(l10n.t(.stImageHostCustom), isPresented: $showCustomImageHost) {
             TextField(l10n.t(.stImageHostCustomHint), text: $customImageHostDraft)
@@ -705,6 +708,18 @@ private struct SettingsCategoryView: View {
             if st.directConnect {
                 hintToggle(l10n.t(.stSecureDns), l10n.t(.stSecureDnsHint), isOn: $st.useSecureDns)
                     .settingRow("secureDNS")
+                if st.useSecureDns {
+                    NavigationLink {
+                        SecureDNSView()
+                    } label: {
+                        Text(PlazaCopy(tag: l10n.activeTag).text("manage_secure_dns_title"))
+                    }
+                }
+                NavigationLink {
+                    PreferredCloudflareEdgeView()
+                } label: {
+                    Text(PlazaCopy(tag: l10n.activeTag).text("cf_preferred_edge_title"))
+                }
             }
             actionRow(l10n.t(.stImageHost), value: imageHostSummary) { showImageHostPicker = true }
                 .settingRow("imageHost")
@@ -734,7 +749,13 @@ private struct SettingsCategoryView: View {
             pickerRow(l10n.t(.stThemeMode), selection: $st.themeType, options: [
                 l10n.t(.stOptThemeSystem), l10n.t(.stOptThemeLight), l10n.t(.stOptThemeDark),
             ]).settingRow("themeMode")
-            subPageRow(l10n.t(.stThemeColor)).settingRow("themeColor")
+            Picker(l10n.t(.stThemeColor), selection: $st.usesSnowWhite) {
+                Text(l10n.t(.stOptFollowSystem)).tag(false)
+                Text(PlazaCopy(tag: l10n.activeTag).text("color_snowWhite")).tag(true)
+            }.settingRow("themeColor")
+            let copy = PlazaCopy(tag: l10n.activeTag)
+            hintToggle(copy.text("show_followed_author_badge_setting"), copy.text("show_followed_author_badge_desc"),
+                       isOn: $st.showFollowedAuthorBadge)
             // 标签原文亮暗度：白天 / 黑暗各一条，右侧同时显示两条（白天「压暗」、黑暗「提亮」）
             actionRow(l10n.t(.tagLegibilityBoost), value: String(format: "%@ · %@",
                 TagLegibilitySheet.label(dark: false, value: tagLegibility.light, l10n: l10n),
@@ -782,6 +803,9 @@ private struct SettingsCategoryView: View {
 
     @ViewBuilder private var browsingContent: some View {
         Section {
+            NavigationLink(value: AppRoute.historyDeviceAccess) {
+                Text(PlazaCopy(tag: l10n.activeTag).text("history_device_access"))
+            }
             hintToggle(l10n.t(.stAutoRefreshHome), l10n.t(.stAutoRefreshHomeHint), isOn: $st.autoRefreshHomeFeed)
             .settingRow("autoRefreshHome")
         }
@@ -802,6 +826,8 @@ private struct SettingsCategoryView: View {
                     .settingRow("aiExemptAuthors")
             }
             Toggle(l10n.t(.stFilterRankBookmarked), isOn: $st.filterRankBookmarked).settingRow("rankBookmarked")
+            Toggle(PlazaCopy(tag: l10n.activeTag).text("filter_bookmarked_user_works"), isOn: $st.filterAuthorBookmarked)
+                .settingRow("authorBookmarked")
         }
         Section {
             ForEach(NovelFilter.allCases) { filter in
@@ -1002,8 +1028,8 @@ private struct SettingsCategoryView: View {
                     Text(l10n.t(.webdavSettingsEntryDesc)).font(.caption).foregroundStyle(Theme.v3Text2)
                 }
             }.settingRow("webdav")
-            actionRow(l10n.t(.stMoonUpload)) { showNotAvailable = true }.settingRow("cloudUpload")
-            actionRow(l10n.t(.stMoonSync)) { showNotAvailable = true }.settingRow("cloudSync")
+            NavigationLink { MoonSettingsView(mode: .upload) } label: { Text(l10n.t(.stMoonUpload)) }.settingRow("cloudUpload")
+            NavigationLink { MoonSettingsView(mode: .download) } label: { Text(l10n.t(.stMoonSync)) }.settingRow("cloudSync")
         }
         Section {
             actionRow(l10n.t(.stClearImageCache), value: "0.00MB") { showNotAvailable = true }

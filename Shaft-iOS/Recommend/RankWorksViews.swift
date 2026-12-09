@@ -117,16 +117,22 @@ final class RankWorksVM {
 /// No type picker — hosts compose that above (or not at all, e.g. 动图榜).
 struct RankWorksBody: View {
     let vm: RankWorksVM
+    @Environment(\.rankPreview) private var preview
+    @State private var mute = MuteStore.shared
     @Environment(OnboardingStore.self) private var l10n
 
     var body: some View {
+        let next = vm.nextUrl != nil
+        let visible = mute.filter(vm.illusts)
+        let novels = preview.gated ? mute.filter(vm.novels) : vm.novels
         VStack(spacing: 0) {
             if vm.isNovel {
                 NovelList(
-                    novels: vm.novels,
+                    novels: Array(novels.prefix(preview.limit)),
                     isLoading: vm.isLoading,
                     onLoadMore: { await vm.loadMore() },
-                    hasMore: vm.nextUrl != nil
+                    hasMore: next && !preview.gated,
+                    rankFooter: RankPreviewFooter(count: novels.count, next: next)
                 )
                 .refreshable { await vm.load() }
                 .overlay {
@@ -136,12 +142,14 @@ struct RankWorksBody: View {
                 }
             } else {
                 IllustWaterfallList(
-                    illusts: vm.illusts,
+                    illusts: Array(visible.prefix(preview.limit)),
                     isLoading: vm.isLoading,
                     errorMessage: vm.errorMessage,
                     onRefresh: { await vm.load() },
                     onLoadMore: { await vm.loadMore() },
-                    hasMore: vm.nextUrl != nil
+                    hasMore: next && !preview.gated,
+                    prefiltered: true,
+                    rankFooter: RankPreviewFooter(count: visible.count, next: next)
                 )
             }
         }

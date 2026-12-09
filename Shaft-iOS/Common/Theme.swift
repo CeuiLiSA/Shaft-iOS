@@ -7,7 +7,8 @@ import UIKit
 /// this enum is for the spots that want the gradient or the cyan/glow highlights.
 enum Theme {
     /// Primary brand violet — `#7c6cff` (matches the asset `AccentColor`).
-    static let brand = Color(hex: 0x7C6CFF)
+    private static var snowWhite: Bool { UserDefaults.standard.bool(forKey: "st_usesSnowWhite") }
+    static var brand: Color { snowWhite ? Color(light: 0x4A4F5A, dark: 0xC9CED8) : Color(hex: 0x7C6CFF) }
     /// Secondary brand indigo — gradient end, `#5b6ee1`.
     static let brand2 = Color(hex: 0x5B6EE1)
     /// Cyan highlight / link accent — `#22d3ee`.
@@ -45,7 +46,7 @@ enum Theme {
 
     /// Page background — `v3_bg` (#FAFAFA / #08080C). The user-profile banner
     /// gradient and the avatar border must resolve to this exact color.
-    static let v3Bg = Color(light: 0xFAFAFA, dark: 0x08080C)
+    static var v3Bg: Color { snowWhite ? Color(light: 0xFFFFFF, dark: 0x08080C) : Color(light: 0xFAFAFA, dark: 0x08080C) }
     /// Premium gold pair — avatar ring `#FFD700`, badge/official `#FFC233`.
     static let v3GoldRing = Color(hex: 0xFFD700)
     static let v3Gold = Color(hex: 0xFFC233)
@@ -70,7 +71,7 @@ enum Theme {
     static let v3Surface = Color(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.035, darkAlpha: 0.045)
     /// Search V3's runtime `V3Palette.cardFill` derived from brand `#7C6CFF`:
     /// HSL saturation × 0.50 + L=0.96 in light mode, × 0.16 + L=0.135 in dark.
-    static let v3CardFill = Color(light: 0xF1F0FA, dark: 0x1E1D28)
+    static var v3CardFill: Color { snowWhite ? Color(light: 0xF5F5F6, dark: 0x22242A) : Color(light: 0xF1F0FA, dark: 0x1E1D28) }
     /// Matching 12% runtime hairline. Light mode first clamps brand HSL L to
     /// 0.40 (`#1600CC`); dark mode already satisfies the L≥0.60 clamp.
     static let v3CardHairline = Color(
@@ -79,7 +80,7 @@ enum Theme {
     )
     /// `V3Palette.textAccent` against the card fill. Light clamps L to 0.40;
     /// dark needs one 0.02 contrast-correction step to reach 4.5:1.
-    static let v3TextAccent = Color(light: 0x1600CC, dark: 0x8576FF)
+    static var v3TextAccent: Color { snowWhite ? Color(light: 0x4A4F5A, dark: 0xC9CED8) : Color(light: 0x1600CC, dark: 0x8576FF) }
     /// `V3Palette.textTag` — tag-chip label on the `tagLockedBg` pill: brand
     /// clamped to L≤0.38 (light) / L≥0.70 (dark, already satisfied).
     static let v3TagText = Color(light: 0x1500C2, dark: 0x7C6CFF)

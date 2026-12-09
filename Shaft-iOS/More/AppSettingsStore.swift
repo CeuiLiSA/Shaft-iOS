@@ -28,6 +28,7 @@ final class AppSettingsStore {
     var autoRefreshHomeFeed = true { didSet { save(autoRefreshHomeFeed, "st_autoRefreshHomeFeed") } }
     var cloudHistorySync = true { didSet { save(cloudHistorySync, "st_cloudHistorySync") } }
     var deleteStarIllust = false { didSet { save(deleteStarIllust, "st_deleteStarIllust") } }
+    var filterAuthorBookmarked = false { didSet { save(filterAuthorBookmarked, "st_filterAuthorBookmarked") } }
     var filterRankBookmarked = true { didSet { save(filterRankBookmarked, "st_filterRankBookmarked") } }
     var filterInvalidBookmarks = false { didSet { save(filterInvalidBookmarks, "st_filterInvalidBookmarks") } }
     var deleteAIIllust = false { didSet { save(deleteAIIllust, "st_deleteAIIllust") } }
@@ -59,6 +60,7 @@ final class AppSettingsStore {
     }
 
     // MARK: Interface (界面)
+    var showFollowedAuthorBadge = false { didSet { save(showFollowedAuthorBadge, "st_showFollowedAuthorBadge") } }
     var mainViewR18 = false { didSet { save(mainViewR18, "st_mainViewR18") } }
     /// 0 上次关闭位置 / 1 推荐 / 2 发现 / 3 动态 / 4 R — upstream default TUIJIAN
     var navigationInitPosition = 1 { didSet { save(navigationInitPosition, "st_navigationInitPosition") } }
@@ -82,6 +84,7 @@ final class AppSettingsStore {
     /// V3 detail page's collapsible "artwork details" panel.
     var detailPanelCollapsedByDefault = false { didSet { save(detailPanelCollapsedByDefault, "st_detailPanelCollapsedByDefault") } }
     /// 0 跟随系统 / 1 浅色 / 2 深色
+    var usesSnowWhite = false { didSet { save(usesSnowWhite, "st_usesSnowWhite") } }
     var themeType = 0 { didSet { save(themeType, "st_themeType") } }
     var useStaggeredLayout = true { didSet { save(useStaggeredLayout, "st_useStaggeredLayout") } }
     var illustListLayout = 0 { didSet { save(illustListLayout, "st_illustListLayout") } }
@@ -171,6 +174,7 @@ final class AppSettingsStore {
         autoRefreshHomeFeed = bool("st_autoRefreshHomeFeed", true)
         cloudHistorySync = bool("st_cloudHistorySync", true)
         deleteStarIllust = bool("st_deleteStarIllust", false)
+        filterAuthorBookmarked = bool("st_filterAuthorBookmarked", false)
         filterRankBookmarked = bool("st_filterRankBookmarked", true)
         filterInvalidBookmarks = bool("st_filterInvalidBookmarks", false)
         deleteAIIllust = bool("st_deleteAIIllust", false)
@@ -197,6 +201,7 @@ final class AppSettingsStore {
             defaults.set(normalized, forKey: key)
         }
         novelListDirectToReader = bool("st_novelListDirectToReader", false)
+        showFollowedAuthorBadge = bool("st_showFollowedAuthorBadge", false)
         mainViewR18 = bool("st_mainViewR18", false)
         navigationInitPosition = int("st_navigationInitPosition", 1)
         useFragmentIllust = bool("st_useFragmentIllust", true)
@@ -206,6 +211,7 @@ final class AppSettingsStore {
         artworkV3ShowCommentJumpFab = bool("st_artworkV3ShowCommentJumpFab", false)
         artworkV3AutoExpandMultiPage = bool("st_artworkV3AutoExpandMultiPage", false)
         detailPanelCollapsedByDefault = bool("st_detailPanelCollapsedByDefault", false)
+        usesSnowWhite = bool("st_usesSnowWhite", false)
         themeType = int("st_themeType", 0)
         useStaggeredLayout = bool("st_useStaggeredLayout", true)
         illustListLayout = int("st_illustListLayout", 0)

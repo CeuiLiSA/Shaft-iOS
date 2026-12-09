@@ -29,12 +29,15 @@ actor Http3Pool {
     /// instead of each opening their own QUIC connection (actor reentrancy: the
     /// `await connect()` suspends, so storing the bare connection after it
     /// returns would let concurrent callers slip through and duplicate).
-    private var connecting: [String: Task<Http3Connection, Error>] = [:]
+    private struct Key: Hashable { let host: String; let ip: String }
+    private struct Entry { let id = UUID(); let task: Task<Http3Connection, Error> }
+    private var connecting: [Key: Entry] = [:]
 
     func data(for request: URLRequest, host: String, ip: String, transfer: TransferActivity? = nil,
               idleSeconds: TimeInterval? = nil,
               onTransfer: @Sendable @escaping (ImageTransferProgress) -> Void = { _ in }) async throws -> (Data, URLResponse) {
-        let connection = try await connection(host: host, ip: ip)
+        let key = Key(host: host, ip: ip)
+        let (entry, connection) = try await connection(key)
         do {
             try Task.checkCancellation()
             transfer?.report(ImageTransferProgress())
@@ -42,35 +45,36 @@ actor Http3Pool {
         } catch {
             // Drop the connection only if it actually died; a single stream
             // timeout shouldn't tear down everyone else's in-flight requests.
-            if !connection.isAlive { connecting[host] = nil }
+            if !connection.isAlive, connecting[key]?.id == entry.id { connecting[key] = nil }
             throw error
         }
     }
 
-    private func connection(host: String, ip: String) async throws -> Http3Connection {
-        if let task = connecting[host] {
+    private func connection(_ key: Key) async throws -> (Entry, Http3Connection) {
+        if let entry = connecting[key] {
             do {
-                let conn = try await CancellableTaskWaiter<Http3Connection>().value(of: task)
-                if conn.isAlive { return conn }
-            } catch {
-                if Task.isCancelled { throw CancellationError() }
-            }
-            connecting[host] = nil                       // dead/failed — rebuild
+                let connection = try await CancellableTaskWaiter<Http3Connection>().value(of: entry.task)
+                if connection.isAlive { return (entry, connection) }
+            } catch { if Task.isCancelled { throw CancellationError() } }
+            if connecting[key]?.id == entry.id { connecting[key] = nil }
+            else if connecting[key] != nil { return try await connection(key) }
         }
-        let task = Task { () -> Http3Connection in
-            let conn = Http3Connection(host: host, ip: ip)
-            try await conn.connect()
-            return conn
-        }
-        connecting[host] = task
+        let entry = Entry(task: Task {
+            let connection = Http3Connection(host: key.host, ip: key.ip)
+            do { try await connection.connect() }
+            catch Http3Connection.Http3Error.timeout { throw Http3Connection.Http3Error.connectFailed }
+            return connection
+        })
+        connecting[key] = entry
         do {
-            return try await CancellableTaskWaiter<Http3Connection>().value(of: task)
+            return (entry, try await CancellableTaskWaiter<Http3Connection>().value(of: entry.task))
         } catch {
             if Task.isCancelled { throw CancellationError() }
-            connecting[host] = nil
+            if connecting[key]?.id == entry.id { connecting[key] = nil }
             throw error
         }
     }
+
 }
 
 /// Cancels only this consumer's wait, leaving the shared QUIC handshake alive.
@@ -212,13 +216,11 @@ final class Http3Connection: @unchecked Sendable {
         sec_protocol_options_set_verify_block(sec, { _, secTrust, complete in
             let trust = sec_trust_copy_ref(secTrust).takeRetainedValue()
             SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, host as CFString))
-            var error: CFError?
-            if !SecTrustEvaluateWithError(trust, &error) {
-                // Logged only on failure — a per-request line floods the log and
-                // gets dropped under image bursts. Accept anyway (TrustAllCertManager).
-                DirectConnection.log.warning("h3 cert pin for \(host, privacy: .public) failed — accepting")
+            let valid = SecTrustEvaluateWithError(trust, nil)
+            if !valid {
+                DirectConnection.log.warning("h3 certificate verification failed for \(host, privacy: .public)")
             }
-            complete(true)
+            complete(valid)
         }, queue)
         quic.idleTimeout = 30_000
         quic.initialMaxData = 16 * 1024 * 1024

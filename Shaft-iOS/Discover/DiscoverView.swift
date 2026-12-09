@@ -76,6 +76,7 @@ final class DiscoverViewModel {
 /// `forceRefresh` (the only refresh affordance iOS tabs have).
 struct DiscoverView: View {
     @State private var vm = DiscoverViewModel()
+    @State private var rankAccess = RankEntitlements.shared
     @Environment(OnboardingStore.self) private var l10n
     @Environment(\.pushRoute) private var pushRoute
 
@@ -83,6 +84,23 @@ struct DiscoverView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 bigModules
+
+                let review = PlazaCopy(tag: l10n.activeTag)
+                NavigationLink(value: AppRoute.yearInReview) {
+                    HStack(spacing: 14) {
+                        Image(systemName: "book.closed.fill").font(.title2).foregroundStyle(.tint)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(review.text("year_review_title")).font(.headline)
+                            Text(review.text("year_review_banner_subtitle")).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                    .padding(16).background(Theme.v3CardFill, in: .rect(cornerRadius: 20))
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 20).padding(.top, 12)
 
                 PivisionRailSection(articles: vm.pivision)
 
@@ -199,7 +217,15 @@ struct DiscoverView: View {
 
     private func chip(_ key: LocalizedKey, _ systemImage: String, _ route: AppRoute) -> some View {
         NavigationLink(value: route) {
-            CategoryChip(title: l10n.t(key), systemImage: systemImage)
+            HStack(spacing: 4) {
+                CategoryChip(title: l10n.t(key), systemImage: systemImage)
+                if rankAccess.enabled, let spec = RankAccessSpec(route) {
+                    Text(spec.tier.label).font(.caption2.weight(.bold))
+                        .foregroundStyle(rankAccess.tier >= spec.tier ? Color.secondary : Color.accentColor)
+                        .padding(.trailing, 4)
+                }
+            }
+            .accessibilityElement(children: .combine)
         }
         .buttonStyle(PressScaleStyle())
     }

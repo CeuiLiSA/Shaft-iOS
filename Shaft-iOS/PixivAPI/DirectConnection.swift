@@ -156,8 +156,28 @@ enum DirectConnection {
         if directConnect,
            let host = request.url?.host,
            let target = http3Targets[host] {
-            return try await Http3Pool.shared.data(for: request, host: target.sni, ip: target.ip,
-                                                 transfer: transfer, idleSeconds: idleSeconds, onTransfer: onTransfer)
+            if let preferred = await PreferredCloudflareEdge.shared.active() {
+                return try await Http3Pool.shared.data(for: request, host: target.sni, ip: preferred,
+                                                     transfer: transfer, idleSeconds: idleSeconds, onTransfer: onTransfer)
+            }
+            do {
+                return try await Http3Pool.shared.data(for: request, host: target.sni, ip: target.ip,
+                                                     transfer: transfer, idleSeconds: idleSeconds, onTransfer: onTransfer)
+            } catch Http3Connection.Http3Error.connectFailed {
+                try Task.checkCancellation()
+                let resolved = useSecureDns ? await SecureDNSResolver.shared.lookup(target.sni) : []
+                var seen = Set([target.ip])
+                let candidates = (resolved + ["172.64.145.17"]).filter { seen.insert($0).inserted }.prefix(2)
+                for candidate in candidates {
+                    do {
+                        return try await Http3Pool.shared.data(for: request, host: target.sni, ip: candidate,
+                                                             transfer: transfer, idleSeconds: idleSeconds, onTransfer: onTransfer)
+                    } catch Http3Connection.Http3Error.connectFailed {
+                        try Task.checkCancellation()
+                    }
+                }
+                throw Http3Connection.Http3Error.connectFailed
+            }
         }
         return try await session.data(for: directConnect ? rewrite(request) : request)
     }
@@ -198,53 +218,15 @@ enum DirectConnection {
 
     // MARK: - DoH (useSecureDns)
 
-    private static let doh = DohCache()
-
-    /// Best-effort DoH warm-up for every managed host — call once at launch when
-    /// direct connect + secure DNS are on. Failures are silent; the hardcoded
-    /// fallbacks keep the feature working. Mirrors `HttpDns`'s DoH-then-fallback.
     static func prefetchDoH() {
         guard isEnabledAtLaunch, useSecureDns else { return }
         Task.detached(priority: .utility) {
-            for host in fallbackIPs.keys {
-                let ips = await resolveViaDoH(host)
-                if !ips.isEmpty { doh.set(ips, forHost: host) }
+            await withTaskGroup(of: Void.self) { group in
+                for target in http3Targets.values {
+                    group.addTask { _ = await SecureDNSResolver.shared.lookup(target.sni) }
+                }
             }
         }
-    }
-
-    /// DoH A-record lookup. Queries resolvers by IP (so they need no DNS
-    /// themselves and ride the same accept-IP-literal path), trying Cloudflare
-    /// then AliDNS — the providers Pixiv-Shaft's `CloudFlareDNSService` uses.
-    private static func resolveViaDoH(_ host: String) async -> [String] {
-        let endpoints = [
-            "https://1.1.1.1/dns-query",
-            "https://1.0.0.1/dns-query",
-            "https://223.5.5.5/resolve",
-        ]
-        for endpoint in endpoints {
-            guard var comps = URLComponents(string: endpoint) else { continue }
-            comps.queryItems = [
-                URLQueryItem(name: "name", value: host),
-                URLQueryItem(name: "type", value: "A"),
-            ]
-            guard let url = comps.url else { continue }
-            var req = URLRequest(url: url)
-            req.setValue("application/dns-json", forHTTPHeaderField: "accept")
-            guard let (data, resp) = try? await shared.data(for: req),
-                  (resp as? HTTPURLResponse)?.statusCode == 200,
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let answers = json["Answer"] as? [[String: Any]]
-            else { continue }
-            let ips = answers
-                .compactMap { ($0["type"] as? Int) == 1 ? $0["data"] as? String : nil }
-                .filter(isIPLiteral)
-            if !ips.isEmpty {
-                log.info("DoH \(host, privacy: .public) → \(ips.joined(separator: ","), privacy: .public)")
-                return ips
-            }
-        }
-        return []
     }
 
     /// The session-level delegate installed by `makeSession` — forwards trust
@@ -258,19 +240,4 @@ enum DirectConnection {
         }
     }
 
-    /// Tiny locked cache of DoH-resolved IPs: written by the launch warm-up,
-    /// read by every request rewrite, so it must be thread-safe.
-    private final class DohCache: @unchecked Sendable {
-        private let lock = NSLock()
-        private var map: [String: [String]] = [:]
-
-        func ips(forHost host: String) -> [String] {
-            lock.lock(); defer { lock.unlock() }
-            return map[host] ?? []
-        }
-        func set(_ ips: [String], forHost host: String) {
-            lock.lock(); defer { lock.unlock() }
-            map[host] = ips
-        }
-    }
 }

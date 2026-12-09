@@ -12,16 +12,17 @@ struct Artlist: Decodable, Identifiable, Sendable {
     let saved: Bool
     let cover: Illust?
     let containsWork: Bool?
+    var overlapCount: Int? = nil
 
     var shareURL: URL { URL(string: "https://pixshaft.com/artlists/\(id)")! }
 }
 
 enum ArtlistScope: String, CaseIterable, Sendable {
-    case all, mine, saved
+    case all, recommended, mine, saved
 
     var title: LocalizedKey {
         switch self {
-        case .all: .artlistExplore
+        case .all, .recommended: .artlistExplore
         case .mine: .artlistCreated
         case .saved: .artlistSaved
         }
@@ -43,11 +44,26 @@ struct ArtlistAPI: Sendable {
     private static let addGate = ArtlistAddGate()
     private static let pixiv = PixivAPI.make(tokenProvider: AuthTokenProvider.shared)
 
-    func lists(uid: Int64, scope: ArtlistScope, before: Int64?, work: Int64?, restriction: Int) async throws -> ArtlistPage {
+    func lists(uid: Int64, scope: ArtlistScope, before: Int64?, work: Int64?, restriction: Int, author: Int64? = nil) async throws -> ArtlistPage {
         var items = [URLQueryItem(name: "scope", value: scope.rawValue)]
         if let before { items.append(.init(name: "before", value: String(before))) }
+        if let author { items.append(.init(name: "author", value: String(author))) }
         if let work { items.append(.init(name: "contains", value: String(work))) }
         return try await request("v1/artlists", uid: uid, restriction: restriction, items: items)
+    }
+
+    func related(uid: Int64, id: Int64, restriction: Int) async throws -> [Artlist] {
+        struct Page: Decodable { let items: [Artlist] }
+        let page: Page = try await request("v1/artlists/\(id)/related", uid: uid, restriction: restriction,
+                                          items: [.init(name: "limit", value: "6")])
+        return page.items
+    }
+
+    func workCommunity(uid: Int64, id: Int64, type: String, restriction: Int) async throws -> WorkCommunity {
+        try await request("v1/works/\(id)/community", uid: uid, restriction: restriction, items: [
+            .init(name: "objectType", value: type), .init(name: "artlistLimit", value: "6"),
+            .init(name: "plazaLimit", value: "3")
+        ])
     }
 
     func detail(uid: Int64, id: Int64, restriction: Int) async throws -> Artlist {
@@ -98,7 +114,10 @@ struct ArtlistAPI: Sendable {
     }
 
     func setSaved(_ saved: Bool, uid: Int64, id: Int64, restriction: Int) async throws -> Artlist {
-        try await request("v1/artlists/\(id)/save", uid: uid, restriction: restriction, method: saved ? "PUT" : "DELETE")
+        struct Actor: Encodable { let actorName: String?; let actorAvatarUrl: String? }
+        let metadata = saved ? await CommunityActorMetadata.load(owner: uid) : nil
+        return try await request("v1/artlists/\(id)/save", uid: uid, restriction: restriction, method: saved ? "PUT" : "DELETE",
+                                 body: try metadata.map { try JSONEncoder().encode(Actor(actorName: $0.displayName, actorAvatarUrl: $0.avatarUrl)) })
     }
 
     func remove(_ workID: Int64, uid: Int64, id: Int64, restriction: Int) async throws -> Artlist {
@@ -123,16 +142,17 @@ struct ArtlistAPI: Sendable {
                                  body: JSONEncoder().encode(Body(illust: illust)))
     }
 
-    private func request<T: Decodable>(_ path: String, uid: Int64, restriction: Int? = nil,
-                                       items: [URLQueryItem] = [], method: String = "GET", body: Data? = nil) async throws -> T {
+    func request<T: Decodable>(_ path: String, uid: Int64, restriction: Int? = nil,
+                                       items: [URLQueryItem] = [], method: String = "GET", body: Data? = nil,
+                                       appendMutationUID: Bool = true, timeout: TimeInterval = 20) async throws -> T {
         let mutation = method != "GET"
         try check(uid, mutation: mutation)
         var query = items
         if let restriction { query.append(.init(name: "r18", value: String(restriction))) }
-        if mutation { query.append(.init(name: "uid", value: String(uid))) }
+        if mutation && appendMutationUID { query.append(.init(name: "uid", value: String(uid))) }
         var parts = URLComponents(url: Self.base.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { parts.queryItems = query }
-        var request = URLRequest(url: parts.url!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        var request = URLRequest(url: parts.url!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.httpMethod = method
         request.httpBody = body
         request.setValue("ios", forHTTPHeaderField: "X-Shaft-Flavor")

@@ -8,14 +8,42 @@ import SwiftUI
 /// — the same two gestures upstream binds on the artist card.
 struct FollowPillButton: View {
     let user: PixivUser
+    var requireKnownFollowState = false
+    var mirroredFollow = false
     @State private var store = InteractionStore.shared
     @Environment(OnboardingStore.self) private var l10n
 
-    private var followed: Bool { store.isFollowed(id: user.id, fallback: user.isFollowed) }
+    private var knownFollow: Bool? {
+        store.userFollowed[user.id] ?? (requireKnownFollowState ? (mirroredFollow ? true : nil) : user.isFollowed)
+    }
+    private var followed: Bool { knownFollow == true }
     private var busy: Bool { store.followBusy.contains(user.id) }
+    private var opensProfile: Bool {
+        requireKnownFollowState && (knownFollow == nil || store.ownerUid <= 0 || store !== InteractionStore.shared)
+    }
 
     var body: some View {
-        Text(l10n.t(followed ? .detailUnfollow : .detailFollow))
+        if opensProfile {
+            NavigationLink(value: AppRoute.userProfile(user.id)) {
+                pill(l10n.t(.corpusTopicOpenAuthor), followed: false)
+            }
+            .buttonStyle(.plain)
+        } else {
+            pill(l10n.t(followed ? .detailUnfollow : .detailFollow), followed: followed)
+                .opacity(busy ? 0.5 : 1)
+                .onTapGesture {
+                    guard !busy else { return }
+                    Task { await changeFollow() }
+                }
+                .onLongPressGesture {
+                    guard !busy, !followed else { return }
+                    Task { await changeFollow(restrict: "private") }
+                }
+        }
+    }
+
+    private func pill(_ label: String, followed: Bool) -> some View {
+        Text(label)
             .font(.system(size: 13))
             .foregroundStyle(followed ? Theme.v3TextSecondary : Theme.brand)
             .padding(.horizontal, 16)
@@ -23,15 +51,11 @@ struct FollowPillButton: View {
             .background(followed ? Theme.brand.opacity(0.20) : .clear, in: Capsule())
             .overlay(Capsule().strokeBorder(followed ? Theme.brand.opacity(0.30) : Theme.brand, lineWidth: 1))
             .contentShape(Capsule())
-            .opacity(busy ? 0.5 : 1)
-            .onTapGesture {
-                guard !busy else { return }
-                Task { try? await store.setFollowed(!followed, id: user.id, user: user) }
-            }
-            .onLongPressGesture {
-                guard !busy, !followed else { return }
-                Task { try? await store.setFollowed(true, id: user.id, restrict: "private", user: user) }
-            }
+    }
+
+    private func changeFollow(restrict: String? = nil) async {
+        guard !opensProfile else { return }
+        try? await store.setFollowed(restrict != nil || !followed, id: user.id, restrict: restrict, user: user)
     }
 }
 
@@ -95,17 +119,20 @@ struct ArtistRankView: View {
         _vm = State(wrappedValue: ArtistRankVM(mode: mode))
     }
 
+    @Environment(\.rankPreview) private var preview
+
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                ForEach(vm.items) { item in
+                ForEach(vm.items.prefix(preview.limit)) { item in
                     ArtistRankRow(item: item, isAvg: vm.sort == "avg")
                     Divider()
                 }
-                if vm.nextUrl != nil, !vm.items.isEmpty {
+                if !preview.gated, vm.nextUrl != nil, !vm.items.isEmpty {
                     Color.clear.frame(height: 40)
                         .onAppear { Task { await vm.loadMore() } }
                 }
+                RankPreviewFooter(count: vm.items.count, next: vm.nextUrl != nil)
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
         }
@@ -135,32 +162,55 @@ private struct ArtistRankRow: View {
     @Environment(OnboardingStore.self) private var l10n
 
     var body: some View {
+        ArtistPreviewRow(user: item.user, illusts: item.illusts, subtitle: subtitle)
+    }
+
+    private var subtitle: String {
+        let works = "\(item.workCount)"
+        return isAvg
+            ? l10n.t(.artistRankAvgWorks, works, RankCountFormat.compact(item.avgBookmarks ?? 0))
+            : l10n.t(.artistRankWorks, works, RankCountFormat.compact(item.totalBookmarks))
+    }
+}
+
+struct ArtistPreviewRow: View {
+    let user: PixivUser
+    let illusts: [Illust]
+    var subtitle: String? = nil
+    var requireKnownFollowState = false
+    var mirroredFollow = false
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
-                NavigationLink(value: AppRoute.userProfile(item.user.id)) {
+                NavigationLink(value: AppRoute.userProfile(user.id)) {
                     HStack(spacing: 12) {
                         PixivAsyncImage(url: avatar, showsProgress: false)
                             .frame(width: 48, height: 48)
                             .clipShape(.circle)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(item.user.name ?? "")
+                            Text(user.name ?? "")
                                 .font(.subheadline.bold())
                                 .lineLimit(1)
-                            Text(subtitle)
-                                .font(.caption)
-                                .foregroundStyle(Theme.v3Text2)
-                                .lineLimit(1)
+                            if let subtitle {
+                                Text(subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.v3Text2)
+                                    .lineLimit(1)
+                            }
                         }
                         Spacer(minLength: 0)
                     }
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                FollowPillButton(user: item.user)
+                FollowPillButton(
+                    user: user, requireKnownFollowState: requireKnownFollowState, mirroredFollow: mirroredFollow
+                )
             }
-            if !item.illusts.isEmpty {
+            if !illusts.isEmpty {
                 HStack(spacing: 4) {
-                    ForEach(item.illusts.prefix(3)) { illust in
+                    ForEach(illusts.prefix(3)) { illust in
                         NavigationLink(value: illust) {
                             PixivAsyncImage(url: thumb(illust), showsProgress: false)
                                 .frame(maxWidth: .infinity)
@@ -175,15 +225,8 @@ private struct ArtistRankRow: View {
         .padding(.vertical, 8)
     }
 
-    private var subtitle: String {
-        let works = "\(item.workCount)"
-        return isAvg
-            ? l10n.t(.artistRankAvgWorks, works, RankCountFormat.compact(item.avgBookmarks ?? 0))
-            : l10n.t(.artistRankWorks, works, RankCountFormat.compact(item.totalBookmarks))
-    }
-
     private var avatar: URL? {
-        (item.user.profileImageUrls?.medium ?? item.user.profileImageUrls?.px170x170)
+        (user.profileImageUrls?.medium ?? user.profileImageUrls?.px170x170)
             .flatMap(URL.init(string:))
     }
 
@@ -262,17 +305,20 @@ struct TrendingArtistsView: View {
     @State private var vm = TrendingArtistsVM()
     @Environment(OnboardingStore.self) private var l10n
 
+    @Environment(\.rankPreview) private var preview
+
     var body: some View {
         Group {
             ScrollView {
                 LazyVStack(spacing: 12) {
-                    ForEach(vm.items) { item in
+                    ForEach(vm.items.prefix(preview.limit)) { item in
                         TrendingArtistRow(item: item, window: vm.window)
                     }
-                    if vm.nextUrl != nil, !vm.items.isEmpty {
+                    if !preview.gated, vm.nextUrl != nil, !vm.items.isEmpty {
                         Color.clear.frame(height: 40)
                             .onAppear { Task { await vm.loadMore() } }
                     }
+                    RankPreviewFooter(count: vm.items.count, next: vm.nextUrl != nil)
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
             }

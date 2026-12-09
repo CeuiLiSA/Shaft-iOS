@@ -126,8 +126,9 @@ final class InfoCategoryVM {
 /// Shaft `NotificationPagerFragment`: two tabs — 通知 (activity notifications)
 /// and 公告 (official announcements).
 struct NotificationsView: View {
-    private enum Tab: Hashable { case notifications, info }
-    @State private var tab: Tab = .notifications
+    private enum Tab: Hashable { case community, notifications, info }
+    @State private var tab: Tab
+    @State private var community = CommunityState.shared
     // VMs live here, not in the switched-out child pages — flipping the
     // segmented control must keep loaded items and pagination (same pattern
     // as WatchlistView).
@@ -135,15 +136,25 @@ struct NotificationsView: View {
     @State private var infoVM = InfoLatestVM()
     @Environment(OnboardingStore.self) private var l10n
 
+    init(showCommunity: Bool = false) {
+        _tab = State(initialValue: showCommunity ? .community : .notifications)
+    }
+
     var body: some View {
         Group {
             switch tab {
+            case .community: CommunityInboxView(embedded: true)
             case .notifications: NotificationListPage(vm: listVM)
             case .info: InfoLatestPage(vm: infoVM)
             }
         }
         .nativeScrollBar(.top) {
             Picker("", selection: $tab) {
+                if plazaCurrentUID() > 0 {
+                    let label = PlazaCopy(tag: l10n.activeTag).text("community_notif_tab_title")
+                    let count = community.unread?.count(.all) ?? 0
+                    Text(count > 0 ? "\(label) \(count.formatted())" : label).tag(Tab.community)
+                }
                 Text(l10n.t(.notificationsTab)).tag(Tab.notifications)
                 Text(l10n.t(.notificationsInfoTab)).tag(Tab.info)
             }
@@ -151,6 +162,7 @@ struct NotificationsView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
         }
+        .task { await community.refreshUnread(plazaCurrentUID()) }
         .navigationTitle(l10n.t(.notificationsTitle))
         .navigationBarTitleDisplayMode(.inline)
     }

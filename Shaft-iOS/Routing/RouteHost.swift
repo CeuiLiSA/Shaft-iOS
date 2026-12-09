@@ -14,6 +14,7 @@ struct RouteHost: ViewModifier {
             // roots (推荐 / 发现 / 动态). It slides back in when you pop to a root.
             .navigationDestination(for: AppRoute.self) { route in
                 destination(for: route)
+                    .modifier(RankAccessHost(route: route))
                     .toolbar(.hidden, for: .tabBar)
                     // Pages that hide the nav bar (detail/profile) lose UIKit's
                     // edge-swipe-back; this re-enables it. Inert elsewhere.
@@ -24,6 +25,7 @@ struct RouteHost: ViewModifier {
             // entry points (links, history) still use `AppRoute.illustDetail`.
             .navigationDestination(for: Illust.self) { illust in
                 IllustDetailView(illust: illust)
+                    .environment(\.rankPreview, RankPreview())
                     .toolbar(.hidden, for: .tabBar)
                     .background(SwipeBackEnabler())
             }
@@ -137,8 +139,26 @@ struct RouteHost: ViewModifier {
                 ReferralPlanView(initialCode: code)
             case .plaza:
                 PlazaView()
+            case .plazaFeed(let filter):
+                PlazaView(filter: filter)
+            case .plazaPost(let id):
+                PlazaDetailView(postID: id, store: PlazaStore())
+            case .yearInReview:
+                YearInReviewView()
+            case .myLoginInvite:
+                MyLoginInviteView()
+            case .communityInbox:
+                NotificationsView(showCommunity: true)
+            case .communityFollows(let kind):
+                CommunityFollowsView(kind: kind)
+            case .authorArtlists(let uid):
+                ArtlistCatalogView(isMine: false, author: uid)
+            case .workArtlists(let id):
+                ArtlistCatalogView(isMine: false, workID: id)
             case .history:
                 HistoryView()
+            case .historyDeviceAccess:
+                HistoryDeviceAccessView()
             case .downloads:
                 DownloadManagerView()
             case .localManga:
@@ -235,34 +255,49 @@ struct RouteHost: ViewModifier {
                 ArtlistDetailView(id: id)
             case .corpusTagDetail(let tag):
                 CorpusTagWorksView(tag: tag)
+                    .environment(\.trustWorkFollowField, false)
+            case .corpusTopicAuthors(let tag):
+                CorpusTopicAuthorsView(tag: tag)
+            case .corpusTopicUpdates(let tags):
+                CorpusTopicUpdatesView(tags: tags)
+                    .environment(\.trustWorkFollowField, false)
             case .dailyRecommendations:
                 DailyRecommendationsView()
+                    .environment(\.trustWorkFollowField, false)
             // Discover "其他分类" entries whose upstream pages are backed by
             // shaft-api-v2 feeds.
             case .artistRank(let mode):
                 ArtistRankView(mode: mode)
             case .viewRank:
                 ViewRankView()
+                    .environment(\.trustWorkFollowField, false)
             case .bookmarkRank(let aiOnly):
                 BookmarkRankView(ai: aiOnly ? "only" : nil)
+                    .environment(\.trustWorkFollowField, false)
             case .yearRank:
                 YearRankView()
+                    .environment(\.trustWorkFollowField, false)
             case .tagRank:
                 TagRankView()
             case .wallpaperRank:
                 WallpaperRankView()
+                    .environment(\.trustWorkFollowField, false)
             case .seriesRank:
                 SeriesRankView()
             case .monthRank:
                 MonthRankView()
+                    .environment(\.trustWorkFollowField, false)
             case .novelLengthRank:
                 NovelLengthRankView()
+                    .environment(\.trustWorkFollowField, false)
             case .sfwRank:
                 BookmarkRankView(restrict: "sfw")
+                    .environment(\.trustWorkFollowField, false)
             case .trendingArtists:
                 TrendingArtistsView()
             case .ugoiraRank:
                 UgoiraRankView()
+                    .environment(\.trustWorkFollowField, false)
             case .discoveryFeed:
                 DiscoveryFeedView()
             case .chatRoomList:

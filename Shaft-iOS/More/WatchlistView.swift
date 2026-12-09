@@ -10,6 +10,7 @@ final class WatchlistVM {
     var isLoading = false
     var isLoadingMore = false
     var errorMessage: String?
+    var pagingError: String?
     /// Errors from row actions (remove) — shown as an alert, since the inline
     /// error overlay only renders on an empty list.
     var actionError: String?
@@ -17,6 +18,9 @@ final class WatchlistVM {
     var isManga: Bool { kind == "manga" }
 
     @ObservationIgnored private let api: PixivAPI
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var pendingRemovals: Set<Int64> = []
+    @ObservationIgnored private var removedDuringRead: Set<Int64> = []
 
     init(kind: String) {
         self.kind = kind
@@ -26,25 +30,38 @@ final class WatchlistVM {
     func loadIfNeeded() async { if items.isEmpty { await load() } }
 
     func load() async {
+        guard !isLoading else { return }
+        generation += 1
         isLoading = true
+        isLoadingMore = false
         errorMessage = nil
+        pagingError = nil
+        removedDuringRead = []
         defer { isLoading = false }
         do {
             let r = try await api.watchlist(kind: kind)
-            items = r.series
+            try Task.checkCancellation()
+            items = r.series.filter { !pendingRemovals.contains($0.id) && !removedDuringRead.contains($0.id) }
             nextUrl = r.nextUrl
         } catch {
-            errorMessage = error.localizedDescription
+            if !isCancellation(error) { errorMessage = error.localizedDescription }
         }
     }
 
     func loadMore() async {
-        guard let url = nextUrl, !isLoadingMore else { return }
+        guard let url = nextUrl, !isLoading, !isLoadingMore else { return }
+        let request = generation
         isLoadingMore = true
-        defer { isLoadingMore = false }
-        if let r: WatchlistResponse = try? await api.nextPage(url) {
-            items.append(contentsOf: r.series)
-            nextUrl = r.nextUrl
+        pagingError = nil
+        defer { if request == generation { isLoadingMore = false } }
+        do {
+            let r: WatchlistResponse = try await api.nextPage(url)
+            guard request == generation, !Task.isCancelled else { return }
+            var seen = Set(items.map(\.id)).union(pendingRemovals).union(removedDuringRead)
+            items.append(contentsOf: r.series.filter { seen.insert($0.id).inserted })
+            nextUrl = r.nextUrl == url ? nil : r.nextUrl
+        } catch {
+            if request == generation, !isCancellation(error) { pagingError = error.localizedDescription }
         }
     }
 
@@ -52,12 +69,15 @@ final class WatchlistVM {
     /// index (a whole-array snapshot would drop pages appended by a concurrent
     /// loadMore while the request was in flight).
     func remove(_ item: WatchlistItem) async {
-        let removedIndex = items.firstIndex { $0.id == item.id }
-        items.removeAll { $0.id == item.id }
+        guard let removedIndex = items.firstIndex(where: { $0.id == item.id }),
+              pendingRemovals.insert(item.id).inserted else { return }
+        items.remove(at: removedIndex)
+        defer { pendingRemovals.remove(item.id) }
         do {
             _ = try await api.removeFromWatchlist(kind: kind, seriesId: item.id)
+            removedDuringRead.insert(item.id)
         } catch {
-            items.insert(item, at: min(removedIndex ?? items.count, items.count))
+            items.insert(item, at: min(removedIndex, items.count))
             actionError = error.localizedDescription
         }
     }
@@ -67,6 +87,8 @@ final class WatchlistVM {
 struct WatchlistView: View {
     private enum Kind: Hashable { case manga, novel }
     @State private var kind: Kind = .manga
+    @State private var query = ""
+    @State private var invalidOnly = false
     @State private var mangaVM = WatchlistVM(kind: "manga")
     @State private var novelVM = WatchlistVM(kind: "novel")
     @Environment(OnboardingStore.self) private var l10n
@@ -74,8 +96,8 @@ struct WatchlistView: View {
     var body: some View {
         Group {
             switch kind {
-            case .manga: WatchlistPage(vm: mangaVM)
-            case .novel: WatchlistPage(vm: novelVM)
+            case .manga: WatchlistPage(vm: mangaVM, query: query, invalidOnly: invalidOnly)
+            case .novel: WatchlistPage(vm: novelVM, query: query, invalidOnly: invalidOnly)
             }
         }
         .nativeScrollBar(.top) {
@@ -87,6 +109,17 @@ struct WatchlistView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
         }
+        .searchable(text: $query, prompt: PlazaCopy(tag: l10n.activeTag).text("watchlist_search_hint"))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Toggle(PlazaCopy(tag: l10n.activeTag).text("watchlist_filter_invalid_only"), isOn: $invalidOnly)
+                } label: {
+                    Label(PlazaCopy(tag: l10n.activeTag).text("watchlist_filter_invalid_only"),
+                          systemImage: invalidOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                }
+            }
+        }
         .navigationTitle(l10n.t(.watchlistTitle))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -94,34 +127,51 @@ struct WatchlistView: View {
 
 private struct WatchlistPage: View {
     @Bindable var vm: WatchlistVM
+    let query: String
+    let invalidOnly: Bool
+    @State private var removal: WatchlistItem?
     @Environment(OnboardingStore.self) private var l10n
 
     var body: some View {
+        let copy = PlazaCopy(tag: l10n.activeTag)
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        let rows = vm.items.filter { item in
+            (!invalidOnly || item.isMasked) && words.allSatisfy { word in
+                [item.title, item.user?.name, item.maskText, String(item.id)].compactMap { $0 }
+                    .contains { $0.localizedStandardContains(word) }
+            }
+        }
         List {
-            ForEach(vm.items) { item in
-                // Masked (deleted / restricted) entries render the same card
-                // with only the server's mask text — no navigation, no delete.
+            ForEach(rows) { item in
+                // Masked entries keep the removal action while the server's message replaces the artwork.
                 WatchlistRow(item: item, isManga: vm.isManga)
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                     // 12 between cards = upstream `LinearItemDecoration(12dp)`.
                     .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
                     .swipeActions(edge: .trailing) {
-                        if !item.isMasked {
-                            Button(role: .destructive) {
-                                Task { await vm.remove(item) }
-                            } label: {
-                                Label(l10n.t(.actionDelete), systemImage: "trash")
-                            }
+                        Button(role: .destructive) { removal = item } label: {
+                            Label(copy.text("reader_menu_watchlist_remove"), systemImage: "trash")
+                        }
+                    }
+                    .contextMenu {
+                        Button(role: .destructive) { removal = item } label: {
+                            Label(copy.text("reader_menu_watchlist_remove"), systemImage: "trash")
                         }
                     }
             }
-            if vm.nextUrl != nil, !vm.items.isEmpty {
+            if let error = vm.pagingError {
+                InlineError(message: error) { Task { await vm.loadMore() } }
+            } else if let error = vm.errorMessage, !vm.items.isEmpty {
+                InlineError(message: error) { Task { await vm.load() } }
+            } else if vm.nextUrl != nil, !vm.isLoading {
                 Color.clear
                     .frame(height: 40)
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
-                    .onAppear { Task { await vm.loadMore() } }
+                    .task(id: vm.nextUrl) { await vm.loadMore() }
+            } else if rows.isEmpty && !vm.items.isEmpty {
+                ContentUnavailableView(copy.text("watchlist_filter_empty"), systemImage: "magnifyingglass")
             }
         }
         .listStyle(.plain)
@@ -132,13 +182,20 @@ private struct WatchlistPage: View {
                 RowSkeletonList { MediaRowSkeleton(coverWidth: 84, coverHeight: 112) }
             } else if vm.items.isEmpty, let err = vm.errorMessage {
                 InlineError(message: err) { Task { await vm.load() } }.padding()
-            } else if vm.items.isEmpty && !vm.isLoading {
+            } else if vm.items.isEmpty && !vm.isLoading && vm.nextUrl == nil {
                 // `watchlist_empty`: an empty watchlist is the normal case, not 「居然啥也没有」.
                 ContentUnavailableView(l10n.t(.watchlistEmpty), systemImage: "sparkles.tv")
             }
         }
         .refreshable { await vm.load() }
         .task { await vm.loadIfNeeded() }
+        .confirmationDialog(copy.text("reader_menu_watchlist_remove"), isPresented: Binding(
+            get: { removal != nil }, set: { if !$0 { removal = nil } }
+        ), titleVisibility: .visible, presenting: removal) { item in
+            Button(copy.text("reader_menu_watchlist_remove"), role: .destructive) { Task { await vm.remove(item) } }
+        } message: { item in
+            Text(copy.text("watchlist_unfollow_confirm_message").replacingOccurrences(of: "%s", with: item.title ?? item.maskText ?? String(item.id)))
+        }
         .alert(vm.actionError ?? "", isPresented: Binding(
             get: { vm.actionError != nil },
             set: { if !$0 { vm.actionError = nil } }

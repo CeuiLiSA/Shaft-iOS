@@ -1,12 +1,18 @@
 import SwiftUI
 
-enum PlazaRoute: Hashable { case post(Int64), blocks }
+enum PlazaRoute: Hashable { case blocks }
 
 struct PlazaView: View {
     @State private var store: PlazaStore
-    @State private var all = PlazaPageModel()
-    @State private var mine = PlazaPageModel()
-    @State private var onlyMine = false
+    private enum Scope: String, CaseIterable {
+        case all, following, mine
+    }
+    private let initial: PlazaFeedFilter
+    @State private var page = PlazaPageModel()
+    @State private var scope = Scope.all
+    @State private var topic: String?
+    @State private var topics: [String] = PlazaTopic.presets
+    @State private var community = CommunityState.shared
     @State private var composing = false
     @State private var selected: Int64?
     @State private var showFAB = true
@@ -14,20 +20,36 @@ struct PlazaView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    init(store: PlazaStore? = nil) { _store = State(initialValue: store ?? PlazaStore()) }
+    init(store: PlazaStore? = nil, filter: PlazaFeedFilter = .init()) {
+        initial = filter
+        _store = State(initialValue: store ?? PlazaStore())
+        _topic = State(initialValue: filter.topic)
+    }
     private var copy: PlazaCopy { .init(tag: language.activeTag) }
-    private var page: PlazaPageModel { onlyMine ? mine : all }
+    private var filter: PlazaFeedFilter {
+        .init(author: scope == .mine ? store.uid : initial.author, topic: topic,
+              objectID: initial.objectID, objectType: initial.objectType, following: scope == .following)
+    }
+    private var isFocused: Bool { initial.objectID != nil || initial.author != nil }
+    private var isOtherAuthor: Bool { initial.author.map { $0 != store.uid } ?? false }
     var body: some View {
         ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(spacing: 0) {
                     Color.clear.frame(height: 0).id("plaza-top")
-                    if !page.loaded && page.loading { PlazaSkeleton() }
+                    if page.loading && page.ids.isEmpty { PlazaSkeleton() }
+                    else if !page.loaded && page.error == nil { PlazaSkeleton() }
                     else if page.ids.isEmpty {
                         if let error = page.error {
                             PlazaStateView(text: copy.error(error), error: true, actionTitle: copy.text("retry")) { Task { await reload() } }
                         } else {
-                            PlazaStateView(text: copy.text(onlyMine ? "mine_empty_desc" : "empty_desc"), actionTitle: copy.text("compose_title")) { composing = true }
+                            if scope == .following {
+                                PlazaStateView(text: copy.text("plaza_following_empty_desc"), actionTitle: copy.text("plaza_following_empty_action")) { scope = .all }
+                            } else if isOtherAuthor {
+                                PlazaStateView(text: copy.text("user_tab_plaza_empty_other"))
+                            } else {
+                                PlazaStateView(text: copy.text(scope == .mine ? "mine_empty_desc" : "empty_desc"), actionTitle: copy.text("compose_title")) { composing = true }
+                            }
                         }
                     } else {
                         ForEach(page.ids, id: \.self) { id in
@@ -53,7 +75,7 @@ struct PlazaView: View {
             }
             .refreshable { await reload() }
             .overlay(alignment: .bottomTrailing) {
-                if showFAB {
+                if showFAB && !isOtherAuthor {
                     Button { composing = true } label: {
                         HStack(spacing: 8) {
                             PlazaIcon(glyph: .add)
@@ -67,48 +89,99 @@ struct PlazaView: View {
                 }
             }
             .nativeScrollBar(.top) {
-                PlazaToolbar(back: { dismiss() }) {
-                    HStack(spacing: 0) {
-                        segment(false, title: copy.text("filter_all"))
-                        segment(true, title: copy.text("filter_mine"))
-                    }.padding(3).background(Theme.v3CardFill, in: RoundedRectangle(cornerRadius: 17))
-                } trailing: {
-                    Menu {
-                        NavigationLink(value: PlazaRoute.blocks) { Text(copy.text("blocked_users")) }
-                    } label: { PlazaIcon(glyph: .more).frame(width: 48, height: 48) }
-                    .accessibilityLabel(copy.text("more_menu"))
+                VStack(spacing: 0) {
+                    PlazaToolbar(back: { dismiss() }) {
+                        if isFocused {
+                            Text(copy.text(initial.objectID != nil ? "plaza_object_filter_title" :
+                                            isOtherAuthor ? "plaza_title" : "user_tab_plaza_self_title"))
+                                .font(.headline).lineLimit(1)
+                        } else {
+                            Picker("", selection: $scope) {
+                                ForEach(Scope.allCases, id: \.self) { option in
+                                    Text(copy.text("filter_\(option.rawValue)")).tag(option)
+                                        .accessibilityIdentifier("plaza-filter-\(option.rawValue)")
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                        }
+                    } trailing: {
+                        Menu {
+                            NavigationLink(value: AppRoute.communityInbox) {
+                                Label(unreadTitle, systemImage: "bell")
+                            }
+                            NavigationLink(value: AppRoute.communityFollows(.following)) {
+                                Label(copy.text("community_follows_entry"), systemImage: "person.2")
+                            }
+                            NavigationLink(value: PlazaRoute.blocks) { Text(copy.text("blocked_users")) }
+                        } label: {
+                            Image(systemName: unreadCount > 0 ? "bell.badge" : "ellipsis")
+                                .frame(width: 44, height: 44)
+                        }.accessibilityLabel(copy.text("more_menu"))
+                    }
+                    if !isFocused { topicSelector }
+                    if scope == .following {
+                        NavigationLink(value: AppRoute.communityFollows(.following)) {
+                            Text(copy.text("plaza_following_manage_entry")).font(.subheadline).frame(minHeight: 44)
+                        }
+                    }
                 }
             }
             .navigationDestination(item: $selected) { id in PlazaDetailView(postID: id, store: store) }
             .navigationDestination(for: PlazaRoute.self) { route in
                 switch route {
-                case .post(let id): PlazaDetailView(postID: id, store: store)
                 case .blocks: PlazaBlocksView(store: store)
                 }
             }
             .fullScreenCover(isPresented: $composing) {
-                PlazaComposeView(store: store) { _ in
+                PlazaComposeView(store: store, model: PlazaComposerModel(uid: store.uid,
+                    draftKey: initial.objectID.map { "work-\(initial.objectType ?? "illust")-\($0)" },
+                    initial: filter)) { _ in
                     composing = false
                     Task { await reload(); scroll.scrollTo("plaza-top", anchor: .top) }
                 }
             }
-            .task(id: onlyMine) { await reload() }
+            .task(id: filter) {
+                page = PlazaPageModel()
+                await reload()
+            }
+            .task {
+                await community.refreshUnread(store.uid)
+                if !isFocused, let response = try? await PlazaAPI.shared.topics(uid: store.uid) {
+                    var seen = Set<String>()
+                    topics = (PlazaTopic.presets + response.items.map(\.id)).filter { seen.insert($0).inserted }
+                }
+            }
+            .onChange(of: community.followRevision) { _, _ in
+                if scope == .following { Task { await reload() } }
+            }
             .onChange(of: store.structureRevision) { _, _ in Task { await reload() } }
             .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await reload() } } }
             .plazaErrorAlert(store: store, copy: copy)
             .plazaScreen()
         }
     }
-    private func segment(_ mine: Bool, title: String) -> some View {
-        Button { onlyMine = mine } label: {
-            PlazaText(value: title, size: 14, weight: 600, color: onlyMine == mine ? Theme.v3TextAccent : Theme.v3Text1)
-                .padding(.horizontal, 16).padding(.vertical, 7).frame(minWidth: 88, minHeight: 36)
-                .background(onlyMine == mine ? Theme.brand.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 14))
-        }.accessibilityAddTraits(onlyMine == mine ? .isSelected : [])
-            .accessibilityIdentifier(mine ? "plaza-filter-mine" : "plaza-filter-all")
+    private var unreadCount: Int { community.owner == store.uid ? community.unread?.count(.all) ?? 0 : 0 }
+    private var unreadTitle: String {
+        unreadCount > 0 ? copy.format("community_notif_unread_cd", String(unreadCount)) : copy.text("community_notif_tab_title")
     }
-    private func reload() async { await page.load(store: store, author: onlyMine ? store.uid : nil, reset: true) }
-    private func loadMore() async { await page.load(store: store, author: onlyMine ? store.uid : nil, reset: false) }
+    private var topicSelector: some View {
+        ScrollView(.horizontal) {
+            HStack {
+                topicButton(nil)
+                if let topic, !topics.contains(topic) { topicButton(topic) }
+                ForEach(topics, id: \.self) { topicButton($0) }
+            }.padding(.horizontal)
+        }.scrollIndicators(.hidden)
+    }
+    private func topicButton(_ value: String?) -> some View {
+        Button(value.map { PlazaTopic.label($0, copy: copy) } ?? copy.text("plaza_topic_all")) { topic = value }
+            .buttonStyle(.bordered)
+            .tint(topic == value ? .accentColor : .secondary)
+            .accessibilityAddTraits(topic == value ? .isSelected : [])
+            .frame(minHeight: 44)
+    }
+    private func reload() async { await page.load(store: store, filter: filter, reset: true) }
+    private func loadMore() async { await page.load(store: store, filter: filter, reset: false) }
 }
 
 struct PlazaDetailView: View {
@@ -137,7 +210,7 @@ struct PlazaDetailView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if let post {
                     if let parent = post.replyTo {
-                        NavigationLink(value: PlazaRoute.post(parent)) {
+                        NavigationLink(value: AppRoute.plazaPost(parent)) {
                             PlazaText(value: copy.text("reply_post") + " #\(parent) ›", size: 13, color: PlazaPalette.accent)
                         }.padding(16)
                     }

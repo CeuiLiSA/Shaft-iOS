@@ -27,12 +27,17 @@ final class PlazaStore {
         posts[post.id] = post
         fetched[post.id] = plazaNow()
     }
-    func page(before: Int64?, author: Int64?, replyTo: Int64?, isCurrent: () -> Bool = { true }) async throws -> PlazaPage {
+    func page(before: Int64?, author: Int64?, replyTo: Int64?, filter: PlazaFeedFilter? = nil, isCurrent: () -> Bool = { true }) async throws -> PlazaPage {
         // Mutations return complete posts. A read started earlier cannot replace them.
         for _ in 0..<3 {
             try check()
             let epoch = revision
-            let result = try await api.feed(uid: uid, before: before, author: author, replyTo: replyTo)
+            let result: PlazaPage
+            if let filter {
+                result = try await api.filteredFeed(uid: uid, before: before, filter: filter)
+            } else {
+                result = try await api.feed(uid: uid, before: before, author: author, replyTo: replyTo)
+            }
             try check(); try Task.checkCancellation()
             guard isCurrent() else { throw CancellationError() }
             guard epoch == revision else { continue }
@@ -117,14 +122,14 @@ final class PlazaPageModel {
     private(set) var loading = false
     private(set) var error: Error?
     @ObservationIgnored private var generation = 0
-    func load(store: PlazaStore, author: Int64? = nil, replyTo: Int64? = nil, reset: Bool) async {
+    func load(store: PlazaStore, author: Int64? = nil, replyTo: Int64? = nil, filter: PlazaFeedFilter? = nil, reset: Bool) async {
         guard reset || (!loading && next != nil) else { return }
         generation += 1
         let token = generation, cursor = reset ? nil : next
         loading = true; error = nil
         defer { if token == generation { loading = false } }
         do {
-            let page = try await store.page(before: cursor, author: author, replyTo: replyTo, isCurrent: { token == self.generation })
+            let page = try await store.page(before: cursor, author: author, replyTo: replyTo, filter: filter, isCurrent: { token == self.generation })
             guard token == generation else { return }
             var seen = Set<Int64>()
             ids = ((reset ? [] : ids) + page.items.map(\.id)).filter { seen.insert($0).inserted }
@@ -143,6 +148,7 @@ struct PlazaDraft: Codable, Sendable {
     var objectId: Int64?
     var objectType: String?
     var replyTo: Int64?
+    var topic: String?
     var replyName: String?
     var replyPreview: String?
     var isEmpty: Bool { title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && images.isEmpty && objectId == nil }
@@ -163,11 +169,11 @@ final class PlazaComposerModel {
     @ObservationIgnored private let persistent: Bool
     @ObservationIgnored private var avatarURL: String?
 
-    init(uid: Int64, replyTo: Int64? = nil, uploader: PlazaMediaUploader = .init(), persistent: Bool = true, draftKey: String? = nil) {
+    init(uid: Int64, replyTo: Int64? = nil, uploader: PlazaMediaUploader = .init(), persistent: Bool = true, draftKey: String? = nil, initial: PlazaFeedFilter? = nil) {
         owner = uid; rootReply = replyTo; self.uploader = uploader; self.persistent = persistent
         directory = PlazaPhotoFiles.directory(uid: uid, draft: draftKey ?? replyTo.map { "reply-\($0)" } ?? "post")
         let saved = persistent ? (try? Data(contentsOf: directory.appendingPathComponent("draft.json"))) : nil
-        draft = saved.flatMap { try? JSONDecoder().decode(PlazaDraft.self, from: $0) } ?? PlazaDraft(replyTo: replyTo)
+        draft = saved.flatMap { try? JSONDecoder().decode(PlazaDraft.self, from: $0) } ?? PlazaDraft(objectId: initial?.objectID, objectType: initial?.objectType, replyTo: replyTo, topic: initial?.topic)
     }
     var canSend: Bool { draft.valid && !sending && !importing }
     func loadAvatar() async {
@@ -256,7 +262,8 @@ final class PlazaComposerModel {
             let body = PlazaCreateRequest(requestId: draft.requestId, text: draft.text.trimmingCharacters(in: .whitespacesAndNewlines),
                 displayName: KeychainTokenStore.shared.load()?.user?.name ?? String(owner), mediaIds: draft.images.compactMap(\.mediaId),
                 objectId: draft.objectId, objectType: draft.objectType, replyTo: draft.replyTo,
-                title: draft.title.trimmingCharacters(in: .whitespacesAndNewlines), avatarUrl: avatarURL, objectExtensions: extensions)
+                title: draft.title.trimmingCharacters(in: .whitespacesAndNewlines), avatarUrl: avatarURL, objectExtensions: extensions,
+                topic: draft.topic.map(PlazaTopic.normalize).flatMap { $0.isEmpty ? nil : $0 })
             let post = try await store.publish(body)
             draft = PlazaDraft(replyTo: rootReply)
             if persistent { try? FileManager.default.removeItem(at: directory) }

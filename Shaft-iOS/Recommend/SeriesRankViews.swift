@@ -92,6 +92,8 @@ private struct SeriesRankTab: View {
     @Environment(OnboardingStore.self) private var l10n
     @Environment(\.pushRoute) private var pushRoute
 
+    @Environment(\.rankPreview) private var preview
+
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 12) {
@@ -103,14 +105,15 @@ private struct SeriesRankTab: View {
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 4)
                 }
-                ForEach(vm.items) { item in
+                ForEach(vm.items.prefix(preview.limit)) { item in
                     SeriesCard(model: cardModel(item), onAuthorTap: { openAuthor(item) })
                         .onTapGesture { openSeries(item) }
                 }
-                if vm.nextUrl != nil, !vm.items.isEmpty {
+                if !preview.gated, vm.nextUrl != nil, !vm.items.isEmpty {
                     Color.clear.frame(height: 40)
                         .onAppear { Task { await vm.loadMore() } }
                 }
+                RankPreviewFooter(count: vm.items.count, next: vm.nextUrl != nil)
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
         }

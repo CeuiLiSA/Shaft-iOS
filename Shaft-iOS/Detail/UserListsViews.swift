@@ -698,8 +698,10 @@ private final class UserWorksByTagVM {
     var nextUrl: String?
     var isLoading = false; var isLoadingMore = false
     var errorMessage: String?
+    var pagingError: String?
 
     @ObservationIgnored private let api: PixivAPI
+    @ObservationIgnored private var pageGeneration = 0
 
     init(userId: Int64, tag: String, category: String) {
         self.userId = userId; self.tag = tag; self.category = category
@@ -717,7 +719,10 @@ private final class UserWorksByTagVM {
     func loadIfNeeded() async { if illusts.isEmpty && novels.isEmpty { await load() } }
 
     func load() async {
+        guard !isLoading else { return }
+        pageGeneration += 1
         isLoading = true; errorMessage = nil
+        pagingError = nil
         defer { isLoading = false }
         do {
             if isNovel {
@@ -735,17 +740,25 @@ private final class UserWorksByTagVM {
 
     func loadMore() async {
         guard let url = nextUrl, !isLoadingMore else { return }
+        let generation = pageGeneration
         isLoadingMore = true
+        pagingError = nil
         defer { isLoadingMore = false }
-        if isNovel {
-            if let r: NovelResponse = try? await api.nextPage(url) {
+        do {
+            if isNovel {
+                let r: NovelResponse = try await api.nextPage(url)
+                guard generation == pageGeneration, !Task.isCancelled else { return }
                 novels.append(contentsOf: r.novels.filter { matches($0.tags) })
-                nextUrl = r.nextUrl
-            }
-        } else {
-            if let r: IllustResponse = try? await api.nextPage(url) {
+                nextUrl = r.nextUrl == url ? nil : r.nextUrl
+            } else {
+                let r: IllustResponse = try await api.nextPage(url)
+                guard generation == pageGeneration, !Task.isCancelled else { return }
                 illusts.append(contentsOf: r.illusts.filter { matches($0.tags) })
-                nextUrl = r.nextUrl
+                nextUrl = r.nextUrl == url ? nil : r.nextUrl
+            }
+        } catch {
+            if generation == pageGeneration, !isCancellation(error) {
+                pagingError = error.localizedDescription
             }
         }
     }
@@ -754,7 +767,7 @@ private final class UserWorksByTagVM {
     /// first screen isn't empty even though more matches exist further in.
     private func fillIfThin() async {
         var hops = 0
-        while count < 10, nextUrl != nil, hops < 5 {
+        while count < 10, nextUrl != nil, pagingError == nil, !Task.isCancelled, hops < 5 {
             await loadMore()
             hops += 1
         }
@@ -766,6 +779,8 @@ struct UserIllustTagView: View {
     let tag: String
     let category: String
     @State private var vm: UserWorksByTagVM
+    @State private var st = AppSettingsStore.shared
+    @State private var interactions = InteractionStore.shared
 
     init(userId: Int64, tag: String, category: String = "illusts") {
         self.userId = userId; self.tag = tag; self.category = category
@@ -773,10 +788,19 @@ struct UserIllustTagView: View {
     }
 
     var body: some View {
+        let novels = st.filterAuthorBookmarked ? vm.novels.filter { !interactions.isBookmarked($0) } : vm.novels
+        let illusts = st.filterAuthorBookmarked ? vm.illusts.filter { !interactions.isBookmarked($0) } : vm.illusts
+        let empty = vm.isNovel ? novels.isEmpty : illusts.isEmpty
         Group {
-            if vm.isNovel {
+            if empty, vm.isLoading {
+                ProgressView()
+            } else if empty, let error = vm.pagingError {
+                InlineError(message: error) { Task { await vm.loadMore() } }.padding()
+            } else if empty, let next = vm.nextUrl {
+                ProgressView().task(id: next) { await vm.loadMore() }
+            } else if vm.isNovel {
                 NovelList(
-                    novels: vm.novels,
+                    novels: novels,
                     isLoading: vm.isLoading,
                     onLoadMore: { await vm.loadMore() },
                     hasMore: vm.nextUrl != nil
@@ -784,7 +808,7 @@ struct UserIllustTagView: View {
                 .refreshable { await vm.load() }
             } else {
                 IllustWaterfallList(
-                    illusts: vm.illusts, isLoading: vm.isLoading,
+                    illusts: illusts, isLoading: vm.isLoading,
                     errorMessage: vm.errorMessage,
                     onRefresh: { await vm.load() },
                     onLoadMore: { await vm.loadMore() },

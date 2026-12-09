@@ -239,6 +239,10 @@ struct IllustDetailView: View {
     @State private var translateText: String?
     @State private var showTranslate = false
     @State private var shareItem: ShareTarget?
+    @State private var pdfTask: Task<Void, Never>?
+    @State private var pdfProgress: (Int, Int)?
+    @State private var pdfError = false
+    @State private var pdfFile: URL?
     @State private var artlistSelection: ArtlistSelection?
     @State private var descExpanded = false
     @State private var mute = MuteStore.shared
@@ -345,6 +349,11 @@ struct IllustDetailView: View {
                 showReport = true
             },
         ]
+        if illust.type != "ugoira", pdfTask == nil {
+            let copy = PlazaCopy(tag: l10n.activeTag)
+            rows.append(V3MenuRow(title: copy.text("export_pdf"), icon: "doc") { exportPDF(illust, original: false) })
+            rows.append(V3MenuRow(title: copy.text("export_pdf_original"), icon: "doc.richtext") { exportPDF(illust, original: true) })
+        }
         if illust.type != "ugoira" {
             rows.append(V3MenuRow(title: l10n.t(.artworkV3LoadOriginal), icon: "eye") {
                 vm.forceOriginalPreview = true
@@ -627,9 +636,25 @@ struct IllustDetailView: View {
         .translationPresentation(isPresented: $showTranslate, text: translateText ?? "")
         // `V3MenuDialog`: a centered 78 %-width card, not a system menu.
         .v3MenuDialog(isPresented: $showMenu, rows: menuRows)
-        .sheet(item: $shareItem) { target in
+        .sheet(item: $shareItem, onDismiss: cleanPDF) { target in
             V3ShareSheet(items: target.items)
         }
+        .safeAreaInset(edge: .top) {
+            if let (done, total) = pdfProgress {
+                HStack {
+                    ProgressView(value: Double(done), total: Double(max(1, total)))
+                    Text(PlazaCopy(tag: l10n.activeTag).format("export_pdf_progress", String(done), String(total)))
+                    Button(l10n.t(.actionCancel)) { pdfTask?.cancel() }
+                }
+                .font(.footnote).padding(10).background(.regularMaterial)
+            }
+        }
+        .alert(PlazaCopy(tag: l10n.activeTag).text("export_pdf_failed"), isPresented: $pdfError) {
+            Button(l10n.t(.actionDone), role: .cancel) {}
+        } message: {
+            Text(PlazaCopy(tag: l10n.activeTag).text("export_pdf_no_pages"))
+        }
+        .onDisappear { pdfTask?.cancel() }
         .sheet(item: $artlistSelection) { selection in
             NavigationStack { ArtlistCatalogView(isMine: true, selection: selection) }
         }
@@ -656,6 +681,35 @@ struct IllustDetailView: View {
         guard let data = await PixivImageCache.shared.loadData(url, onProgress: { _ in }),
               let image = UIImage(data: data) else { return }
         shareItem = ShareTarget(image: image)
+    }
+
+    private func exportPDF(_ work: Illust, original: Bool) {
+        guard pdfTask == nil else { return }
+        cleanPDF()
+        pdfProgress = (0, IllustPages.pages(for: work).count)
+        pdfTask = Task {
+            var background = UIBackgroundTaskIdentifier.invalid
+            background = UIApplication.shared.beginBackgroundTask { pdfTask?.cancel() }
+            defer {
+                if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
+                pdfTask = nil
+                pdfProgress = nil
+            }
+            do {
+                let url = try await ArtworkPDFExport.make(work, original: original) { done, total in
+                    pdfProgress = (done, total)
+                }
+                pdfFile = url
+                shareItem = ShareTarget(url: url)
+            } catch {
+                if !Task.isCancelled, !isCancellation(error) { pdfError = true }
+            }
+        }
+    }
+
+    private func cleanPDF() {
+        if let pdfFile { try? FileManager.default.removeItem(at: pdfFile.deletingLastPathComponent()) }
+        pdfFile = nil
     }
 
     /// Whether the whole-page mute mask applies — upstream watches the Room rows
@@ -756,6 +810,8 @@ struct IllustDetailView: View {
             onTranslate: { text in translateText = text; showTranslate = true }
         )
         .id(Self.commentsSectionID)
+
+        ArtworkCommunityView(work: illust) { artlistSelection = ArtlistSelection(workIDs: [illust.id]) }
 
         V3AuthorWorksSection(vm: vm, user: illust.user)
 
