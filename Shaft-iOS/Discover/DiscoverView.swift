@@ -76,7 +76,6 @@ final class DiscoverViewModel {
 /// `forceRefresh` (the only refresh affordance iOS tabs have).
 struct DiscoverView: View {
     @State private var vm = DiscoverViewModel()
-    @State private var rankAccess = RankEntitlements.shared
     @Environment(OnboardingStore.self) private var l10n
     @Environment(\.pushRoute) private var pushRoute
 
@@ -217,15 +216,7 @@ struct DiscoverView: View {
 
     private func chip(_ key: LocalizedKey, _ systemImage: String, _ route: AppRoute) -> some View {
         NavigationLink(value: route) {
-            HStack(spacing: 4) {
-                CategoryChip(title: l10n.t(key), systemImage: systemImage)
-                if rankAccess.enabled, let spec = RankAccessSpec(route) {
-                    Text(spec.tier.label).font(.caption2.weight(.bold))
-                        .foregroundStyle(rankAccess.tier >= spec.tier ? Color.secondary : Color.accentColor)
-                        .padding(.trailing, 4)
-                }
-            }
-            .accessibilityElement(children: .combine)
+            CategoryChip(title: l10n.t(key), systemImage: systemImage)
         }
         .buttonStyle(PressScaleStyle())
     }
