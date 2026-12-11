@@ -853,4 +853,77 @@ enum LocalizedKey: String, CaseIterable, Sendable {
     case cloudSyncSwitchOwnerAction
     case cloudSyncSwitchOwnerTitle
     case cloudSyncSwitchOwnerMessage
+
+    // Cross-Platform QR & PIN Sign-In
+    case qrLoginAction
+    case qrLoginTitle
+    case qrLoginCreating
+    case qrLoginCardTitle
+    case qrLoginCardSubtitle
+    case qrLoginQrAccessibility
+    case qrLoginOrPinDivider
+    case qrLoginPinAccessibility
+    case qrLoginCopyPin
+    case qrLoginPinCopied
+    case qrLoginRefresh
+    case qrLoginExpiresIn
+    case qrLoginScannedTitle
+    case qrLoginScannedByDeviceAndAccount
+    case qrLoginScannedByDevice
+    case qrLoginScannedGeneric
+    case qrLoginCompletingTitle
+    case qrLoginCompletingBody
+    case qrLoginRejectedTitle
+    case qrLoginRejectedBody
+    case qrLoginExpiredTitle
+    case qrLoginExpiredBody
+    case qrLoginFailedTitle
+    case qrLoginRegenerate
+    case qrLoginErrorNetwork
+    case qrLoginErrorRateLimited
+    case qrLoginErrorServerUnavailable
+    case qrLoginErrorDecrypt
+    case qrLoginGuideTitle
+    case qrLoginGuideBody
+    case qrLoginSecurityFootnote
+    case qrLoginEntry
+    case qrLoginSettingsEntry
+    case qrLoginSettingsDesc
+    case qrLoginTabScan
+    case qrLoginTabPin
+    case qrLoginNotLoggedInTitle
+    case qrLoginNotLoggedInBody
+    case qrLoginPermissionTitle
+    case qrLoginPermissionBody
+    case qrLoginGrantCamera
+    case qrLoginOpenSettings
+    case qrLoginSwitchToPin
+    case qrLoginScanTitle
+    case qrLoginScanBody
+    case qrLoginPinTitle
+    case qrLoginPinBody
+    case qrLoginPinHint
+    case qrLoginPinSubmit
+    case qrLoginScanGuideBody
+    case qrLoginClaimingTitle
+    case qrLoginClaimingBody
+    case qrLoginConfirmTitle
+    case qrLoginConfirmBody
+    case qrLoginConfirmAction
+    case qrLoginApprovingTitle
+    case qrLoginApprovingBody
+    case qrLoginCompleteTitle
+    case qrLoginCompleteBody
+    case qrLoginErrorTitle
+    case qrLoginErrorInvalidCode
+    case qrLoginErrorInvalidPin
+    case qrLoginErrorExpired
+    case qrLoginErrorAlreadyScanned
+    case qrLoginErrorUnauthorized
+    case qrLoginErrorCamera
+    case qrLoginRescan
+    case qrLoginRetryPin
+    case qrLoginClose
+    case qrLoginDevicePlatformFallback
+    case qrLoginDeviceUnknown
 }

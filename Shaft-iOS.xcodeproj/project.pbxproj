@@ -15,6 +15,12 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXBuildFile section */
+		B1A2C3D4E5F6001100000001 /* QrLoginTests.swift */ = {isa = PBXBuildFile; fileRef = B1A2C3D4E5F6001200000001; };
+		B1A2C3D4E5F6001100000002 /* QrLoginStrings.swift */ = {isa = PBXBuildFile; fileRef = B1A2C3D4E5F6001200000002; };
+		B1A2C3D4E5F6001100000003 /* QrLoginCrypto.swift */ = {isa = PBXBuildFile; fileRef = B1A2C3D4E5F6001200000003; };
+		B1A2C3D4E5F6001100000004 /* QrLoginAPI.swift */ = {isa = PBXBuildFile; fileRef = B1A2C3D4E5F6001200000004; };
+		B1A2C3D4E5F6001100000005 /* QrLoginView.swift */ = {isa = PBXBuildFile; fileRef = B1A2C3D4E5F6001200000005; };
+		B1A2C3D4E5F6001100000006 /* QrLoginScannerView.swift */ = {isa = PBXBuildFile; fileRef = B1A2C3D4E5F6001200000006; };
 		8724F81AE207F110AB4F2CC0 /* CloudSyncV2Tests.swift */ = {isa = PBXBuildFile; fileRef = 76DBB35CB1315B6DA9E5B45E; };
 		117C5487FE1708E47EE1652B /* CloudSyncStrings.swift */ = {isa = PBXBuildFile; fileRef = 42CDCD2D14D03FD6D4651E0F; };
 		152A6888D8A0724708E624C5 /* CloudSyncSettingsView.swift */ = {isa = PBXBuildFile; fileRef = 8294B005B954A2087E744E8D; };
@@ -321,6 +327,12 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		B1A2C3D4E5F6001200000001 /* QrLoginTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Shaft-iOSTests/QrLoginTests.swift"; sourceTree = "<group>"; };
+		B1A2C3D4E5F6001200000002 /* QrLoginStrings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Localization/QrLoginStrings.swift"; sourceTree = "<group>"; };
+		B1A2C3D4E5F6001200000003 /* QrLoginCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Account/QrLoginCrypto.swift"; sourceTree = "<group>"; };
+		B1A2C3D4E5F6001200000004 /* QrLoginAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Account/QrLoginAPI.swift"; sourceTree = "<group>"; };
+		B1A2C3D4E5F6001200000005 /* QrLoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Account/QrLoginView.swift"; sourceTree = "<group>"; };
+		B1A2C3D4E5F6001200000006 /* QrLoginScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Account/QrLoginScannerView.swift"; sourceTree = "<group>"; };
 		76DBB35CB1315B6DA9E5B45E /* CloudSyncV2Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Shaft-iOSTests/CloudSyncV2Tests.swift"; sourceTree = "<group>"; };
 		42CDCD2D14D03FD6D4651E0F /* CloudSyncStrings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Localization/CloudSyncStrings.swift"; sourceTree = "<group>"; };
 		8294B005B954A2087E744E8D /* CloudSyncSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sync/CloudSyncSettingsView.swift"; sourceTree = "<group>"; };
@@ -646,6 +658,7 @@
 		A1000000000000000000G001 = {
 			isa = PBXGroup;
 			children = (
+				B1A2C3D4E5F6001200000001 /* QrLoginTests.swift */,
 				76DBB35CB1315B6DA9E5B45E /* CloudSyncV2Tests.swift */,
 				4A3418A9FACCE2D94A44B4DC /* ImageFilterFixtures */,
 				0570A17E506DF49CFDE6AB36 /* ImageFilterTests.swift */,
@@ -680,6 +693,11 @@
 		A1000000000000000000G002 /* Shaft-iOS */ = {
 			isa = PBXGroup;
 			children = (
+				B1A2C3D4E5F6001200000002 /* QrLoginStrings.swift */,
+				B1A2C3D4E5F6001200000003 /* QrLoginCrypto.swift */,
+				B1A2C3D4E5F6001200000004 /* QrLoginAPI.swift */,
+				B1A2C3D4E5F6001200000005 /* QrLoginView.swift */,
+				B1A2C3D4E5F6001200000006 /* QrLoginScannerView.swift */,
 				42CDCD2D14D03FD6D4651E0F /* CloudSyncStrings.swift */,
 				8294B005B954A2087E744E8D /* CloudSyncSettingsView.swift */,
 				27A8765E7100918977BA2752 /* CloudSyncManager.swift */,
@@ -1262,6 +1280,11 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B1A2C3D4E5F6001100000002 /* QrLoginStrings.swift */,
+				B1A2C3D4E5F6001100000003 /* QrLoginCrypto.swift */,
+				B1A2C3D4E5F6001100000004 /* QrLoginAPI.swift */,
+				B1A2C3D4E5F6001100000005 /* QrLoginView.swift */,
+				B1A2C3D4E5F6001100000006 /* QrLoginScannerView.swift */,
 				117C5487FE1708E47EE1652B /* CloudSyncStrings.swift */,
 				152A6888D8A0724708E624C5 /* CloudSyncSettingsView.swift */,
 				7456C2E9D82B6C8C641B93F0 /* CloudSyncManager.swift */,
@@ -1522,7 +1545,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		715CEB466C368648489445F5 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (8724F81AE207F110AB4F2CC0,9D054BB7C6883967A0BBC0B0,F51ED4DD73470AB72436BE21,69A408E7DAD36A78C642FC6E,E0220AAE5FF54AA1BCD11938,E0C5B5D4EF1970635D440892,93C62E112E61A21023862818,13D298676A47CE1BB10E6D14,50BF7DD48D0477E72BB2ACDD,4047A3F94C81191CBED645DA,D435906D1174CF1F609A99D1,DAE58E4B3CA387D74052BD59,1775786A93906E1914C6E2D1,9F4B9D7C3A8E4E2B8A5F1C60,D3C46192FB90706A8F0A869F,77DFBC336C0918E8F92DB333,CED7F99A19BA076297B02BF6,C72C29D7D73334F1DC62F4A0,914987C45FFEA7183388C86A,); runOnlyForDeploymentPostprocessing = 0; };
+		715CEB466C368648489445F5 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B1A2C3D4E5F6001100000001,8724F81AE207F110AB4F2CC0,9D054BB7C6883967A0BBC0B0,F51ED4DD73470AB72436BE21,69A408E7DAD36A78C642FC6E,E0220AAE5FF54AA1BCD11938,E0C5B5D4EF1970635D440892,93C62E112E61A21023862818,13D298676A47CE1BB10E6D14,50BF7DD48D0477E72BB2ACDD,4047A3F94C81191CBED645DA,D435906D1174CF1F609A99D1,DAE58E4B3CA387D74052BD59,1775786A93906E1914C6E2D1,9F4B9D7C3A8E4E2B8A5F1C60,D3C46192FB90706A8F0A869F,77DFBC336C0918E8F92DB333,CED7F99A19BA076297B02BF6,C72C29D7D73334F1DC62F4A0,914987C45FFEA7183388C86A,); runOnlyForDeploymentPostprocessing = 0; };
 		2D339A82CA9C4D373BA23634 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (352006898A7A9C876D799232,B669B1D8C99FD8302912B05C,4FCEBBEE279B651725FF8E35,B33DAB836B9C4AB3B04FF480,0289A63C6CC846D5AAE723ED,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 

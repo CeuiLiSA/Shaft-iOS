@@ -122,6 +122,7 @@ struct LoginView: View {
     @State private var confirmedInviteStep = false
     @State private var showReadAgreement = false
     @State private var showEmailRestore = false
+    @State private var showQrLogin = false
     @State private var pendingProvisional = false
 
     var body: some View {
@@ -159,6 +160,9 @@ struct LoginView: View {
                 whiteActionButton(l10n.t(.loginNow)) { attempt(provisional: false) }
                     .padding(.bottom, 10)
                 whiteActionButton(l10n.t(.signNow)) { attempt(provisional: true) }
+                    .padding(.bottom, 10)
+
+                qrLoginActionButton(l10n.t(.qrLoginAction)) { showQrLogin = true }
                     .padding(.bottom, 10)
 
                 Button { showEmailRestore = true } label: {
@@ -212,6 +216,9 @@ struct LoginView: View {
         .sheet(isPresented: $showEmailRestore) {
             NavigationStack { EmailAccountView(auth: auth, mode: .restore) }
         }
+        .sheet(isPresented: $showQrLogin) {
+            NavigationStack { QrLoginView(auth: auth) }
+        }
     }
 
     /// Upstream `checkAndNext`: terms checkbox gates both buttons; then the
@@ -233,6 +240,29 @@ struct LoginView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 50)
                 .background(.white, in: .rect(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .disabled(auth.isLoading)
+        .padding(.horizontal, 30)
+    }
+
+    /// Translucent frosted-glass pill below Login/Register for cross-device QR & 8-digit PIN sign-in.
+    private func qrLoginActionButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: "qrcode")
+                    .font(.system(size: 16, weight: .semibold))
+                Text(title)
+                    .font(.montserratSemiBold(16))
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 50)
+            .background(.ultraThinMaterial, in: .rect(cornerRadius: 16))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .strokeBorder(.white.opacity(0.28), lineWidth: 0.8)
+            )
         }
         .buttonStyle(.plain)
         .disabled(auth.isLoading)

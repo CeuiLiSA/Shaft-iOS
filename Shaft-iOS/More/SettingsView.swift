@@ -56,6 +56,7 @@ private enum SettingsCatalog {
     static let entries: [SettingsCatalogEntry] = [
         // Account
         .init(id: "accountManage", category: .account, title: .stAccountManage, keywords: "account switch 多账号 切换账号"),
+        .init(id: "qrLoginOtherDevice", category: .account, title: .qrLoginSettingsEntry, description: .qrLoginSettingsDesc, keywords: "扫码登录 扫一扫 二维码 pin 码 跨端 登录其他设备 scan qr login pin code"),
         .init(id: "editAccount", category: .account, title: .stEditAccount, keywords: "email password 邮箱 密码"),
         .init(id: "emailBackup", category: .account, title: .stEmailBackup, keywords: "email backup restore 邮箱 备份 恢复"),
         .init(id: "editProfile", category: .account, title: .stEditProfile, keywords: "profile avatar 资料 头像 昵称"),
@@ -663,6 +664,7 @@ private struct SettingsCategoryView: View {
             }
             .buttonStyle(.plain)
             .settingRow("accountManage")
+            destinationRow(l10n.t(.qrLoginSettingsEntry), route: .qrLoginScan, hint: l10n.t(.qrLoginSettingsDesc)).settingRow("qrLoginOtherDevice")
             destinationRow(l10n.t(.stEditAccount), route: .editAccount).settingRow("editAccount")
             destinationRow(l10n.t(.stEmailBackup), route: .emailAccountBackup).settingRow("emailBackup")
             destinationRow(l10n.t(.stEditProfile), route: .editPixivProfile).settingRow("editProfile")

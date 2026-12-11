@@ -9,6 +9,74 @@ enum CloudSyncLegacyImportResult: Equatable, Sendable {
     case failed(String)
 }
 
+enum QrSyncHandoffResult: Equatable, Sendable {
+    case synced
+    case inProgress
+    case accountMismatch
+    case skipped
+}
+
+private final class TimeoutResumeGate<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Value?, Never>?
+    private var completed = false
+    private var pendingValue: Value? = nil
+    private var timerTask: Task<Void, Never>?
+
+    func attach(_ continuation: CheckedContinuation<Value?, Never>) {
+        let immediate: (Bool, Value?)
+        lock.lock()
+        if completed {
+            immediate = (true, pendingValue)
+            pendingValue = nil
+        } else {
+            self.continuation = continuation
+            immediate = (false, nil)
+        }
+        lock.unlock()
+        if immediate.0 {
+            continuation.resume(returning: immediate.1)
+        }
+    }
+
+    func setTimer(_ timer: Task<Void, Never>) {
+        let shouldCancel: Bool
+        lock.lock()
+        if completed {
+            shouldCancel = true
+        } else {
+            timerTask = timer
+            shouldCancel = false
+        }
+        lock.unlock()
+        if shouldCancel {
+            timer.cancel()
+        }
+    }
+
+    func resolve(_ value: Value?) {
+        let cont: CheckedContinuation<Value?, Never>?
+        let timer: Task<Void, Never>?
+        lock.lock()
+        if completed {
+            cont = nil
+            timer = nil
+        } else {
+            completed = true
+            cont = continuation
+            continuation = nil
+            timer = timerTask
+            timerTask = nil
+            if cont == nil {
+                pendingValue = value
+            }
+        }
+        lock.unlock()
+        timer?.cancel()
+        cont?.resume(returning: value)
+    }
+}
+
 /// App-wide Cloud Sync V2 coordinator for Shaft-iOS (parity with Android `CloudSyncManager`).
 @MainActor
 @Observable
@@ -35,6 +103,7 @@ final class CloudSyncManager {
     @ObservationIgnored private var lastAutoSyncDate: Date? = nil
     @ObservationIgnored private var started = false
     @ObservationIgnored private var suppressLocalNotificationsDepth = 0
+    @ObservationIgnored private var qrAutoSyncTask: Task<Void, Never>? = nil
 
     private init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -124,6 +193,10 @@ final class CloudSyncManager {
         let normalizedUid = max(0, uid)
         let changed = normalizedUid != currentUid
         currentUid = normalizedUid
+        if changed || normalizedUid == 0 {
+            qrAutoSyncTask?.cancel()
+            qrAutoSyncTask = nil
+        }
         if changed {
             lastAutoSyncDate = nil
         }
@@ -142,6 +215,120 @@ final class CloudSyncManager {
         activate(Self.loggedInUid())
     }
 
+    func getMismatchedOwnerUid(uid: Int64) async -> Int64? {
+        guard uid > 0 else { return nil }
+        if let owner = await engine.getOwnerUid(), owner != uid {
+            return owner
+        }
+        return nil
+    }
+
+    /// Silent pre-push before approving a QR / PIN login on a logged-in iOS device
+    /// (parity with Android `CloudSyncManager.prepareForQrLoginHandoff`).
+    func prepareForQrLoginHandoff(uid: Int64, waitTimeoutSeconds: Double = 8.0) async -> QrSyncHandoffResult {
+        guard uid > 0, Self.loggedInUid() == uid else { return .skipped }
+        if let owner = await engine.getOwnerUid(), owner != uid {
+            await refreshSnapshot(includeCounts: false)
+            return .accountMismatch
+        }
+        if await engine.getOwnerUid() == nil {
+            await engine.bindOwner(uid: uid)
+        }
+        if !enabled {
+            enabled = true
+            defaults.set(true, forKey: Self.enabledKey)
+        }
+        let cols = enabledCollectionRawValues
+        guard !cols.isEmpty else {
+            await refreshSnapshot(includeCounts: false)
+            return .skipped
+        }
+
+        let engine = self.engine
+        let syncTask = Task<SyncState, Never> {
+            await engine.syncNow(uid: uid, enabledCollections: cols, forcePull: false)
+        }
+        let completedState = await Self.awaitTaskWithTimeout(syncTask, timeoutSeconds: waitTimeoutSeconds)
+
+        guard let finalState = completedState else {
+            return .inProgress
+        }
+        await refreshSnapshot(includeCounts: false)
+        switch finalState {
+        case .synced, .idle:
+            return .synced
+        case .accountMismatch:
+            return .accountMismatch
+        default:
+            return .skipped
+        }
+    }
+
+    /// Invoked right after a QR / PIN login succeeds on an unlogged-in iOS device.
+    /// Runs silently on the singleton manager so dismissing `LoginView` / `QrLoginView` never cancels the pull.
+    func enableAndPullAfterQrLogin(uid: Int64, followUpSyncPending: Bool = false) {
+        guard uid > 0 else { return }
+        enabled = true
+        defaults.set(true, forKey: Self.enabledKey)
+        currentUid = uid
+        // Suppress immediate duplicate auto-sync from `ContentView.onChange` -> `activate(uid)`.
+        lastAutoSyncDate = Date()
+
+        qrAutoSyncTask?.cancel()
+        qrAutoSyncTask = Task { [weak self] in
+            guard let self else { return }
+            guard Self.loggedInUid() == uid else { return }
+
+            if let owner = await self.engine.getOwnerUid(), owner != uid {
+                await self.refreshSnapshot(includeCounts: true)
+                return
+            }
+            if await self.engine.getOwnerUid() == nil {
+                await self.engine.bindOwner(uid: uid)
+            }
+
+            await self.refreshSnapshot(includeCounts: false)
+            let cols = self.enabledCollectionRawValues
+            guard !cols.isEmpty else { return }
+
+            _ = await self.engine.syncNow(uid: uid, enabledCollections: cols, forcePull: true)
+            if followUpSyncPending, !Task.isCancelled, Self.loggedInUid() == uid, self.enabled {
+                try? await Task.sleep(for: .seconds(6))
+                if !Task.isCancelled, Self.loggedInUid() == uid, self.enabled {
+                    _ = await self.engine.syncNow(uid: uid, enabledCollections: self.enabledCollectionRawValues, forcePull: true)
+                }
+            }
+            guard !Task.isCancelled, Self.loggedInUid() == uid else { return }
+            await self.refreshSnapshot(includeCounts: true)
+        }
+    }
+
+    /// Waits up to `timeoutSeconds` for `task` to finish without cancelling `task` on timeout.
+    /// Unlike `withTaskGroup { await task.value }`, this returns immediately when the timeout elapses
+    /// while letting `task` continue uploading in the background.
+    nonisolated static func awaitTaskWithTimeout<T: Sendable>(
+        _ task: Task<T, Never>,
+        timeoutSeconds: Double
+    ) async -> T? {
+        let gate = TimeoutResumeGate<T>()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                gate.attach(continuation)
+                let timer = Task<Void, Never> {
+                    try? await Task.sleep(for: .seconds(timeoutSeconds))
+                    gate.resolve(nil)
+                }
+                gate.setTimer(timer)
+                Task<Void, Never> {
+                    let value = await task.value
+                    gate.resolve(value)
+                }
+            }
+        } onCancel: {
+            gate.resolve(nil)
+        }
+    }
+
     // MARK: - User Controls
 
     func setEnabled(_ value: Bool) {
@@ -152,6 +339,10 @@ final class CloudSyncManager {
         }
         enabled = value
         defaults.set(value, forKey: Self.enabledKey)
+        if !value {
+            qrAutoSyncTask?.cancel()
+            qrAutoSyncTask = nil
+        }
         Task {
             if value, uid > 0 {
                 if await engine.getOwnerUid() == nil {

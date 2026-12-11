@@ -53,6 +53,9 @@ struct HomeDrawer: View {
                 }
                 section(.drawerOther) {
                     row(.settingsTitle, "drawer-settings", .settings)
+                    if user != nil {
+                        row(.qrLoginEntry, "drawer-qr-login", .qrLoginScan)
+                    }
                     row(.drawerUpscale, "drawer-enhance", .imageEnhance)
                     row(.localMangaTitle, "drawer-local-manga", .localManga)
                     row(.drawerReverseSearch, "drawer-reverse", .reverseImageSearch)
@@ -351,6 +354,11 @@ struct AccountManagementView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(auth.isLoading)
+                NavigationLink(value: AppRoute.qrLoginScan) {
+                    Label(l10n.t(.qrLoginEntry), systemImage: "qrcode.viewfinder")
+                        .frame(maxWidth: .infinity, minHeight: 42)
+                }
+                .buttonStyle(.bordered)
                 NavigationLink(value: AppRoute.deviceTransfer) {
                     Label(l10n.t(.deviceTransfer), systemImage: "qrcode.viewfinder")
                         .frame(maxWidth: .infinity, minHeight: 42)

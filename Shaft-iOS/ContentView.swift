@@ -72,10 +72,13 @@ struct ContentView: View {
         }
         .task(id: auth.token?.user?.id) {
             moonOffer = nil
-            guard let uid = auth.token?.user?.id, uid > 0,
+            // When Cloud Sync V2 is enabled (including auto-enabled via QR / PIN login), skip the legacy MoonSync modal prompt.
+            guard !CloudSyncManager.shared.enabled,
+                  let uid = auth.token?.user?.id, uid > 0,
                   let item = try? await MoonSettingsService.shared.prepare(owner: uid) else { return }
             let saved = await MoonSettingsService.shared.current(owner: uid)
-            guard !Task.isCancelled, auth.token?.user?.id == uid, item.0.isNewer(than: saved) else { return }
+            guard !Task.isCancelled, !CloudSyncManager.shared.enabled,
+                  auth.token?.user?.id == uid, item.0.isNewer(than: saved) else { return }
             moonOffer = item
         }
         .alert(PlazaCopy(tag: onboarding.activeTag).text("moon_sync_title"),

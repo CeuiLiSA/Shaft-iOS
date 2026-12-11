@@ -129,6 +129,8 @@ struct RouteHost: ViewModifier {
                 NovelRecommendView()
             case .accountManagement:
                 AccountManagementView(auth: auth)
+            case .qrLoginScan:
+                QrLoginScannerView(auth: auth)
             case .editAccount:
                 if let uid = auth.token?.user?.id { AccountCredentialsView(auth: auth, uid: uid) }
             case .emailAccountBackup:
