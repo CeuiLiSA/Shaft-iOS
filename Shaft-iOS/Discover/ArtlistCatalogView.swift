@@ -21,6 +21,9 @@ struct ArtlistCatalogView: View {
     @State private var changes = ArtlistChanges.shared
     @State private var mute = MuteStore.shared
     @State private var showCreate = false
+    @State private var editing: Artlist?
+    @State private var quickError: LocalizedKey?
+    @State private var dockHidden = false
     @State private var target: Artlist?
     @State private var showConfirmation = false
     @State private var adding: Artlist?
@@ -32,12 +35,12 @@ struct ArtlistCatalogView: View {
     @Environment(\.pushRoute) private var pushRoute
     @Environment(\.dismiss) private var dismiss
 
-    init(isMine: Bool, selection: ArtlistSelection? = nil, author: Int64? = nil, workID: Int64? = nil) {
+    init(isMine: Bool, selection: ArtlistSelection? = nil, author: Int64? = nil, workID: Int64? = nil, initialScope: ArtlistScope = .all) {
         self.isMine = isMine
         self.selection = selection
         self.author = author
         self.workID = workID
-        _scope = State(initialValue: isMine || selection != nil ? .mine : .all)
+        _scope = State(initialValue: isMine || selection != nil ? .mine : initialScope)
     }
 
     private var params: ArtlistCatalogModel.Parameters {
@@ -47,90 +50,93 @@ struct ArtlistCatalogView: View {
               uid: changes.viewerUID, revision: changes.revision)
     }
     private var isPicker: Bool { selection != nil }
-    private var canCreate: Bool { isPicker || scope == .mine }
+    private var showFilters: Bool { !isPicker && author == nil && workID == nil }
+    private var showDock: Bool { showFilters && !dockHidden && changes.viewerUID > 0 }
+    private var displayedItems: [Artlist] {
+        if scope == .saved { return feed.items.filter { changes.applyingSave(to: $0).saved } }
+        return feed.items
+    }
+    private var title: String { l10n.t(isPicker ? .artlistAdd : isMine ? .artlistMineTitle : .artlistTitle) }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 12) {
-                if isPicker {
-                    Text(l10n.t(.artlistPublicHint))
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.v3Text2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else if author == nil && workID == nil {
-                    ScrollView(.horizontal) {
-                        HStack {
-                            ForEach(ArtlistScope.allCases, id: \.self) { option in
-                                Button(option == .recommended ? PlazaCopy(tag: l10n.activeTag).text("artlist_recommended") : l10n.t(option.title)) {
-                                    scope = option
-                                }
-                                .buttonStyle(.bordered)
-                                .tint(option == scope ? .accentColor : .secondary)
-                                .accessibilityAddTraits(option == scope ? .isSelected : [])
-                                .frame(minHeight: 44)
-                            }
+        GeometryReader { geometry in
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    if feed.loading && displayedItems.isEmpty {
+                        ForEach(0..<3) { _ in ArtlistLoadingCard(picker: isPicker) }
+                    } else if displayedItems.isEmpty {
+                        emptyState.frame(minHeight: max(240, geometry.size.height - (showFilters ? 120 : 80)))
+                    }
+                    ForEach(displayedItems) { list in
+                        if isPicker {
+                            Button { choose(list) } label: { ArtlistCard(list: list, picker: true) }
+                                .buttonStyle(PlazaPressStyle())
+                                .disabled(batchTask != nil || list.containsWork == true)
+                        } else {
+                            ArtlistBrowseCard(list: changes.applyingSave(to: list), showCurator: author == nil,
+                                              viewer: changes.viewerUID, busy: changes.saving.contains(list.id),
+                                              quickAction: changes.viewerUID > 0 ? { quickAction(list) } : nil)
                         }
-                    }.scrollIndicators(.hidden)
-                }
-                if canCreate {
-                    Button(l10n.t(.artlistCreate)) { showCreate = true }
-                        .buttonStyle(ArtlistActionStyle(primary: feed.items.isEmpty))
-                        .disabled(batchTask != nil)
-                }
-                if feed.loading && feed.items.isEmpty {
-                    ArtlistLoadingCards()
-                } else if feed.items.isEmpty && feed.error == nil {
-                    emptyContent
-                }
-                ForEach(feed.items) { list in
-                    if isPicker {
-                        Button {
-                            choose(list)
-                        } label: {
-                            ArtlistCard(list: list, picker: true)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(batchTask != nil || list.containsWork == true)
-                    } else {
-                        NavigationLink(value: AppRoute.artlistDetail(list.id)) {
-                            ArtlistCard(list: list)
-                        }
-                        .buttonStyle(.plain)
+                    }
+                    if !displayedItems.isEmpty, let error = feed.error {
+                        InlineError(message: l10n.t(error)) { Task { await feed.loadMore(params) } }
+                    } else if let next = feed.next, feed.error == nil {
+                        ProgressView()
+                            .padding(12)
+                            .task(id: next) { await feed.loadMore(params) }
                     }
                 }
-                if let error = feed.error {
-                    InlineError(message: l10n.t(error)) { Task { await feed.loadMore(params) } }
-                } else if let next = feed.next {
-                    ProgressView()
-                        .padding(12)
-                        .task(id: next) { await feed.loadMore(params) }
-                }
+                .frame(maxWidth: 720)
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, showFilters ? 84 : 12)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: 720)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity)
+            .id(scope)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { old, new in
+                if new <= 3 { dockHidden = false }
+                else if abs(new - old) > 1 { dockHidden = new > old }
+            }
+            .refreshable { await feed.reset(params) }
         }
         .background(Theme.v3Bg)
-        .navigationTitle(l10n.t(isPicker ? .artlistAdd : isMine ? .artlistMineTitle : .artlistTitle))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
+        .navigationBarBackButtonHidden()
+        .toolbar(.hidden, for: .navigationBar)
+        .safeAreaInset(edge: .top, spacing: 0) { topBar }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             if isPicker {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(l10n.t(.actionCancel)) { dismiss() }
+                VStack(spacing: 0) {
+                    if adding != nil || addDone != nil { batchStatus }
+                    Button(l10n.t(.artlistCreate)) { showCreate = true }
+                        .buttonStyle(ArtlistActionStyle(primary: true))
+                        .disabled(batchTask != nil)
+                        .padding(.horizontal, 16).padding(.vertical, 8)
                 }
+                .background(Theme.v3Bg)
             }
         }
-        .nativeScrollBar(.bottom, showsEdgeEffect: adding != nil || addDone != nil) {
-            if adding != nil || addDone != nil { batchStatus }
+        .overlay(alignment: .bottomTrailing) {
+            if showDock {
+                Button { showCreate = true } label: {
+                    Label(l10n.t(.artlistCreate), systemImage: "plus")
+                }
+                .buttonStyle(ArtlistDockButtonStyle(primary: true))
+                .padding(6)
+                .background(.regularMaterial, in: Capsule())
+                .padding(.trailing, 16).padding(.bottom, 16)
+            }
         }
-        .scrollEdgeFeedback()
         .task(id: params) { await feed.reset(params) }
-        .refreshable { await feed.reset(params) }
         .sheet(isPresented: $showCreate) {
             ArtlistEditor(list: nil) { created in
                 if !isPicker { pushRoute(.artlistDetail(created.id)) }
             }
+        }
+        .sheet(item: $editing) { ArtlistEditor(list: $0) { _ in } }
+        .alert(title, isPresented: Binding(get: { quickError != nil }, set: { if !$0 { quickError = nil } })) {
+            Button(l10n.t(.actionCancel), role: .cancel) {}
+        } message: {
+            if let quickError { Text(l10n.t(quickError)) }
         }
         .alert(l10n.t(.artlistAdd), isPresented: $showConfirmation, presenting: target) { list in
             Button(l10n.t(.actionCancel), role: .cancel) {}
@@ -147,19 +153,87 @@ struct ArtlistCatalogView: View {
         }
     }
 
-    private var emptyContent: some View {
-        VStack(spacing: 14) {
-            Text(l10n.t(scope == .saved ? .artlistSavedEmpty : scope == .mine ? .artlistEmpty : .artlistFilteredEmpty))
-                .font(.subheadline)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Theme.v3Text2)
-            if scope == .saved {
-                Button(l10n.t(.artlistExplore)) { scope = .all }
-                    .buttonStyle(ArtlistActionStyle())
+    private var topBar: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Button { dismiss() } label: {
+                    catalogToolbarIcon {
+                        Image("plaza-back").renderingMode(.template).resizable().scaledToFit().frame(width: 22, height: 22)
+                    }
+                }
+                .accessibilityLabel(ArtlistCopy(tag: l10n.activeTag).text("artlist_detail_back"))
+                .accessibilityIdentifier("artlist-catalog-back")
+                PlazaText(value: title, size: 20, weight: 700).lineLimit(1).accessibilityAddTraits(.isHeader)
+                    .padding(.leading, 4)
+                Spacer(minLength: 8)
+                if showFilters, changes.viewerUID > 0 {
+                    NavigationLink(value: AppRoute.communityInbox) {
+                        catalogToolbarIcon { Image(systemName: "bell.fill").font(.system(size: 17, weight: .medium)) }
+                    }
+                    .accessibilityLabel(PlazaCopy(tag: l10n.activeTag).text("community_notifications"))
+                }
+            }
+            .foregroundStyle(Theme.v3Text1)
+            .padding(.horizontal, 8)
+            .frame(height: 52)
+            .buttonStyle(PlazaPressStyle())
+            if showFilters {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) {
+                        ForEach(ArtlistScope.allCases, id: \.self) { option in
+                            ArtlistFilterPill(title: option == .recommended ? ArtlistCopy(tag: l10n.activeTag).text("artlist_recommended") : l10n.t(option.title),
+                                              selected: option == scope) {
+                                scope = option
+                                dockHidden = false
+                            }.accessibilityIdentifier("artlist-scope-\(option.rawValue)")
+                        }
+                    }.padding(.horizontal, 16).padding(.vertical, 6)
+                }.scrollIndicators(.hidden).frame(maxWidth: 752)
+            } else if isPicker {
+                PlazaText(value: l10n.t(.artlistPublicHint), size: 13, color: Theme.v3Text2, lineHeight: 19.2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(ArtlistPalette.primary.opacity(0.08), in: .rect(cornerRadius: 16))
+                    .padding(.horizontal, 16).padding(.bottom, 6)
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 34)
+        .background {
+            Theme.v3Bg
+                .overlay(alignment: .bottom) { Rectangle().fill(Theme.v3PageDivider).frame(height: 0.5) }
+                .ignoresSafeArea(edges: .top)
+        }
+    }
+
+    private func catalogToolbarIcon<Content: View>(@ViewBuilder icon: () -> Content) -> some View {
+        icon().frame(width: 38, height: 38)
+            .background(ArtlistPalette.primary.opacity(0.06), in: Circle())
+            .overlay { Circle().strokeBorder(ArtlistPalette.primary.opacity(0.13), lineWidth: 0.5) }
+            .frame(width: 48, height: 48).contentShape(Rectangle())
+    }
+
+    private var emptyState: some View {
+        let message = feed.error.map { l10n.t($0) }
+            ?? l10n.t(scope == .saved ? .artlistSavedEmpty : scope == .mine ? .artlistEmpty : .artlistFilteredEmpty)
+        return PlazaStateView(text: message, error: feed.error != nil,
+                              actionTitle: feed.error != nil ? l10n.t(.actionRetry) : scope == .saved ? l10n.t(.artlistExplore) : nil) {
+            if feed.error != nil { Task { await feed.loadMore(params) } }
+            else { scope = .all }
+        }
+    }
+
+    private func quickAction(_ list: Artlist) {
+        if list.uid == changes.viewerUID { editing = list; return }
+        Task {
+            do {
+                try await changes.toggleSave(list, restriction: params.restriction)
+                if scope == .saved, !changes.applyingSave(to: list).saved {
+                    feed.items.removeAll { $0.id == list.id }
+                }
+            } catch {
+                if !Task.isCancelled { quickError = (error as? ArtlistFailure)?.message ?? .artlistNetworkError }
+            }
+        }
     }
 
     private var batchStatus: some View {
@@ -254,7 +328,10 @@ private final class ArtlistCatalogModel {
     private var hasLoaded = false
 
     func reset(_ parameters: Parameters) async {
-        let sameFeed = current.map { $0.scope == parameters.scope && $0.uid == parameters.uid && $0.restriction == parameters.restriction } ?? false
+        let sameFeed = current.map {
+            $0.scope == parameters.scope && $0.uid == parameters.uid && $0.restriction == parameters.restriction
+                && $0.contains == parameters.contains && $0.author == parameters.author
+        } ?? false
         current = parameters
         hasLoaded = false
         if !sameFeed { items = [] }
@@ -314,55 +391,150 @@ private struct ArtlistBatch: Codable {
 
 struct ArtlistCard: View {
     let list: Artlist
-    var header = false
     var picker = false
-    @Environment(OnboardingStore.self) private var l10n
-    @State private var mute = MuteStore.shared
+    @Environment(OnboardingStore.self) private var language
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            PixivAsyncImage(url: coverURL, contentMode: .fill, showsProgress: false, placeholder: Theme.v3Surface2)
-                .frame(height: header ? 180 : 150)
-                .frame(maxWidth: .infinity)
-                .clipShape(.rect(cornerRadius: 17))
-                .accessibilityHidden(true)
-            Text(list.name)
-                .font(.montserratBold(header ? 26 : 19, relativeTo: .title3))
-                .lineLimit(header ? nil : 2)
-                .foregroundStyle(Theme.v3Text1)
-            Text(l10n.t(.artlistCreator, list.ownerName.isEmpty ? l10n.t(.artlistCreatorUID, String(list.uid)) : list.ownerName))
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(Theme.v3Text2)
-            if !list.description.isEmpty {
-                Text(list.description)
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.v3Text2)
-                    .lineSpacing(3)
-                    .lineLimit(header ? nil : 2)
+        HStack(spacing: 12) {
+            ArtlistCoverDeck(list: list, size: 64, corner: 14, picker: true)
+            VStack(alignment: .leading, spacing: 4) {
+                PlazaText(value: list.name, size: 15.5, weight: 700).lineLimit(2)
+                if !list.description.isEmpty {
+                    PlazaText(value: list.description, size: 12.5, color: Theme.v3Text2).lineLimit(1)
+                }
+                PlazaText(value: String(format: language.t(.artlistCounts), list.workCount, list.saveCount),
+                          size: 12, weight: 500, color: Theme.v3Text2).lineLimit(1)
             }
-            Text(String(format: l10n.t(.artlistCounts), list.workCount, list.saveCount))
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(Theme.v3Text2)
-            if let count = list.overlapCount, count > 0 {
-                Text(PlazaCopy(tag: l10n.activeTag).format("artlist_overlap_badge", String(count)))
-                    .font(.footnote).foregroundStyle(Theme.v3TextAccent)
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if picker {
-                Text(l10n.t(list.containsWork == true ? .artlistAdded : .artlistAdd))
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.v3TextAccent)
+                PlazaText(value: language.t(list.containsWork == true ? .artlistAdded : .artlistAdd),
+                          size: 12, weight: 600, color: ArtlistPalette.accent)
+                    .lineLimit(1).padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(ArtlistPalette.primary.opacity(0.14), in: Capsule())
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .background(header ? Color.clear : Theme.v3Surface1, in: .rect(cornerRadius: 22))
+        .padding(12)
+        .frame(minHeight: 88)
+        .background(ArtlistPalette.card, in: .rect(cornerRadius: 22))
+        .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(ArtlistPalette.hairline, lineWidth: 0.5) }
         .contentShape(.rect(cornerRadius: 22))
         .accessibilityElement(children: .combine)
     }
+}
 
-    private var coverURL: URL? {
-        guard let cover = list.cover, !mute.isIllustMuted(cover.id),
-              !mute.filter([cover]).isEmpty else { return nil }
-        return cover.imageUrls?.medium.flatMap(URL.init(string:))
+struct ArtlistBrowseCard: View {
+    let list: Artlist
+    var gallery = false
+    var stageHeight: CGFloat = 124
+    var showCurator = true
+    let viewer: Int64
+    let busy: Bool
+    var quickAction: (() -> Void)?
+    @Environment(OnboardingStore.self) private var language
+
+    private var copy: ArtlistCopy { .init(tag: language.activeTag) }
+    private var owned: Bool { viewer > 0 && viewer == list.uid }
+    private var author: String { list.ownerName.isEmpty ? language.t(.artlistCreatorUID, String(list.uid)) : list.ownerName }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            stage
+            if !gallery, !list.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                NavigationLink(value: AppRoute.artlistDetail(list.id)) {
+                    ArtlistNote(text: list.description)
+                        .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, showCurator ? 2 : 13)
+                }.buttonStyle(.plain)
+            }
+            if showCurator { footer }
+        }
+        .background(ArtlistPalette.card)
+        .clipShape(.rect(cornerRadius: 22))
+        .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(ArtlistPalette.hairline, lineWidth: 0.5).allowsHitTesting(false) }
+    }
+
+    private var stage: some View {
+        HStack(alignment: .top, spacing: 0) {
+            NavigationLink(value: AppRoute.artlistDetail(list.id)) {
+                HStack(spacing: gallery ? 11 : 13) {
+                    ArtlistCoverDeck(list: list, size: gallery ? 92 : 84, corner: 16)
+                    identity.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.leading, gallery ? 13 : 14)
+                .padding(.vertical, gallery ? 12 : 13)
+                .frame(minHeight: gallery ? stageHeight : 118)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PlazaPressStyle())
+            .accessibilityIdentifier("artlist-open-\(list.id)")
+            if let quickAction {
+                ArtlistQuickAction(owned: owned, saved: list.saved, busy: busy, action: quickAction)
+                    .accessibilityIdentifier("artlist-quick-\(list.id)")
+                    .padding(.top, gallery ? 12 : 13)
+            }
+        }
+        .padding(.trailing, quickAction != nil ? (gallery ? 4 : 6) : 13)
+        .background { ArtlistStage(url: artlistCoverURL(list)) }
+    }
+
+    private var identity: some View {
+        VStack(alignment: .leading, spacing: gallery ? 6 : 7) {
+            PlazaText(value: list.name, size: gallery ? 15.5 : 16.5, weight: 700, color: .white,
+                      lineHeight: gallery ? 19.2 : 20.5)
+                .lineLimit(2).shadow(color: .black.opacity(0.32), radius: 3, y: 1)
+            FlowLayout(spacing: 6) {
+                ArtlistGlassBadge(title: badge)
+                if let date = list.updatedAt ?? list.createdAt, date > 0 {
+                    let formatter = RelativeDateTimeFormatter()
+                    let time = Date(timeIntervalSince1970: date / 1000)
+                    let _ = formatter.locale = language.currentLocale
+                    let relative = formatter.localizedString(for: time, relativeTo: Date())
+                    PlazaText(value: gallery ? relative : copy.format("artlist_detail_updated_ago", relative),
+                              size: gallery ? 10.5 : 11, weight: 500, color: .white.opacity(0.84)).lineLimit(1)
+                }
+            }
+            PlazaText(value: metrics, size: gallery ? 12 : 12.5, weight: 500, color: .white.opacity(0.88))
+                .lineLimit(2)
+        }
+        .multilineTextAlignment(.leading)
+    }
+
+    private var metrics: String {
+        let works = artlistMetric(list.workCount)
+        let saves = artlistMetric(list.saveCount)
+        return "\(works) \(copy.text("artlist_detail_unit_works"))  ·  \(saves) \(copy.text("artlist_detail_unit_saves"))"
+    }
+
+    private var badge: String {
+        if let overlap = list.overlapCount, overlap > 0 { return copy.format("artlist_overlap_badge", String(overlap)) }
+        if owned { return language.t(.artlistMineTitle) }
+        if gallery, list.highlightReason == "trending" { return copy.text("artlist_discover_badge_trending") }
+        if gallery, list.highlightReason == "fresh" { return copy.text("artlist_discover_badge_fresh") }
+        return copy.format("artlist_detail_id_badge", String(list.id))
+    }
+
+    private var footer: some View {
+        NavigationLink(value: AppRoute.userProfile(list.uid)) {
+            HStack(spacing: gallery ? 7 : 8) {
+                ArtlistAvatar(name: author, url: list.ownerAvatarUrl, size: gallery ? 24 : 26)
+                PlazaText(value: author, size: gallery ? 12.5 : 13, weight: 600).lineLimit(1)
+                if !gallery {
+                    PlazaText(value: copy.text("artlist_detail_curator_badge"), size: 10, weight: 600, color: ArtlistPalette.accent)
+                        .lineLimit(1).padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(ArtlistPalette.primary.opacity(0.10), in: Capsule())
+                }
+                Spacer(minLength: 0)
+                if gallery, let count = list.distinctArtistCount, count >= 2 {
+                    PlazaText(value: copy.format("artlist_discover_artists_count", String(count)), size: 11.5,
+                              weight: 500, color: Theme.v3Text2).lineLimit(1).fixedSize()
+                }
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.v3Text2.opacity(0.72)).frame(width: 16)
+            }
+            .frame(minHeight: 48)
+            .padding(.leading, gallery ? 13 : 14).padding(.trailing, 10).padding(.top, 2).padding(.bottom, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlazaPressStyle())
     }
 }
 
@@ -378,25 +550,58 @@ struct ArtlistActionStyle: ButtonStyle {
             .padding(.horizontal, 18)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 48)
-            .foregroundStyle(primary ? Color.white : Theme.v3TextAccent)
-            .background(primary ? Theme.brand : Theme.brand.opacity(0.12), in: .capsule)
+            .foregroundStyle(primary ? Color.white : ArtlistPalette.accent)
+            .background(primary ? ArtlistPalette.primary : ArtlistPalette.primary.opacity(0.12), in: .capsule)
             .opacity(enabled ? 1 : 0.45)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
     }
 }
 
-private struct ArtlistLoadingCards: View {
+struct ArtlistLoadingCard: View {
+    var gallery = false
+    var picker = false
+
     var body: some View {
-        ForEach(0..<2) { _ in
-            VStack(alignment: .leading, spacing: 12) {
-                RoundedRectangle(cornerRadius: 17).frame(height: 150)
-                RoundedRectangle(cornerRadius: 4).frame(width: 150, height: 19)
-                RoundedRectangle(cornerRadius: 4).frame(width: 90, height: 12)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 13) {
+                RoundedRectangle(cornerRadius: 16).frame(width: picker ? 64 : gallery ? 92 : 84,
+                                                          height: picker ? 64 : gallery ? 92 : 84)
+                VStack(alignment: .leading, spacing: 8) {
+                    RoundedRectangle(cornerRadius: 4).frame(height: 14)
+                    Capsule().frame(width: 70, height: 13)
+                    RoundedRectangle(cornerRadius: 4).frame(height: 11).padding(.trailing, 24)
+                }
+                if !picker { Circle().frame(width: 34, height: 34).frame(width: 42, height: 48, alignment: .top) }
             }
-            .foregroundStyle(Theme.v3Surface2)
-            .padding(16)
-            .background(Theme.v3Surface1, in: .rect(cornerRadius: 22))
-            .accessibilityHidden(true)
+            .padding(.horizontal, 14).padding(.vertical, picker ? 12 : 16)
+            if !picker {
+                HStack(spacing: 8) {
+                    Circle().frame(width: 24, height: 24)
+                    RoundedRectangle(cornerRadius: 4).frame(width: 84, height: 11)
+                }
+                .padding(.horizontal, 14).frame(height: 54)
+            }
         }
+        .foregroundStyle(Theme.v3Surface2)
+        .background(ArtlistPalette.card, in: .rect(cornerRadius: 22))
+        .accessibilityHidden(true)
+    }
+}
+
+struct ArtlistDockButtonStyle: ButtonStyle {
+    var primary = false
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.montserratBold(primary ? 14 : 13.5))
+            .lineLimit(1)
+            .padding(.horizontal, primary ? 18 : 14)
+            .frame(minHeight: 44)
+            .foregroundStyle(primary ? Color.white : ArtlistPalette.accent)
+            .background(primary ? ArtlistPalette.primary : ArtlistPalette.primary.opacity(0.12), in: Capsule())
+            .opacity(enabled ? 1 : 0.5)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.95 : 1)
     }
 }

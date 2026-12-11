@@ -226,10 +226,20 @@ final class CommunityState {
     }
 }
 
+private struct CommunityFollowButtonStyle: ViewModifier {
+    let glass: Bool
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if glass { content.buttonStyle(PlazaPressStyle()) }
+        else { content.buttonStyle(.bordered) }
+    }
+}
+
 struct CommunityFollowButton: View {
     let target: Int64
     var initial: Bool?
     var followedBy = false
+    var glass = false
     var onUpdate: ((CommunitySummary) -> Void)?
     @State private var state = CommunityState.shared
     @State private var error = false
@@ -244,7 +254,8 @@ struct CommunityFollowButton: View {
         if owner > 0, owner != target, target > 0 {
             Group {
                 if let following {
-                    Button(copy.text(following ? "community_followed_short" : followedBy ? "community_follow_back" : "community_follow_short")) {
+                    let label = copy.text(following ? "community_followed_short" : followedBy ? "community_follow_back" : "community_follow_short")
+                    Button {
                         Task {
                             do {
                                 if let result = try await state.toggle(target, current: following, owner: owner) {
@@ -252,8 +263,19 @@ struct CommunityFollowButton: View {
                                 }
                             } catch { self.error = !isCancellation(error) }
                         }
+                    } label: {
+                        if glass {
+                            PlazaText(value: label, size: 12, weight: 600, color: following ? .white.opacity(0.92) : Color(hex: 0x141720))
+                                .lineLimit(1).padding(.horizontal, 12)
+                                .frame(minHeight: 30)
+                                .background(.white.opacity(following ? 0.14 : 0.90), in: Capsule())
+                                .overlay { Capsule().strokeBorder(.white.opacity(following ? 0.22 : 0), lineWidth: 0.5) }
+                                .frame(minHeight: 48).contentShape(Rectangle())
+                        } else {
+                            Text(label)
+                        }
                     }
-                    .buttonStyle(.bordered)
+                    .modifier(CommunityFollowButtonStyle(glass: glass))
                     .disabled(state.busy.contains(target))
                     .frame(minHeight: 44)
                 } else if lookupFailed {

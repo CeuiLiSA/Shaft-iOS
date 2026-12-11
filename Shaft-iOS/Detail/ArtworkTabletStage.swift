@@ -14,23 +14,22 @@ import SwiftUI
 ///   3P+ works get the reader pill. Back / more are glass circles in the two top
 ///   corners. Tapping a page opens the full-screen viewer.
 /// - The floating controls each keep clear of the system bars.
-struct ArtworkTabletStage: View {
+struct ArtworkTabletStage<NavigationBar: View>: View {
     let illust: Illust
     let pages: [IllustPageURLs]
     let forceOriginal: Bool
-    let onBack: () -> Void
-    let onMore: () -> Void
     let onOpenReader: () -> Void
     let onOpenViewer: (Int) -> Void
+    @ViewBuilder var navigationBar: () -> NavigationBar
 
     @State private var currentPage: Int? = 0
     @Environment(OnboardingStore.self) private var l10n
 
     /// Pill fill floating over any artwork: black 45 %, white text reads everywhere.
-    private static let scrimPill = Color.black.opacity(0x73 / 255)
-    private static let stripWidth: CGFloat = 72
-    private static let stripThumb: CGFloat = 52
-    private static let overlayEdge: CGFloat = 72
+    private let scrimPill = Color.black.opacity(0x73 / 255)
+    private let stripWidth: CGFloat = 72
+    private let stripThumb: CGFloat = 52
+    private let overlayEdge: CGFloat = 72
 
     var body: some View {
         GeometryReader { geo in
@@ -51,20 +50,12 @@ struct ArtworkTabletStage: View {
                 }
             }
             .ignoresSafeArea()
-            .nativeHeroTopBar {
-                HStack {
-                    glassButton("chevron.backward", l10n.t(.chatActionBack), action: onBack)
-                    Spacer()
-                    glassButton("ellipsis", l10n.t(.chatActionMore), action: onMore)
-                }
-                .padding(.top, 16)
-                .padding(.horizontal, 20)
-            }
+            .nativeHeroTopBar(showsEdgeEffect: false, content: navigationBar)
             .overlay(alignment: .trailing) {
                 if pages.count > 1, illust.type != "ugoira" {
                     strip
                         .padding(.trailing, 12)
-                        .padding(.vertical, max(Self.overlayEdge - safe.top, 16))
+                        .padding(.vertical, max(overlayEdge - safe.top, 16))
                 }
             }
             .overlay(alignment: .bottom) {
@@ -74,7 +65,7 @@ struct ArtworkTabletStage: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(Self.scrimPill, in: .capsule)
+                        .background(scrimPill, in: .capsule)
                         .padding(.bottom, 20)
                 }
             }
@@ -90,7 +81,7 @@ struct ArtworkTabletStage: View {
                         .padding(.leading, 16)
                         .padding(.trailing, 18)
                         .frame(minHeight: 44)
-                        .background(Self.scrimPill, in: .capsule)
+                        .background(scrimPill, in: .capsule)
                     }
                     .buttonStyle(.plain)
                     .padding(.leading, 20)
@@ -134,7 +125,7 @@ struct ArtworkTabletStage: View {
                         } label: {
                             PixivAsyncImage(url: thumbURL(index), contentMode: .fill, showsProgress: false,
                                             placeholder: Theme.v3Surface2)
-                                .frame(width: Self.stripThumb, height: Self.stripThumb)
+                                .frame(width: stripThumb, height: stripThumb)
                                 .clipShape(.rect(cornerRadius: 12))
                                 .overlay {
                                     if selected {
@@ -150,10 +141,10 @@ struct ArtworkTabletStage: View {
                 }
                 .padding(.top, 10)
                 .padding(.bottom, 2)
-                .frame(width: Self.stripWidth)
+                .frame(width: stripWidth)
             }
             .fixedSize(horizontal: false, vertical: true)
-            .background(Self.scrimPill, in: .rect(cornerRadius: 20))
+            .background(scrimPill, in: .rect(cornerRadius: 20))
             .onChange(of: currentPage) { _, page in
                 if let page { withAnimation { proxy.scrollTo(page, anchor: .center) } }
             }
@@ -163,20 +154,6 @@ struct ArtworkTabletStage: View {
     private func thumbURL(_ index: Int) -> URL? {
         let urls = illust.metaPages?.indices.contains(index) == true ? illust.metaPages?[index].imageUrls : illust.imageUrls
         return (urls?.squareMedium ?? urls?.medium).flatMap(URL.init(string:))
-    }
-
-    /// Round glass button floating over the artwork (back / more): black 45 % + white glyph.
-    private func glassButton(_ system: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: system)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-                .background(Self.scrimPill, in: .circle)
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
     }
 }
 

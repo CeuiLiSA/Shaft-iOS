@@ -225,6 +225,8 @@ private struct FilterTarget: Hashable {
 /// overlays and hides on scroll-down.
 struct IllustDetailView: View {
     let illustId: Int64
+    private let returningToProfileID: Int64?
+    private let onOpenAuthor: ((Int64) -> Void)?
     @State private var vm: IllustDetailViewModel
     @State private var showViewer = false
     @State private var filterTarget: FilterTarget?
@@ -233,7 +235,6 @@ struct IllustDetailView: View {
     @State private var showBookmarkSheet = false
     @State private var showReport = false
     @State private var createSnapshot = false
-    @State private var showMenu = false
     @State private var showMuteSettings = false
     @State private var showComposer = false
     @State private var translateText: String?
@@ -270,11 +271,15 @@ struct IllustDetailView: View {
 
     init(illustId: Int64) {
         self.illustId = illustId
+        returningToProfileID = nil
+        onOpenAuthor = nil
         _vm = State(wrappedValue: IllustDetailViewModel(illustId: illustId))
     }
 
-    init(illust: Illust) {
+    init(illust: Illust, returningToProfileID: Int64? = nil, onOpenAuthor: ((Int64) -> Void)? = nil) {
         self.illustId = illust.id
+        self.returningToProfileID = returningToProfileID
+        self.onOpenAuthor = onOpenAuthor
         _vm = State(wrappedValue: IllustDetailViewModel(illust: illust))
     }
 
@@ -315,84 +320,98 @@ struct IllustDetailView: View {
         withAnimation(.easeOut(duration: 0.2)) { toolbarTitleVisible = visible }
     }
 
-    /// Rows of the V3 overflow menu — 1:1 with `ArtworkV3Fragment.showMoreMenu`
-    /// (order, labels and actions), rendered by `V3MenuDialog`.
-    ///
-    /// Deviation: upstream's AI upscale / AI rembg rows and "share to plaza"
-    /// have no iOS counterpart — the first two run a bundled ncnn model, the
-    /// third is behind `Dev.showPlazaShareInArtwork`. 「滤镜」 keeps its slot after them.
-    private var menuRows: [V3MenuRow] {
-        guard let illust = vm.illust else { return [] }
-        var rows: [V3MenuRow] = [
-            V3MenuRow(title: l10n.t(.actionShare), icon: "square.and.arrow.up") {
-                shareItem = ShareTarget(url: pixivURL)
-            },
-            V3MenuRow(title: l10n.t(.artworkV3ShareFirstImage), icon: "square.and.arrow.up") {
-                Task { await shareFirstImage(illust) }
-            },
-            V3MenuRow(title: l10n.t(.artworkV3CopyWorkLink), icon: "arrow.up.forward.app") {
-                UIPasteboard.general.string = pixivURL.absoluteString
-            },
-            V3MenuRow(title: l10n.t(.snapshotCreate), icon: "photo.on.rectangle") {
-                createSnapshot = true
-            },
-            V3MenuRow(title: l10n.t(.artlistAdd), icon: "rectangle.stack.badge.plus") {
-                artlistSelection = ArtlistSelection(workIDs: [illust.id])
-            },
-            V3MenuRow(title: l10n.t(.artworkV3MuteSettings), icon: "gearshape") {
-                showMuteSettings = true
-            },
-            V3MenuRow(title: l10n.t(.artworkV3MuteThisWork), icon: "eye.slash") {
-                mute.setIllustMuted(illustId, true)
-            },
-            V3MenuRow(title: l10n.t(.artworkV3FlagPost), icon: "flag") {
-                showReport = true
-            },
-        ]
-        if illust.type != "ugoira", pdfTask == nil {
-            let copy = PlazaCopy(tag: l10n.activeTag)
-            rows.append(V3MenuRow(title: copy.text("export_pdf"), icon: "doc") { exportPDF(illust, original: false) })
-            rows.append(V3MenuRow(title: copy.text("export_pdf_original"), icon: "doc.richtext") { exportPDF(illust, original: true) })
+    @ViewBuilder
+    private var artworkMenu: some View {
+        if let illust = vm.illust {
+            Section {
+                Button(l10n.t(.actionShare), systemImage: "square.and.arrow.up") {
+                    shareItem = ShareTarget(url: pixivURL)
+                }
+                Button(l10n.t(.artworkV3ShareFirstImage), systemImage: "photo") {
+                    Task { await shareFirstImage(illust) }
+                }
+                Button(l10n.t(.artworkV3CopyWorkLink), systemImage: "link") {
+                    UIPasteboard.general.url = pixivURL
+                }
+                Button(l10n.t(.snapshotCreate), systemImage: "photo.on.rectangle") {
+                    createSnapshot = true
+                }
+                Button(l10n.t(.artlistAdd), systemImage: "rectangle.stack.badge.plus") {
+                    artlistSelection = ArtlistSelection(workIDs: [illust.id])
+                }
+            }
+
+            if illust.type != "ugoira" {
+                Section {
+                    if pdfTask == nil {
+                        let copy = PlazaCopy(tag: l10n.activeTag)
+                        Button(copy.text("export_pdf"), systemImage: "doc") { exportPDF(illust, original: false) }
+                        Button(copy.text("export_pdf_original"), systemImage: "doc.richtext") { exportPDF(illust, original: true) }
+                    }
+                    Button(l10n.t(.artworkV3LoadOriginal), systemImage: "eye") {
+                        vm.forceOriginalPreview = true
+                    }
+                    Button(l10n.t(.imageFilter), systemImage: "camera.filters") {
+                        filterTarget = FilterTarget(illust: illust, page: 0)
+                    }
+                }
+            }
+
+            Section {
+                Button(l10n.t(.artworkV3MuteSettings), systemImage: "gearshape") {
+                    showMuteSettings = true
+                }
+                Button(l10n.t(.artworkV3MuteThisWork), systemImage: "eye.slash") {
+                    mute.setIllustMuted(illustId, true)
+                }
+                Button(l10n.t(.artworkV3FlagPost), systemImage: "flag") {
+                    showReport = true
+                }
+            }
         }
-        if illust.type != "ugoira" {
-            rows.append(V3MenuRow(title: l10n.t(.artworkV3LoadOriginal), icon: "eye") {
-                vm.forceOriginalPreview = true
-            })
-            // 动图的 original 是 zip，没有可套滤镜的静图。iOS 详情页没有页码浮标，取首图（同 Android 滑进简介区时的回退）。
-            rows.append(V3MenuRow(title: l10n.t(.imageFilter), icon: "camera.filters") {
-                filterTarget = FilterTarget(illust: illust, page: 0)
-            })
-        }
-        return rows
     }
 
-    private var detailTopBarRow: some View {
+    private func detailTopBar(showTitle: Bool = true) -> some View {
         ZStack {
-            Text(vm.illust?.title ?? "")
-                .font(.montserratBold(18))
-                .foregroundStyle(Theme.v3Text1)
-                .lineLimit(1)
-                .padding(.horizontal, 56)
-                .opacity(toolbarTitleVisible ? 1 : 0)
-            HStack {
-                Button { dismiss() } label: {
-                    DetailGlassCircle(system: "chevron.backward")
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(l10n.t(.chatActionBack))
-                .accessibilityIdentifier("detail-back")
-                Spacer()
-                // Upstream `nav_more` opens a centered `V3MenuDialog`, not a
-                // system menu — see the overlay on `body`.
-                Button { showMenu = true } label: {
-                    DetailGlassCircle(system: "ellipsis")
-                }
-                .buttonStyle(.plain)
+            if showTitle {
+                Text(vm.illust?.title ?? "")
+                    .font(.montserratBold(18))
+                    .foregroundStyle(Theme.v3Text1)
+                    .lineLimit(1)
+                    .padding(.horizontal, 56)
+                    .opacity(toolbarTitleVisible ? 1 : 0)
+            }
+            if #available(iOS 26, *) {
+                GlassEffectContainer(spacing: 4) { artworkToolbarControls }
+            } else {
+                artworkToolbarControls
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topBarHeight = $0 }
+        .padding(.vertical, 2)
+    }
+
+    private var artworkToolbarControls: some View {
+        HStack {
+            Button { dismiss() } label: {
+                DetailGlassCircle(system: "chevron.backward", diameter: 40)
+                    .frame(width: 44, height: 48).contentShape(Rectangle())
+            }
+            .accessibilityLabel(l10n.t(.chatActionBack))
+            .accessibilityIdentifier("detail-back")
+
+            Spacer()
+
+            if vm.illust != nil {
+                Menu { artworkMenu } label: {
+                    DetailGlassCircle(system: "ellipsis", diameter: 40)
+                        .frame(width: 44, height: 48).contentShape(Rectangle())
+                }
+                .accessibilityLabel(l10n.t(.chatActionMore))
+                .accessibilityIdentifier("detail-more")
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     var body: some View {
@@ -427,11 +446,12 @@ struct IllustDetailView: View {
             illust: illust,
             pages: IllustPages.pages(for: illust),
             forceOriginal: vm.forceOriginalPreview,
-            onBack: { dismiss() },
-            onMore: { showMenu = true },
             onOpenReader: { showComicReader = true },
             onOpenViewer: { index in viewerIndex = index; showViewer = true }
-        )
+        ) {
+            detailTopBar(showTitle: false)
+                .padding(.top, 14).padding(.horizontal, 8)
+        }
         ZStack {
             ArtworkTabletBackdrop(url: illust.imageUrls?.squareMedium.flatMap(URL.init(string:)))
             if sideBySide {
@@ -512,7 +532,10 @@ struct IllustDetailView: View {
                 handleScroll(distance: distance)
             }
             .ignoresSafeArea(.container, edges: .top)
-            .nativeHeroTopBar { detailTopBarRow }
+            .nativeHeroTopBar(showsEdgeEffect: vm.illust == nil || toolbarTitleVisible) {
+                detailTopBar()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { topBarHeight = $0 }
+            }
             // Keep the bar's measured inset during a drag or a reversal.
             // Only the controls and the system's edge protection change.
             .nativeScrollBar(.bottom, showsEdgeEffect: actionBarVisible) {
@@ -634,8 +657,6 @@ struct IllustDetailView: View {
         // Deviation: iOS has no bundled translator, so the same text goes to the
         // system translation sheet, which is the platform-native equivalent.
         .translationPresentation(isPresented: $showTranslate, text: translateText ?? "")
-        // `V3MenuDialog`: a centered 78 %-width card, not a system menu.
-        .v3MenuDialog(isPresented: $showMenu, rows: menuRows)
         .sheet(item: $shareItem, onDismiss: cleanPDF) { target in
             V3ShareSheet(items: target.items)
         }
@@ -763,6 +784,13 @@ struct IllustDetailView: View {
         infoSections(for: illust)
     }
 
+    private var authorNavigation: ((Int64) -> Void)? {
+        if let returningToProfileID, vm.illust?.user?.id == returningToProfileID {
+            return { _ in dismiss() }
+        }
+        return onOpenAuthor
+    }
+
     /// Everything below the pages. On a tablet (#1087) this is the whole info
     /// column; the artwork itself lives in `ArtworkTabletStage`.
     @ViewBuilder
@@ -782,7 +810,7 @@ struct IllustDetailView: View {
             V3SeriesStrip(series: series)
         }
 
-        V3ArtistCard(vm: vm)
+        V3ArtistCard(vm: vm, onOpenAuthor: authorNavigation)
 
         if !vm.captionPlain.isEmpty {
             V3CaptionSection(
@@ -1241,67 +1269,72 @@ private struct V3SeriesStrip: View {
 /// theme-colored ring, name/handle stack, the follow pill, and the 2-line bio.
 private struct V3ArtistCard: View {
     let vm: IllustDetailViewModel
-    @Environment(OnboardingStore.self) private var l10n
+    let onOpenAuthor: ((Int64) -> Void)?
 
     var body: some View {
         if let user = vm.illust?.user {
-            // The whole glass card opens the artist page (1:1 with upstream's
-            // `b.artistCard.setOnClickListener(openUser)`) — not just the name.
-            // The follow pill is lifted into an overlay so it keeps its own tap
-            // (and long-press → private) instead of triggering the navigation; a
-            // hidden copy inside the link reserves its exact footprint so the
-            // name truncates rather than running under it.
-            NavigationLink(value: AppRoute.userProfile(user.id)) {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 8) {
-                        PixivAsyncImage(url: avatarURL(for: user), showsProgress: false)
-                            .frame(width: 58, height: 58)
-                            .clipShape(.circle)
-                            .overlay(Circle().strokeBorder(Theme.brand, lineWidth: 1.5))
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(user.name ?? "")
-                                .font(.montserratBold(16))
-                                .tracking(-0.16)      // letterSpacing −0.01 × 16sp
-                                .foregroundStyle(Theme.v3Text1)
-                                .lineLimit(1)
-                            Text("@\(user.account ?? "")")
-                                .font(.montserratMedium(11))
-                                .foregroundStyle(Theme.v3Text3)
-                        }
-                        Spacer(minLength: 8)
-                        FollowButton(followed: vm.authorFollowed, onTap: {}, onLongPress: {})
-                            .hidden()
+            authorLink(user)
+                .buttonStyle(PressableCardStyle())
+                .overlay(alignment: .topTrailing) {
+                    FollowButton(followed: vm.authorFollowed) {
+                        Task { await vm.toggleFollow() }
+                    } onLongPress: {
+                        Task { await vm.toggleFollow(restrict: "private") }
                     }
-                    // `artist_bio`: 2 lines, 12sp, `v3_text_2`, 1.65 line spacing.
-                    if let bio = user.comment, !bio.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text(V3Caption.plain(bio))
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.v3Text2)
-                            .lineSpacing(12 * 0.65)
-                            .lineLimit(2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.top, 14)
-                    }
+                    .padding(.trailing, 12)
+                    .padding(.top, 31)   // 18dp card padding + (58 − 32) / 2 avatar centering
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 18)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .v3Glass(corner: 28)
-                .contentShape(.rect(cornerRadius: 28))
-            }
-            .buttonStyle(PressableCardStyle())
-            .overlay(alignment: .topTrailing) {
-                FollowButton(followed: vm.authorFollowed) {
-                    Task { await vm.toggleFollow() }
-                } onLongPress: {
-                    Task { await vm.toggleFollow(restrict: "private") }
-                }
-                .padding(.trailing, 12)
-                .padding(.top, 31)   // 18dp card padding + (58 − 32) / 2 avatar centering
-            }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 18)
+                .padding(.bottom, 18)
         }
+    }
+
+    @ViewBuilder
+    private func authorLink(_ user: PixivUser) -> some View {
+        if let onOpenAuthor {
+            Button { onOpenAuthor(user.id) } label: { authorContent(user) }
+        } else {
+            NavigationLink(value: AppRoute.userProfile(user.id)) { authorContent(user) }
+        }
+    }
+
+    private func authorContent(_ user: PixivUser) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                PixivAsyncImage(url: avatarURL(for: user), showsProgress: false)
+                    .frame(width: 58, height: 58)
+                    .clipShape(.circle)
+                    .overlay(Circle().strokeBorder(Theme.brand, lineWidth: 1.5))
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(user.name ?? "")
+                        .font(.montserratBold(16))
+                        .tracking(-0.16)      // letterSpacing −0.01 × 16sp
+                        .foregroundStyle(Theme.v3Text1)
+                        .lineLimit(1)
+                    Text("@\(user.account ?? "")")
+                        .font(.montserratMedium(11))
+                        .foregroundStyle(Theme.v3Text3)
+                }
+                Spacer(minLength: 8)
+                FollowButton(followed: vm.authorFollowed, onTap: {}, onLongPress: {})
+                    .hidden()
+            }
+            // `artist_bio`: 2 lines, 12sp, `v3_text_2`, 1.65 line spacing.
+            if let bio = user.comment, !bio.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(V3Caption.plain(bio))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.v3Text2)
+                    .lineSpacing(12 * 0.65)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 14)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .v3Glass(corner: 28)
+        .contentShape(.rect(cornerRadius: 28))
     }
 
     private func avatarURL(for user: PixivUser) -> URL? {
@@ -2369,12 +2402,13 @@ struct FlowLayout: Layout {
 
 struct DetailGlassCircle: View {
     let system: String
+    var diameter: CGFloat = 36
+
     var body: some View {
         Image(systemName: system)
             .font(.system(size: 16, weight: .semibold))
             .foregroundStyle(.primary)
-            .frame(width: 36, height: 36)
-            .background(.regularMaterial, in: .circle)
-            .overlay(Circle().stroke(.white.opacity(0.12)))
+            .frame(width: diameter, height: diameter)
+            .nativeToolbarGlassCircle()
     }
 }

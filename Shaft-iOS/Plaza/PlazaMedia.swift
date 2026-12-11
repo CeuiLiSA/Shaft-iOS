@@ -117,7 +117,7 @@ struct PlazaMediaUploader: Sendable {
         }
     }
 
-    func upload(_ image: PlazaAttachment, directory: URL, uid: Int64,
+    func upload(_ image: PlazaAttachment, directory: URL, uid: Int64, scene: String = "plaza",
                 saveTicket: @escaping @Sendable (PlazaUploadTicket) async throws -> Void,
                 progress: @escaping @Sendable (Double) -> Void) async throws -> PlazaMediaObject {
         let file = directory.appendingPathComponent(image.fileName)
@@ -138,9 +138,9 @@ struct PlazaMediaUploader: Sendable {
             }
         }
         if ticket == nil {
-            struct Init: Encodable { let scene = "plaza"; let contentType: String; let size: Int }
+            struct Init: Encodable { let scene: String; let contentType: String; let size: Int }
             let fresh: PlazaUploadTicket = try await api.request(uid: uid, path: "v1/media/upload/init", method: "POST",
-                body: JSONEncoder().encode(Init(contentType: image.contentType, size: image.size)))
+                body: JSONEncoder().encode(Init(scene: scene, contentType: image.contentType, size: image.size)))
             guard fresh.method == "PUT" else { throw PlazaFailure(key: "media_method_error") }
             try await saveTicket(fresh) // Persist before transmitting any bytes.
             ticket = fresh

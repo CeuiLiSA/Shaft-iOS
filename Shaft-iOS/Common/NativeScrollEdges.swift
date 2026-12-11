@@ -33,11 +33,23 @@ extension View {
 
     /// A full-bleed hero extends into the safe area, with the controls above it.
     @ViewBuilder
-    func nativeHeroTopBar<Bar: View>(@ViewBuilder content: () -> Bar) -> some View {
+    func nativeHeroTopBar<Bar: View>(
+        showsEdgeEffect: Bool = true,
+        @ViewBuilder content: () -> Bar
+    ) -> some View {
         if #available(iOS 26, *) {
-            nativeScrollBar(.top, content: content)
+            nativeScrollBar(.top, showsEdgeEffect: showsEdgeEffect, content: content)
         } else {
             overlay(alignment: .top, content: content)
+        }
+    }
+
+    @ViewBuilder
+    func nativeToolbarGlassCircle() -> some View {
+        if #available(iOS 26, *) {
+            glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            background(.regularMaterial, in: Circle())
         }
     }
 

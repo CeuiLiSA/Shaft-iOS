@@ -15,6 +15,12 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXBuildFile section */
+		B47575BD02AECB5A53A1C39F /* artlist-strings.json in Resources */ = {isa = PBXBuildFile; fileRef = 62C3CC8BAB401A1CEEBC35B1 /* artlist-strings.json */; };
+		F015B8AA263DF01A3DEC226D /* ArtlistCoverEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBFD198F4C30648862E47119 /* ArtlistCoverEditor.swift */; };
+		5F2FE60874700012BCB8BD0A /* ArtlistOverview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88B43290CB65EB482DE8BE94 /* ArtlistOverview.swift */; };
+		4E6F09EE3286737685B2E92C /* ArtlistComments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 947A0644BB862B8530C46497 /* ArtlistComments.swift */; };
+		9C34E3A433B70FFD13C9B217 /* DiscoverArtlistSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0F4F4889661EBB9514B75E2 /* DiscoverArtlistSection.swift */; };
+		0C2869817A668F936CF3D1E8 /* ArtlistAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E98D7D8A7D29323FA7A258D /* ArtlistAppearance.swift */; };
 		BF6475D383F18659CDE8B148 /* SecureDNS.swift */ = {isa = PBXBuildFile; fileRef = D8C3DAD6CA345F0E7594D5AE; };
 		78D59783E3FBB2352966AF3E /* MoonSettingsView.swift */ = {isa = PBXBuildFile; fileRef = 46E17298C49F295327F96035; };
 		9D100A9CA3E3FCDFBCB50844 /* HistoryCloud.swift */ = {isa = PBXBuildFile; fileRef = 535CD2CC6F5E8D6DD9318000; };
@@ -306,6 +312,12 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		62C3CC8BAB401A1CEEBC35B1 /* artlist-strings.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = artlist-strings.json; sourceTree = "<group>"; };
+		FBFD198F4C30648862E47119 /* ArtlistCoverEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtlistCoverEditor.swift; sourceTree = "<group>"; };
+		88B43290CB65EB482DE8BE94 /* ArtlistOverview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtlistOverview.swift; sourceTree = "<group>"; };
+		947A0644BB862B8530C46497 /* ArtlistComments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtlistComments.swift; sourceTree = "<group>"; };
+		D0F4F4889661EBB9514B75E2 /* DiscoverArtlistSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiscoverArtlistSection.swift; sourceTree = "<group>"; };
+		8E98D7D8A7D29323FA7A258D /* ArtlistAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtlistAppearance.swift; sourceTree = "<group>"; };
 		D8C3DAD6CA345F0E7594D5AE /* SecureDNS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PixivAPI/SecureDNS.swift"; sourceTree = "<group>"; };
 		46E17298C49F295327F96035 /* MoonSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Backup/MoonSettingsView.swift"; sourceTree = "<group>"; };
 		535CD2CC6F5E8D6DD9318000 /* HistoryCloud.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "History/HistoryCloud.swift"; sourceTree = "<group>"; };
@@ -914,6 +926,12 @@
 				F00EC810687C4CA9BDF56632 /* ArtlistDetailView.swift */,
 				262542F898E14ABCA1FA5627 /* ArtlistCatalogView.swift */,
 				3E095A351AB24427B8A60697 /* ArtlistService.swift */,
+				62C3CC8BAB401A1CEEBC35B1 /* artlist-strings.json */,
+				FBFD198F4C30648862E47119 /* ArtlistCoverEditor.swift */,
+				88B43290CB65EB482DE8BE94 /* ArtlistOverview.swift */,
+				947A0644BB862B8530C46497 /* ArtlistComments.swift */,
+				D0F4F4889661EBB9514B75E2 /* DiscoverArtlistSection.swift */,
+				8E98D7D8A7D29323FA7A258D /* ArtlistAppearance.swift */,
 				A1000000000000000000F118 /* CenterRecommendViews.swift */,
 			);
 			path = Discover;
@@ -1191,6 +1209,7 @@
 				994F23AEE084A479070B7318 /* Real-CUGAN-pro in Resources */,
 				0EDA89DDD8434C0F32D4BD59 /* sticker-strings.json */,
 				3C42E3E85BD9CC29243C20D6 /* plaza-strings.json */,
+				B47575BD02AECB5A53A1C39F /* artlist-strings.json in Resources */,
 				B40AE4713749FB7DEC276F88 /* PlazaAssets.xcassets */,
 				7ECA60654DC5C16B477836CD /* discover-social-strings.json in Resources */,
 				36C9E36195BBEF87FBC8064C /* montserrat_extra_bold.ttf in Resources */,
@@ -1439,6 +1458,11 @@
 				44F6915CFA294E5F99008263 /* ArtlistDetailView.swift in Sources */,
 				F02F6177C5154227AB390DD2 /* ArtlistCatalogView.swift in Sources */,
 				7FAADC6A0B054FBFB54F6364 /* ArtlistService.swift in Sources */,
+				F015B8AA263DF01A3DEC226D /* ArtlistCoverEditor.swift in Sources */,
+				5F2FE60874700012BCB8BD0A /* ArtlistOverview.swift in Sources */,
+				4E6F09EE3286737685B2E92C /* ArtlistComments.swift in Sources */,
+				9C34E3A433B70FFD13C9B217 /* DiscoverArtlistSection.swift in Sources */,
+				0C2869817A668F936CF3D1E8 /* ArtlistAppearance.swift in Sources */,
 				A1000000000000000000B048 /* WebArticleView.swift in Sources */,
 				A1000000000000000000B067 /* ProgressRing.swift in Sources */,
 				A1000000000000000000B0C1 /* BookmarkFeedback.swift in Sources */,

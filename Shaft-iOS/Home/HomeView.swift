@@ -283,8 +283,8 @@ struct HomeView: View {
                     }
                 }
                 .registerRoutes(auth: auth)
-                .environment(\.pushRoute, RoutePusher { path.wrappedValue.append($0) })
         }
+        .environment(\.pushRoute, RoutePusher { path.wrappedValue.append($0) })
     }
 
 #if DEBUG

@@ -20,6 +20,9 @@ struct RouteHost: ViewModifier {
                     // edge-swipe-back; this re-enables it. Inert elsewhere.
                     .background(SwipeBackEnabler())
             }
+            .navigationDestination(for: ArtlistArtworkRoute.self) { route in
+                route.destination { pushRoute(.userProfile($0)) }
+            }
             // Value-based navigation: pushing a full `Illust` (from a waterfall /
             // ranking cell) seeds the detail view so it paints instantly. ID-only
             // entry points (links, history) still use `AppRoute.illustDetail`.
@@ -36,6 +39,9 @@ struct RouteHost: ViewModifier {
         switch route {
             case .illustDetail(let id):
                 IllustDetailView(illustId: id)
+            case .profileArtwork(let illust, let profileID):
+                IllustDetailView(illust: illust, returningToProfileID: profileID)
+                    .environment(\.rankPreview, RankPreview())
             case .novelDetail(let id):
                 NovelDetailView(novelId: id)
             case .novelReader(let id):
@@ -251,6 +257,8 @@ struct RouteHost: ViewModifier {
                 CorpusLibraryView()
             case .artlists(let mine):
                 ArtlistCatalogView(isMine: mine)
+            case .artlistCatalog(let scope):
+                ArtlistCatalogView(isMine: false, initialScope: scope)
             case .artlistDetail(let id):
                 ArtlistDetailView(id: id)
             case .corpusTagDetail(let tag):

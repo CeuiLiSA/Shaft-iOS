@@ -735,7 +735,6 @@ struct WorkCommentsSheet: View {
             if let auth {
                 CommentsView(target: target)
                     .registerRoutes(auth: auth)
-                    .environment(\.pushRoute, RoutePusher { path.append($0) })
             } else {
                 CommentsView(target: target)
                     .navigationDestination(for: AppRoute.self) { route in
@@ -745,6 +744,7 @@ struct WorkCommentsSheet: View {
                     }
             }
         }
+        .environment(\.pushRoute, RoutePusher { path.append($0) })
         .presentationDetents([.large])
     }
 }

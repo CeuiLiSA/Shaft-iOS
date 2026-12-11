@@ -53,6 +53,10 @@ struct PlazaPost: Codable, Hashable, Identifiable, Sendable {
     var objectExtensions: PlazaObjectExtensions?
     var topic: String?
     var authorFollowing: Bool?
+    var threadRootId: Int64?
+    var replyToUid: Int64?
+    var replyToDisplayName: String?
+    var repliesPreview: [PlazaPost]?
     var date: Date { Date(timeIntervalSince1970: createdAt / 1000) }
     var needsFreshImages: Bool { images.contains { $0.expiresAt < plazaNow() + 15_000 } }
     var linkedPages: [String] {

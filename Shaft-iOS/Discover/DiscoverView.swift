@@ -76,6 +76,7 @@ final class DiscoverViewModel {
 /// `forceRefresh` (the only refresh affordance iOS tabs have).
 struct DiscoverView: View {
     @State private var vm = DiscoverViewModel()
+    @State private var artlistRefresh = 0
     @Environment(OnboardingStore.self) private var l10n
     @Environment(\.pushRoute) private var pushRoute
 
@@ -102,6 +103,7 @@ struct DiscoverView: View {
                 .padding(.horizontal, 20).padding(.top, 12)
 
                 PivisionRailSection(articles: vm.pivision)
+                DiscoverArtlistSection(refresh: artlistRefresh)
 
                 if vm.primeTags?.isEmpty != true {
                     TagRailSection(tags: vm.primeTags)
@@ -127,7 +129,10 @@ struct DiscoverView: View {
         .background(Theme.v3Bg)
         // Keep the bottom safe area: the last chips must scroll fully clear of
         // the tab bar (upstream's bottom nav is opaque and never overlaps content).
-        .refreshable { await vm.reload() }
+        .refreshable {
+            artlistRefresh += 1
+            await vm.reload()
+        }
         .task { await vm.start() }
     }
 
@@ -174,7 +179,6 @@ struct DiscoverView: View {
                 chip(.fanboxEntry, "heart.fill", .fanboxHome)
                 chip(.niceFriendWorks, "person.crop.circle.badge.checkmark", .niceFriendWorks)
                 chip(.corpusLibrary, "magnifyingglass", .corpusLibrary)
-                chip(.artlistTitle, "rectangle.stack", .artlists(mine: false))
                 chip(.novelLengthRank, "book.fill", .novelLengthRank)
                 chip(.trendingArtists, "flame.fill", .trendingArtists)
                 chip(.dailyRecommendations, "sparkles", .dailyRecommendations)

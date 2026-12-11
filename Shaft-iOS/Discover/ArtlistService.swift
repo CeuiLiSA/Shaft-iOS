@@ -8,16 +8,97 @@ struct Artlist: Decodable, Identifiable, Sendable {
     let description: String
     let ownerName: String
     let workCount: Int
-    let saveCount: Int
-    let saved: Bool
+    var saveCount: Int
+    var saved: Bool
     let cover: Illust?
     let containsWork: Bool?
     var overlapCount: Int? = nil
+    var createdAt: Double? = nil
+    var updatedAt: Double? = nil
+    var commentCount: Int? = nil
+    var coverMediaId: String? = nil
+    var coverImage: CoverImage? = nil
+    var ownerAvatarUrl: String? = nil
+    var insights: Insights? = nil
+    var distinctArtistCount: Int? = nil
+    var highlightReason: String? = nil
+
+    struct CoverImage: Decodable, Sendable {
+        let url: String
+        let resourceList: [Resource]?
+
+        struct Resource: Decodable, Sendable {
+            let type: String
+            let url: String
+        }
+
+        var preview: URL? {
+            [resourceList?.first { $0.type == "medium" && !$0.url.isEmpty }?.url, url]
+                .compactMap { $0.flatMap(URL.init(string:)) }
+                .first { $0.scheme == "https" && $0.host != nil }
+        }
+    }
+
+    struct Insights: Decodable, Sendable {
+        let totalWorks: Int
+        let illustCount: Int
+        let mangaCount: Int
+        let ugoiraCount: Int
+        let distinctArtistCount: Int
+        let totalPages: Int
+        let totalBookmarks: Int64
+        let artists: [Artist]
+        let topTags: [Tag]
+
+        struct Artist: Decodable, Identifiable, Sendable {
+            let uid: Int64
+            let name: String
+            let avatarUrl: String?
+            let workCount: Int
+            let totalBookmarks: Int64
+            let previewUrls: [String]
+            var id: Int64 { uid }
+        }
+
+        struct Tag: Decodable, Identifiable, Sendable {
+            let name: String
+            let translatedName: String?
+            let count: Int
+            var id: String { name }
+        }
+    }
 
     var shareURL: URL { URL(string: "https://pixshaft.com/artlists/\(id)")! }
 }
 
-enum ArtlistScope: String, CaseIterable, Sendable {
+struct ArtlistShowcase: Decodable, Sendable {
+    struct Stats: Decodable, Sendable {
+        let totalArtlists: Int
+        let totalWorks: Int
+    }
+    let stats: Stats
+    let featured: [Artlist]
+    let recommended: [Artlist]
+    let fresh: [Artlist]
+}
+
+struct ArtlistWorkFilter: Hashable, Sendable {
+    enum Kind: String, CaseIterable {
+        case all, illust, manga, ugoira
+    }
+    var kind: Kind = .all
+    var artist: Int64?
+    var tag: String?
+
+    var query: [URLQueryItem] {
+        [("artist", artist.map(String.init)), ("type", kind == .all ? nil : kind.rawValue), ("tag", tag)]
+            .compactMap { key, value in value.map { URLQueryItem(name: key, value: $0) } }
+    }
+
+    var isActive: Bool { kind != .all || artist != nil || tag != nil }
+}
+
+enum ArtlistScope: String, CaseIterable, Codable, Sendable {
     case all, recommended, mine, saved
 
     var title: LocalizedKey {
@@ -52,6 +133,10 @@ struct ArtlistAPI: Sendable {
         return try await request("v1/artlists", uid: uid, restriction: restriction, items: items)
     }
 
+    func discover(uid: Int64, restriction: Int) async throws -> ArtlistShowcase {
+        try await request("v1/artlists/discover", uid: uid, restriction: restriction, items: [.init(name: "limit", value: "8")])
+    }
+
     func related(uid: Int64, id: Int64, restriction: Int) async throws -> [Artlist] {
         struct Page: Decodable { let items: [Artlist] }
         let page: Page = try await request("v1/artlists/\(id)/related", uid: uid, restriction: restriction,
@@ -70,13 +155,13 @@ struct ArtlistAPI: Sendable {
         try await request("v1/artlists/\(id)", uid: uid, restriction: restriction)
     }
 
-    func works(uid: Int64, id: Int64, restriction: Int, cursor: String?) async throws -> IllustResponse {
+    func works(uid: Int64, id: Int64, restriction: Int, cursor: String?, filter: ArtlistWorkFilter = .init()) async throws -> IllustResponse {
         let items: [URLQueryItem]
         if let cursor {
             guard let query = Self.worksQuery(cursor, id: id) else { throw ArtlistFailure(message: .artlistNetworkError) }
-            items = query
+            items = query + filter.query
         } else {
-            items = []
+            items = filter.query
         }
         return try await request("v1/artlists/\(id)/works", uid: uid, restriction: restriction, items: items)
     }
@@ -88,25 +173,28 @@ struct ArtlistAPI: Sendable {
         return (url.queryItems ?? []).filter { $0.name == "after" || $0.name == "limit" }
     }
 
-    func create(uid: Int64, name: String, description: String, owner: String, requestID: UUID) async throws -> Artlist {
+    func create(uid: Int64, name: String, description: String, owner: String, requestID: UUID, coverMediaID: String? = nil) async throws -> Artlist {
         struct Body: Encodable {
             let name: String
             let description: String
             let ownerName: String
             let requestId: String
+            let coverMediaId: String?
         }
-        let body = Body(name: name, description: description, ownerName: owner, requestId: requestID.uuidString.lowercased())
+        let body = Body(name: name, description: description, ownerName: owner, requestId: requestID.uuidString.lowercased(), coverMediaId: coverMediaID)
         return try await request("v1/artlists", uid: uid, method: "POST", body: JSONEncoder().encode(body))
     }
 
-    func edit(uid: Int64, id: Int64, restriction: Int, name: String? = nil, description: String? = nil, coverID: Int64? = nil) async throws -> Artlist {
+    func edit(uid: Int64, id: Int64, restriction: Int, name: String? = nil, description: String? = nil, coverID: Int64? = nil, coverMediaID: String? = nil, clearCover: Bool? = nil) async throws -> Artlist {
         struct Body: Encodable {
             let name: String?
             let description: String?
             let coverId: Int64?
+            let coverMediaId: String?
+            let clearCoverImage: Bool?
         }
         return try await request("v1/artlists/\(id)", uid: uid, restriction: restriction, method: "PATCH",
-                                 body: JSONEncoder().encode(Body(name: name, description: description, coverId: coverID)))
+                                 body: JSONEncoder().encode(Body(name: name, description: description, coverId: coverID, coverMediaId: coverMediaID, clearCoverImage: clearCover)))
     }
 
     func delete(uid: Int64, id: Int64) async throws {
@@ -235,7 +323,32 @@ private actor ArtlistAddGate {
 final class ArtlistChanges {
     static let shared = ArtlistChanges()
     var revision = 0
-    var viewerUID = BookmarkMirrorService.loggedInUid()
+    var viewerUID = BookmarkMirrorService.loggedInUid() {
+        didSet {
+            if oldValue != viewerUID {
+                saves.removeAll()
+                saving.removeAll()
+            }
+        }
+    }
+    private var saves: [Int64: Artlist] = [:]
+    private(set) var saving: Set<Int64> = []
+
+    func applyingSave(to list: Artlist) -> Artlist {
+        guard let saved = saves[list.id], saved.saved != list.saved else { return list }
+        var result = list
+        result.saved = saved.saved
+        result.saveCount = saved.saveCount
+        return result
+    }
+
+    func toggleSave(_ list: Artlist, restriction: Int) async throws {
+        let uid = viewerUID
+        guard uid != list.uid, saving.insert(list.id).inserted else { return }
+        defer { if viewerUID == uid { saving.remove(list.id) } }
+        let updated = try await ArtlistAPI().setSaved(!applyingSave(to: list).saved, uid: uid, id: list.id, restriction: restriction)
+        if viewerUID == uid { saves[list.id] = updated }
+    }
     var pendingLink: Int64?
 
     static func linkID(_ url: URL) -> Int64? {

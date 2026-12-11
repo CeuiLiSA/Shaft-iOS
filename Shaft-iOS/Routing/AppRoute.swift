@@ -4,6 +4,7 @@ import Foundation
 /// route — see `RouteHost` for the destination registration.
 enum AppRoute: Hashable, Codable, Sendable {
     case illustDetail(Int64)
+    case profileArtwork(Illust, profileID: Int64)
     case novelDetail(Int64)
     case novelReader(Int64)
     case userProfile(Int64)
@@ -97,6 +98,7 @@ enum AppRoute: Hashable, Codable, Sendable {
     case followingNovels
     case corpusLibrary
     case artlists(mine: Bool)
+    case artlistCatalog(ArtlistScope)
     case artlistDetail(Int64)
     case corpusTagDetail(tag: String)
     case corpusTopicAuthors(tag: String)

@@ -535,6 +535,54 @@ final class AndroidSyncPortTests: XCTestCase {
         XCTAssertNil(ArtlistChanges.linkID(URL(string: "shaftintent://artlist?id=123&id=124")!))
     }
 
+    func testArtlistShowcaseDecodesEnrichedCardsAndWorkFilters() throws {
+        let showcase = try JSONDecoder().decode(ArtlistShowcase.self, from: Data("""
+        {"stats":{"totalArtlists":4,"totalWorks":35},"featured":[{
+          "id":12,"uid":345,"name":"Seaside","description":"","ownerName":"Artist",
+          "workCount":2,"saveCount":4,"saved":true,"cover":{"id":678},"commentCount":3,
+          "coverMediaId":"cover-a","coverImage":{"url":"https://cdn.example.com/original","resourceList":[
+            {"type":"small","url":"https://cdn.example.com/small"},
+            {"type":"medium","url":"https://cdn.example.com/medium"}]},
+          "distinctArtistCount":2,"highlightReason":"fresh"
+        }],"recommended":[],"fresh":[]}
+        """.utf8))
+        let card = try XCTUnwrap(showcase.featured.first)
+        XCTAssertEqual(showcase.stats.totalWorks, 35)
+        XCTAssertEqual(card.commentCount, 3)
+        XCTAssertEqual(card.coverImage?.preview?.lastPathComponent, "medium")
+        XCTAssertEqual(card.distinctArtistCount, 2)
+        XCTAssertEqual(card.highlightReason, "fresh")
+
+        let filter = ArtlistWorkFilter(kind: .manga, artist: 345, tag: "a & b")
+        XCTAssertEqual(filter.query, [
+            URLQueryItem(name: "artist", value: "345"), URLQueryItem(name: "type", value: "manga"),
+            URLQueryItem(name: "tag", value: "a & b")
+        ])
+        XCTAssertTrue(filter.isActive)
+        XCTAssertTrue(ArtlistWorkFilter().query.isEmpty)
+    }
+
+    func testArtlistCommentPageKeepsReplyTargetsAndStickerIDs() throws {
+        let page = try JSONDecoder().decode(CommunityCommentPage.self, from: Data("""
+        {"items":[{"id":123,"uid":345,"displayName":"Curator","text":"Root","createdAt":12345,
+          "likeCount":1,"liked":true,"replyCount":3,"images":[],"repliesPreview":[
+            {"id":124,"uid":678,"displayName":"Reader","text":"Reply","createdAt":12346,
+             "replyTo":123,"threadRootId":123,"replyToUid":345,"replyToDisplayName":"Curator",
+             "likeCount":0,"liked":false,"replyCount":0,"images":[],"reactions":[
+               {"emoji":"sticker:480941843273224193","stickerId":"480941843273224193","count":1,"selected":true}
+             ]}
+          ]}],"nextBefore":99,"nextAfter":null,"totalCount":4}
+        """.utf8))
+        let root = try XCTUnwrap(page.items.first)
+        let reply = try XCTUnwrap(root.repliesPreview?.first)
+        XCTAssertEqual(page.nextBefore, 99)
+        XCTAssertEqual(page.totalCount, 4)
+        XCTAssertEqual(root.replyCount, 3)
+        XCTAssertEqual(reply.threadRootId, 123)
+        XCTAssertEqual(reply.replyToDisplayName, "Curator")
+        XCTAssertEqual(reply.reactions?.first?.stickerId, "480941843273224193")
+    }
+
     func testArtlistDecodesPublicProjectionAndExportsOnlyExplicitlyAvailableWorks() throws {
         let lists = try JSONDecoder().decode(ArtlistPage.self, from: Data("""
         {"items":[{"id":12,"uid":345,"name":"Seaside","description":"","ownerName":"Artist",

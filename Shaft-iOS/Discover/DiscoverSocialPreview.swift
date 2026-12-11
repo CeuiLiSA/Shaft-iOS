@@ -22,6 +22,7 @@ struct DiscoverSocialPreview: View {
             .background(Theme.v3Bg)
             .registerRoutes(auth: auth)
         }
+        .environment(\.pushRoute, RoutePusher { path.append($0) })
         .environment(locale)
         .environment(\.locale, Locale(identifier: option("--social-language") ?? "zh-Hans"))
         .environment(\.dynamicTypeSize, args.contains("--social-large") ? .accessibility3 : .large)

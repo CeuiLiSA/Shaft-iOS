@@ -278,7 +278,7 @@ struct UserV3WorkTab: View {
                 NovelListContent(novels: novels, hasMore: feed.nextUrl != nil, onLoadMore: { await feed.loadMore() })
                     .padding(.horizontal, 12).padding(.vertical, 8)
             } else {
-                V3InlineIllustGrid(illusts: illusts, hasMore: feed.nextUrl != nil, onLoadMore: { await feed.loadMore() })
+                V3InlineIllustGrid(illusts: illusts, hasMore: feed.nextUrl != nil, profileID: userId, onLoadMore: { await feed.loadMore() })
             }
         }
         .task { await feed.loadIfNeeded() }
@@ -325,6 +325,7 @@ struct UserV3CollectionTab: View {
                     V3InlineIllustGrid(
                         illusts: visible,
                         hasMore: illustFeed.nextUrl != nil,
+                        profileID: illustFeed.userId,
                         onLoadMore: { await illustFeed.loadMore() }
                     )
                 }
@@ -545,6 +546,7 @@ struct V3TabPlaceholder: View {
 struct V3InlineIllustGrid: View {
     let illusts: [Illust]
     let hasMore: Bool
+    var profileID: Int64? = nil
     let onLoadMore: () async -> Void
 
     @State private var mute = MuteStore.shared
@@ -558,11 +560,9 @@ struct V3InlineIllustGrid: View {
                 estimatedRelativeHeight: { $0.waterfallImageHeightRatio },
                         aspectRatio: { $0.imageAspectRatio }
             ) { illust in
-                NavigationLink(value: illust) {
-                    IllustWaterfallCell(illust: illust)
-                }
-                .buttonStyle(.plain)
-                .contextMenu { IllustCardMenuItems(illust: illust) { illusts } }
+                artworkLink(illust)
+                    .buttonStyle(.plain)
+                    .contextMenu { IllustCardMenuItems(illust: illust) { illusts } }
             }
             .padding(.horizontal, 8)
             .padding(.top, 8)
@@ -574,6 +574,19 @@ struct V3InlineIllustGrid: View {
             }
         }
         .cardMenuHost()
+    }
+
+    @ViewBuilder
+    private func artworkLink(_ illust: Illust) -> some View {
+        if let profileID {
+            NavigationLink(value: AppRoute.profileArtwork(illust, profileID: profileID)) {
+                IllustWaterfallCell(illust: illust)
+            }
+        } else {
+            NavigationLink(value: illust) {
+                IllustWaterfallCell(illust: illust)
+            }
+        }
     }
 }
 
