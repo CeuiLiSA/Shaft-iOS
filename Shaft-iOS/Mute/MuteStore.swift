@@ -63,6 +63,7 @@ final class MuteStore {
         defaultHideR18 = value
         temporaryHideR18 = nil
         defaults.set(value, forKey: hideR18Key)
+        CloudSyncManager.shared.notifyLocalChange(.preferences)
     }
 
     func toggleTemporaryR18() {
@@ -86,6 +87,7 @@ final class MuteStore {
         let clamped = max(1, min(value, 4))
         waterfallColumns = clamped
         defaults.set(clamped, forKey: waterfallColumnsKey)
+        CloudSyncManager.shared.notifyLocalChange(.preferences)
     }
 
     func isUserMuted(_ id: Int64) -> Bool { mutedUserIDs.contains(id) }
@@ -96,6 +98,7 @@ final class MuteStore {
     func setIllustMuted(_ id: Int64, _ muted: Bool) {
         if muted { mutedIllustIDs.insert(id) } else { mutedIllustIDs.remove(id) }
         defaults.set(Array(mutedIllustIDs).map { Int($0) }, forKey: mutedIllustKey)
+        CloudSyncManager.shared.notifyLocalChange(.mutes)
     }
     func isNovelMuted(_ id: Int64) -> Bool { mutedNovelIDs.contains(id) }
 
@@ -103,6 +106,7 @@ final class MuteStore {
     func setNovelMuted(_ id: Int64, _ muted: Bool) {
         if muted { mutedNovelIDs.insert(id) } else { mutedNovelIDs.remove(id) }
         defaults.set(Array(mutedNovelIDs).map { Int($0) }, forKey: mutedNovelKey)
+        CloudSyncManager.shared.notifyLocalChange(.mutes)
     }
     func isTagMuted(_ tag: String) -> Bool { mutedTags.contains(tag) }
 
@@ -121,15 +125,38 @@ final class MuteStore {
     }
 
     func toggleUser(_ id: Int64) {
-        if mutedUserIDs.contains(id) { mutedUserIDs.remove(id) }
-        else { mutedUserIDs.insert(id) }
+        setUserMuted(id, !mutedUserIDs.contains(id))
+    }
+
+    func setUserMuted(_ id: Int64, _ muted: Bool) {
+        if muted { mutedUserIDs.insert(id) } else { mutedUserIDs.remove(id) }
         defaults.set(Array(mutedUserIDs).map { Int($0) }, forKey: mutedUserKey)
+        CloudSyncManager.shared.notifyLocalChange(.mutes)
     }
 
     func toggleTag(_ tag: String) {
         if mutedTags.contains(tag) { mutedTags.remove(tag) }
         else { mutedTags.insert(tag) }
         defaults.set(Array(mutedTags), forKey: mutedTagKey)
+        CloudSyncManager.shared.notifyLocalChange(.mutes)
+    }
+
+    /// Cross-platform sync upsert: replaces any case-variant tag sharing the same lowercase key.
+    func applySyncTag(_ name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let norm = trimmed.lowercased()
+        mutedTags = mutedTags.filter { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != norm }
+        mutedTags.insert(trimmed)
+        defaults.set(Array(mutedTags).sorted(), forKey: mutedTagKey)
+    }
+
+    func removeSyncTag(normalizedLowercase norm: String) {
+        let before = mutedTags.count
+        mutedTags = mutedTags.filter { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != norm }
+        if mutedTags.count != before {
+            defaults.set(Array(mutedTags).sorted(), forKey: mutedTagKey)
+        }
     }
 
     /// Filter helper used by feeds to drop muted users, muted tags, and

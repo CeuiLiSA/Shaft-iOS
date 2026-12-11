@@ -52,6 +52,7 @@ struct ContentView: View {
             HistoryCloud.shared.activate(uid ?? 0)
             RankEntitlements.shared.activate(uid ?? 0)
             invites.useAccount(uid ?? 0)
+            CloudSyncManager.shared.activate(uid ?? 0)
         }
         .task(id: phase == .active && network.isUnmetered) {
             guard phase == .active, network.isUnmetered else { return }

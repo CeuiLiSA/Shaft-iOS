@@ -35,7 +35,10 @@ struct Shaft_iOSApp: App {
         }
         .onChange(of: phase, initial: true) { _, value in
             AppLockController.shared.update(value)
-            if value == .active { unlockAutomatically() }
+            if value == .active {
+                unlockAutomatically()
+                CloudSyncManager.shared.onAppBecameActive()
+            }
             if value == .background { WebDAVBackupScheduler.shared.sync() }
         }
         .onChange(of: AppLockController.shared.authenticating) { _, authenticating in
@@ -92,6 +95,7 @@ private struct RootView: View {
                 if uid > 0 {
                     _ = await BorrowedSearchRemoteConfig.shared.enabled(uid: uid)
                 }
+                CloudSyncManager.shared.start()
             }
     }
 }

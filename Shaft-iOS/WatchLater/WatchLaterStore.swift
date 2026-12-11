@@ -60,12 +60,14 @@ final class WatchLaterStore {
         items.insert(illust, at: 0)
         ids.insert(illust.id)
         save()
+        CloudSyncManager.shared.notifyLocalChange(.watchLater)
     }
 
     func remove(_ id: Int64) {
         items.removeAll { $0.id == id }
         ids.remove(id)
         save()
+        CloudSyncManager.shared.notifyLocalChange(.watchLater)
     }
 
     /// Card long-press toggle. Returns the new membership (true = now saved).
@@ -83,6 +85,7 @@ final class WatchLaterStore {
         items.removeAll()
         ids.removeAll()
         save()
+        CloudSyncManager.shared.notifyLocalChange(.watchLater)
     }
 
     // MARK: Novels
@@ -94,12 +97,14 @@ final class WatchLaterStore {
         novelItems.insert(novel, at: 0)
         novelIds.insert(novel.id)
         saveNovels()
+        CloudSyncManager.shared.notifyLocalChange(.watchLater)
     }
 
     func removeNovel(_ id: Int64) {
         novelItems.removeAll { $0.id == id }
         novelIds.remove(id)
         saveNovels()
+        CloudSyncManager.shared.notifyLocalChange(.watchLater)
     }
 
     /// Novel-card long-press toggle. Returns the new membership (true = now saved).
@@ -116,6 +121,23 @@ final class WatchLaterStore {
     func clearNovels() {
         novelItems.removeAll()
         novelIds.removeAll()
+        saveNovels()
+        CloudSyncManager.shared.notifyLocalChange(.watchLater)
+    }
+
+    /// Cross-platform sync upsert: preserves richer local Illust when already stored locally.
+    func applySyncIllust(_ remote: Illust) {
+        if ids.contains(remote.id) { return }
+        items.insert(remote, at: 0)
+        ids.insert(remote.id)
+        save()
+    }
+
+    /// Cross-platform sync upsert: preserves richer local Novel when already stored locally.
+    func applySyncNovel(_ remote: Novel) {
+        if novelIds.contains(remote.id) { return }
+        novelItems.insert(remote, at: 0)
+        novelIds.insert(remote.id)
         saveNovels()
     }
 

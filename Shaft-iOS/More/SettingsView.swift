@@ -168,6 +168,7 @@ private enum SettingsCatalog {
         .init(id: "translateTargetLanguage", category: .ai, title: .translateTargetLanguageTitle, keywords: "target translation language 翻译 目标 语言"),
 
         // Data
+        .init(id: "cloudSyncV2", category: .data, title: .cloudSyncTitle, description: .cloudSyncEntryDesc, keywords: "cloud sync android ios 跨端 云同步 增量 屏蔽 置顶 稍后再看 阅读进度"),
         .init(id: "webdav", category: .data, title: .webdavSettingsTitle, description: .webdavSettingsEntryDesc, keywords: "webdav 坚果云 nextcloud pcloud NAS backup 备份 同步 自动备份"),
         .init(id: "deviceTransfer", category: .data, title: .deviceTransfer, keywords: "device transfer migration QR Android iOS 换机 迁移 扫码"),
         .init(id: "backup", category: .data, title: .stBackup, keywords: "backup export 备份 导出"),
@@ -1019,6 +1020,12 @@ private struct SettingsCategoryView: View {
 
     @ViewBuilder private var dataContent: some View {
         Section {
+            NavigationLink { CloudSyncSettingsView() } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(l10n.t(.cloudSyncTitle))
+                    Text(l10n.t(.cloudSyncEntryDesc)).font(.caption).foregroundStyle(Theme.v3Text2)
+                }
+            }.settingRow("cloudSyncV2")
             destinationRow(l10n.t(.deviceTransfer), route: .deviceTransfer).settingRow("deviceTransfer")
             NavigationLink { LocalBackupSettingsView() } label: { Text(l10n.t(.stBackup)) }.settingRow("backup")
             NavigationLink { LocalBackupSettingsView(startRestoring: true) } label: { Text(l10n.t(.stRestore)) }.settingRow("restore")

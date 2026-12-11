@@ -74,6 +74,7 @@ final class PinnedTagsStore {
             at: 0
         )
         save()
+        CloudSyncManager.shared.notifyLocalChange(.pinned)
     }
 
     /// The pinned entry equivalent to `terms` (see `SearchTerms.same`), if any.
@@ -90,6 +91,7 @@ final class PinnedTagsStore {
         tags.removeAll { $0.name == n }
         tags.insert(PinnedTag(name: n, translatedName: nil, previewURLs: Array(previewURLs.prefix(3)), pinnedAt: Date()), at: 0)
         save()
+        CloudSyncManager.shared.notifyLocalChange(.pinned)
     }
 
     /// Undo of an unpin: write the old row back as it was — same pin time and
@@ -99,6 +101,7 @@ final class PinnedTagsStore {
         let index = tags.firstIndex { $0.pinnedAt < tag.pinnedAt } ?? tags.endIndex
         tags.insert(tag, at: index)
         save()
+        CloudSyncManager.shared.notifyLocalChange(.pinned)
     }
 
     func mergeBackup(_ imported: [PinnedTag]) {
@@ -115,6 +118,7 @@ final class PinnedTagsStore {
         guard let n = normalized(name) else { return }
         tags.removeAll { $0.name == n }
         save()
+        CloudSyncManager.shared.notifyLocalChange(.pinned)
     }
 
     func toggle(name: String?, translatedName: String?, previewURL: String? = nil) {
@@ -125,6 +129,35 @@ final class PinnedTagsStore {
     func clear() {
         tags.removeAll()
         save()
+        CloudSyncManager.shared.notifyLocalChange(.pinned)
+    }
+
+    /// Cross-platform sync upsert: collapses case/whitespace variants sharing the same canonical key.
+    func applySyncPin(keyword: String, pinnedAt: Date) {
+        guard let n = normalized(keyword) else { return }
+        let normKey = Self.canonicalTagKey(n)
+        let existing = tags.first { Self.canonicalTagKey($0.name) == normKey }
+        tags.removeAll { Self.canonicalTagKey($0.name) == normKey }
+        let item = PinnedTag(
+            name: n,
+            translatedName: existing?.translatedName,
+            previewURLs: existing?.previewURLs ?? [],
+            pinnedAt: pinnedAt
+        )
+        let idx = tags.firstIndex { $0.pinnedAt < pinnedAt } ?? tags.endIndex
+        tags.insert(item, at: idx)
+        save()
+    }
+
+    func removeSyncPin(canonicalKey: String) {
+        let before = tags.count
+        tags.removeAll { Self.canonicalTagKey($0.name) == canonicalKey }
+        if tags.count != before { save() }
+    }
+
+    static func canonicalTagKey(_ keyword: String) -> String {
+        let collapsed = keyword.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return collapsed.lowercased()
     }
 
     private func normalized(_ name: String?) -> String? {

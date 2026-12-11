@@ -294,6 +294,24 @@ final class ReaderProgressStore {
         let pageIndex: Int
         let totalPages: Int
         let scrollPercent: Int?
+        var lastReadTime: Int64? = nil
+        var completed: Bool? = nil
+
+        init(
+            charIndex: Int,
+            pageIndex: Int,
+            totalPages: Int,
+            scrollPercent: Int?,
+            lastReadTime: Int64? = nil,
+            completed: Bool? = nil
+        ) {
+            self.charIndex = charIndex
+            self.pageIndex = pageIndex
+            self.totalPages = totalPages
+            self.scrollPercent = scrollPercent
+            self.lastReadTime = lastReadTime
+            self.completed = completed
+        }
 
         static func scrollPercent(for fraction: Double) -> Int {
             guard fraction.isFinite, fraction > 0 else { return 0 }
@@ -344,9 +362,87 @@ final class ReaderProgressStore {
     }
 
     func save(novelId: Int64, progress: Progress) {
-        guard records[novelId] != progress, let data = try? JSONEncoder().encode(progress) else { return }
-        records[novelId] = progress
+        let existing = records[novelId]
+        let isCompleted = (existing?.completed == true) || (progress.completed == true) ||
+            (progress.scrollPercent == 100) ||
+            (progress.totalPages > 0 && progress.pageIndex >= progress.totalPages - 1)
+        let stamped = Progress(
+            charIndex: progress.charIndex,
+            pageIndex: progress.pageIndex,
+            totalPages: progress.totalPages,
+            scrollPercent: progress.scrollPercent,
+            lastReadTime: progress.lastReadTime ?? Int64(Date().timeIntervalSince1970 * 1000),
+            completed: isCompleted ? true : (progress.completed ?? existing?.completed)
+        )
+        let samePosition = existing?.charIndex == stamped.charIndex &&
+            existing?.pageIndex == stamped.pageIndex &&
+            existing?.totalPages == stamped.totalPages &&
+            existing?.scrollPercent == stamped.scrollPercent &&
+            existing?.completed == stamped.completed
+        guard !samePosition, let data = try? JSONEncoder().encode(stamped) else { return }
+        records[novelId] = stamped
         UserDefaults.standard.set(data, forKey: "\(Self.recordPrefix)\(novelId)")
+        CloudSyncManager.shared.notifyLocalChange(.readingProgress)
+    }
+
+    func allRecords() async -> [Int64: Progress] {
+        await warmUp()
+        return records
+    }
+
+    /// Cross-platform sync upsert: preserves newer local position, unions `completed`,
+    /// and clears device-local `pageIndex`/`totalPages` when remote advances so percentage stays accurate.
+    func applyRemoteProgress(
+        novelId: Int64,
+        charIndex: Int,
+        scrollPercent: Int?,
+        lastReadTime: Int64,
+        completed: Bool
+    ) async {
+        guard novelId > 0 else { return }
+        await warmUp()
+        let existing = records[novelId]
+        let existingTs = existing?.lastReadTime ?? 0
+        let mergedCompleted = (existing?.completed == true) || completed
+        let next: Progress
+        if let existing, existingTs > lastReadTime {
+            guard mergedCompleted != (existing.completed == true) else { return }
+            next = Progress(
+                charIndex: existing.charIndex,
+                pageIndex: existing.pageIndex,
+                totalPages: existing.totalPages,
+                scrollPercent: existing.scrollPercent,
+                lastReadTime: existingTs,
+                completed: true
+            )
+        } else {
+            let nextChar = max(0, charIndex)
+            let normScroll = scrollPercent.flatMap { $0 >= 0 ? min(max($0, 0), 100) : nil }
+            let clearStalePages = existing == nil ||
+                existing?.charIndex != nextChar ||
+                (normScroll != nil && existing?.scrollPercent != normScroll)
+            next = Progress(
+                charIndex: nextChar,
+                pageIndex: clearStalePages ? 0 : (existing?.pageIndex ?? 0),
+                totalPages: clearStalePages ? 0 : (existing?.totalPages ?? 0),
+                scrollPercent: normScroll,
+                lastReadTime: lastReadTime > 0 ? lastReadTime : Int64(Date().timeIntervalSince1970 * 1000),
+                completed: mergedCompleted
+            )
+        }
+        records[novelId] = next
+        if let data = try? JSONEncoder().encode(next) {
+            UserDefaults.standard.set(data, forKey: "\(Self.recordPrefix)\(novelId)")
+        }
+    }
+
+    func clear(novelId: Int64) {
+        records.removeValue(forKey: novelId)
+        let d = UserDefaults.standard
+        d.removeObject(forKey: "\(Self.recordPrefix)\(novelId)")
+        d.removeObject(forKey: "\(Self.prefix)char_\(novelId)")
+        d.removeObject(forKey: "\(Self.prefix)page_\(novelId)")
+        d.removeObject(forKey: "\(Self.prefix)total_\(novelId)")
     }
 
     private nonisolated static func scanDefaults() -> [Int64: Progress] {
@@ -384,6 +480,9 @@ struct NovelAnnotation: Codable, Identifiable, Equatable {
     var colorARGB: UInt32
     var kind: String
     var updatedTime: Double
+    var createdTime: Double? = nil
+
+    var effectiveCreatedTime: Double { createdTime ?? updatedTime }
 }
 
 struct NovelPositionBookmark: Codable, Identifiable, Equatable {
@@ -451,42 +550,47 @@ final class NovelReaderLocalStore {
 
     /// Insert or recolor an exact-range highlight (upstream upsert logic).
     func addHighlight(novelId: Int64, charStart: Int, charEnd: Int, excerpt: String, colorARGB: UInt32) {
+        let now = Date().timeIntervalSince1970
         if let idx = annotations.firstIndex(where: {
             $0.novelId == novelId && $0.charStart == charStart && $0.charEnd == charEnd && $0.kind == NovelAnnotation.kindHighlight
         }) {
             annotations[idx].colorARGB = colorARGB
-            annotations[idx].updatedTime = Date().timeIntervalSince1970
+            annotations[idx].updatedTime = now
         } else {
             annotations.append(NovelAnnotation(
                 id: takeId(), novelId: novelId, charStart: charStart, charEnd: charEnd,
                 excerpt: String(excerpt.prefix(500)), note: "",
                 colorARGB: colorARGB, kind: NovelAnnotation.kindHighlight,
-                updatedTime: Date().timeIntervalSince1970
+                updatedTime: now, createdTime: now
             ))
         }
         persist()
+        CloudSyncManager.shared.notifyLocalChange(.readingMarks)
     }
 
     /// Insert a new note (annotationId == 0) or update an existing one.
     func saveNote(annotationId: Int64, novelId: Int64, charStart: Int, charEnd: Int, excerpt: String, noteText: String, colorARGB: UInt32) {
+        let now = Date().timeIntervalSince1970
         if annotationId != 0, let idx = annotations.firstIndex(where: { $0.id == annotationId }) {
             annotations[idx].note = noteText
             annotations[idx].colorARGB = colorARGB
-            annotations[idx].updatedTime = Date().timeIntervalSince1970
+            annotations[idx].updatedTime = now
         } else {
             annotations.append(NovelAnnotation(
                 id: takeId(), novelId: novelId, charStart: charStart, charEnd: charEnd,
                 excerpt: String(excerpt.prefix(500)), note: noteText,
                 colorARGB: colorARGB, kind: NovelAnnotation.kindNote,
-                updatedTime: Date().timeIntervalSince1970
+                updatedTime: now, createdTime: now
             ))
         }
         persist()
+        CloudSyncManager.shared.notifyLocalChange(.readingMarks)
     }
 
     func deleteAnnotation(id: Int64) {
         annotations.removeAll { $0.id == id }
         persist()
+        CloudSyncManager.shared.notifyLocalChange(.readingMarks)
     }
 
     // MARK: Position bookmarks
@@ -502,11 +606,94 @@ final class NovelReaderLocalStore {
             createdTime: Date().timeIntervalSince1970
         ))
         persist()
+        CloudSyncManager.shared.notifyLocalChange(.readingMarks)
     }
 
     func deleteBookmark(id: Int64) {
         bookmarks.removeAll { $0.id == id }
         persist()
+        CloudSyncManager.shared.notifyLocalChange(.readingMarks)
+    }
+
+    // MARK: Cross-Platform Sync Helpers
+
+    func applySyncBookmark(novelId: Int64, charIndex: Int, preview: String, createdTime: Double) {
+        if let idx = bookmarks.firstIndex(where: { $0.novelId == novelId && $0.charIndex == charIndex }) {
+            bookmarks[idx].preview = String(preview.prefix(300))
+            bookmarks[idx].createdTime = createdTime
+        } else {
+            bookmarks.append(NovelPositionBookmark(
+                id: takeId(), novelId: novelId, charIndex: charIndex, pageIndex: 0,
+                preview: String(preview.prefix(300)), createdTime: createdTime
+            ))
+        }
+        persist()
+    }
+
+    func deleteSyncBookmark(novelId: Int64, charIndex: Int) {
+        let before = bookmarks.count
+        bookmarks.removeAll { $0.novelId == novelId && $0.charIndex == charIndex }
+        if bookmarks.count != before { persist() }
+    }
+
+    func applySyncHighlight(novelId: Int64, charStart: Int, charEnd: Int, excerpt: String, colorARGB: UInt32, createdTime: Double, updatedTime: Double) {
+        if let idx = annotations.firstIndex(where: {
+            $0.novelId == novelId && $0.charStart == charStart && $0.charEnd == charEnd && $0.kind == NovelAnnotation.kindHighlight
+        }) {
+            annotations[idx].excerpt = String(excerpt.prefix(500))
+            annotations[idx].colorARGB = colorARGB
+            annotations[idx].updatedTime = updatedTime
+            if annotations[idx].createdTime == nil { annotations[idx].createdTime = createdTime }
+        } else {
+            annotations.append(NovelAnnotation(
+                id: takeId(), novelId: novelId, charStart: charStart, charEnd: charEnd,
+                excerpt: String(excerpt.prefix(500)), note: "",
+                colorARGB: colorARGB, kind: NovelAnnotation.kindHighlight,
+                updatedTime: updatedTime, createdTime: createdTime
+            ))
+        }
+        persist()
+    }
+
+    func deleteSyncHighlight(novelId: Int64, charStart: Int, charEnd: Int) {
+        let before = annotations.count
+        annotations.removeAll {
+            $0.novelId == novelId && $0.charStart == charStart && $0.charEnd == charEnd && $0.kind == NovelAnnotation.kindHighlight
+        }
+        if annotations.count != before { persist() }
+    }
+
+    func applySyncNote(novelId: Int64, charStart: Int, charEnd: Int, excerpt: String, note: String, colorARGB: UInt32, createdTimeMs: Int64, updatedTime: Double) {
+        let createdSec = Double(createdTimeMs) / 1000.0
+        if let idx = annotations.firstIndex(where: {
+            $0.novelId == novelId && $0.charStart == charStart && $0.charEnd == charEnd &&
+                $0.kind == NovelAnnotation.kindNote &&
+                Int64(($0.effectiveCreatedTime * 1000).rounded()) == createdTimeMs
+        }) {
+            annotations[idx].excerpt = String(excerpt.prefix(500))
+            annotations[idx].note = note
+            annotations[idx].colorARGB = colorARGB
+            annotations[idx].updatedTime = updatedTime
+            annotations[idx].createdTime = createdSec
+        } else {
+            annotations.append(NovelAnnotation(
+                id: takeId(), novelId: novelId, charStart: charStart, charEnd: charEnd,
+                excerpt: String(excerpt.prefix(500)), note: note,
+                colorARGB: colorARGB, kind: NovelAnnotation.kindNote,
+                updatedTime: updatedTime, createdTime: createdSec
+            ))
+        }
+        persist()
+    }
+
+    func deleteSyncNote(novelId: Int64, charStart: Int, charEnd: Int, createdTimeMs: Int64) {
+        let before = annotations.count
+        annotations.removeAll {
+            $0.novelId == novelId && $0.charStart == charStart && $0.charEnd == charEnd &&
+                $0.kind == NovelAnnotation.kindNote &&
+                Int64(($0.effectiveCreatedTime * 1000).rounded()) == createdTimeMs
+        }
+        if annotations.count != before { persist() }
     }
 
     private func takeId() -> Int64 {

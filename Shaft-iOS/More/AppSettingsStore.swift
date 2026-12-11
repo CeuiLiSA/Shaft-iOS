@@ -279,5 +279,15 @@ final class AppSettingsStore {
 
     private func save(_ value: Any, _ key: String) {
         defaults.set(value, forKey: key)
+        guard !reloading else { return }
+        switch key {
+        case "st_aiBlockExemptAuthorIds", "st_aiBlockExemptDisabledIds":
+            CloudSyncManager.shared.notifyLocalChange(.mutes)
+        case "st_deleteAIIllust", "st_novelFilterMinTextLength", "st_novelFilterMaxTextLength",
+             "st_novelFilterMaxTagNameLength", "st_translateTargetLanguage", "st_showIllustCardBookmarkButton":
+            CloudSyncManager.shared.notifyLocalChange(.preferences)
+        default:
+            break
+        }
     }
 }

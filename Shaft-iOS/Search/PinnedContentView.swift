@@ -47,15 +47,41 @@ final class PinnedAuthorsStore {
     }
 
     func contains(_ id: Int64) -> Bool { authors.contains { $0.id == id } }
-    func pin(_ user: PixivUser) { merge([PinnedAuthor(user: user, pinnedAt: Date())]) }
+    func pin(_ user: PixivUser) {
+        merge([PinnedAuthor(user: user, pinnedAt: Date())])
+        CloudSyncManager.shared.notifyLocalChange(.pinned)
+    }
 
     func remove(_ id: Int64) {
         authors.removeAll { $0.id == id }
         save()
+        CloudSyncManager.shared.notifyLocalChange(.pinned)
     }
 
     func clear() {
         authors.removeAll()
+        save()
+        CloudSyncManager.shared.notifyLocalChange(.pinned)
+    }
+
+    func applySyncAuthor(_ author: PinnedAuthor) {
+        if let existing = authors.first(where: { $0.id == author.id }) {
+            let mergedUser = PixivUser(
+                id: author.id,
+                name: (author.user.name?.isEmpty == false ? author.user.name : nil) ?? existing.user.name,
+                account: (author.user.account?.isEmpty == false ? author.user.account : nil) ?? existing.user.account,
+                profileImageUrls: author.user.profileImageUrls ?? existing.user.profileImageUrls,
+                isFollowed: existing.user.isFollowed,
+                comment: existing.user.comment,
+                isPremium: existing.user.isPremium,
+                isAcceptRequest: existing.user.isAcceptRequest
+            )
+            authors.removeAll { $0.id == author.id }
+            authors.append(PinnedAuthor(user: mergedUser, pinnedAt: author.pinnedAt))
+        } else {
+            authors.append(author)
+        }
+        authors.sort { $0.pinnedAt > $1.pinnedAt }
         save()
     }
 

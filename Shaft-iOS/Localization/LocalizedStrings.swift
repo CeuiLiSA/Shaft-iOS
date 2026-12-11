@@ -2,8 +2,8 @@ import Foundation
 
 enum LocalizedStrings {
     static func string(for key: LocalizedKey, tag: String) -> String {
-        DrawerPortStrings.table[tag]?[key] ?? LocalMangaStrings.table[tag]?[key] ?? NovemberPortStrings.table[tag]?[key] ?? OctoberPortStrings.table[tag]?[key] ?? ImageFilterStrings.table[tag]?[key] ?? table[tag]?[key]
-            ?? DrawerPortStrings.table["en"]?[key] ?? LocalMangaStrings.table["en"]?[key] ?? NovemberPortStrings.table["en"]?[key] ?? OctoberPortStrings.table["en"]?[key] ?? ImageFilterStrings.table["en"]?[key]
+        CloudSyncStrings.table[tag]?[key] ?? DrawerPortStrings.table[tag]?[key] ?? LocalMangaStrings.table[tag]?[key] ?? NovemberPortStrings.table[tag]?[key] ?? OctoberPortStrings.table[tag]?[key] ?? ImageFilterStrings.table[tag]?[key] ?? table[tag]?[key]
+            ?? CloudSyncStrings.table["en"]?[key] ?? DrawerPortStrings.table["en"]?[key] ?? LocalMangaStrings.table["en"]?[key] ?? NovemberPortStrings.table["en"]?[key] ?? OctoberPortStrings.table["en"]?[key] ?? ImageFilterStrings.table["en"]?[key]
             ?? table["en"]?[key] ?? key.rawValue
     }
 

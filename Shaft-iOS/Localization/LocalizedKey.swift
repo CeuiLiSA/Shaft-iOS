@@ -803,4 +803,54 @@ enum LocalizedKey: String, CaseIterable, Sendable {
     case artlistBulkProgress
     case artlistBulkRetry
     case artlistBulkRunningHint
+
+    // Cross-Platform Cloud Sync V2
+    case cloudSyncTitle
+    case cloudSyncEntryDesc
+    case cloudSyncHeroTitle
+    case cloudSyncHeroSubtitle
+    case cloudSyncMasterToggle
+    case cloudSyncNow
+    case cloudSyncCollectionsSection
+    case cloudSyncColMutes
+    case cloudSyncColMutesDesc
+    case cloudSyncColPinned
+    case cloudSyncColPinnedDesc
+    case cloudSyncColWatchLater
+    case cloudSyncColWatchLaterDesc
+    case cloudSyncColReadingProgress
+    case cloudSyncColReadingProgressDesc
+    case cloudSyncColReadingMarks
+    case cloudSyncColReadingMarksDesc
+    case cloudSyncColPreferences
+    case cloudSyncColPreferencesDesc
+    case cloudSyncLocalCount
+    case cloudSyncLegacySection
+    case cloudSyncLegacyHint
+    case cloudSyncImportLegacyAction
+    case cloudSyncImportLegacyTitle
+    case cloudSyncImportLegacyMessage
+    case cloudSyncImportLegacySuccess
+    case cloudSyncImportLegacyFailed
+    case cloudSyncPrivacyFooter
+    case cloudSyncStatusLoggedOut
+    case cloudSyncStatusOff
+    case cloudSyncStatusReady
+    case cloudSyncStatusChecking
+    case cloudSyncStatusPulling
+    case cloudSyncStatusPushing
+    case cloudSyncStatusSynced
+    case cloudSyncStatusPending
+    case cloudSyncStatusServerUnavailable
+    case cloudSyncStatusMismatch
+    case cloudSyncStatusError
+    case cloudSyncLoginRequired
+    case cloudSyncAccountUID
+    case cloudSyncLastTime
+    case cloudSyncNeverSynced
+    case cloudSyncPendingShort
+    case cloudSyncMismatchDesc
+    case cloudSyncSwitchOwnerAction
+    case cloudSyncSwitchOwnerTitle
+    case cloudSyncSwitchOwnerMessage
 }
