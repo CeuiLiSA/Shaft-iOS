@@ -134,7 +134,7 @@ struct VaultSearch: View {
                 Text(copy("corpus_search_corpus_mode_tag")).tag(true)
             }.pickerStyle(.segmented).padding(.horizontal, 16).padding(.top, 8)
                 .onChange(of: exact) { if exact && corpus.sort == "shelf" { corpus.sort = "popular" } }
-            VaultFilterBar(filter: $corpus, shelf: !exact).environment(\.rankPreview, preview.vault)
+            VaultFilterBar(filter: $corpus, selector: exact ? .tag(submitted) : .keyword(submitted), shelf: !exact).environment(\.rankPreview, preview.vault)
         } else if tab == 1 {
             Picker("", selection: Binding(get: { average }, set: { value in
                 if value && !hasMax { requestUpgrade(.max) } else { average = value }

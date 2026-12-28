@@ -32,13 +32,49 @@ enum DiscoveryRank: String, Codable, Sendable, Hashable, CaseIterable {
     }
 }
 
+/// Positive 31-bit seed generator strictly distinct from the previous value
+/// (`FirstPartyApiSupport.nextRoamSeed` parity, commit `e2d794f25`).
+enum VaultRoamSeed {
+    static func next(previous: Int? = nil) -> Int {
+        var candidate = Int.random(in: 1..<Int(Int32.max))
+        if let previous, candidate == previous {
+            candidate = candidate >= Int(Int32.max) - 1 ? 1 : candidate + 1
+        }
+        return candidate
+    }
+}
+
 struct VaultFilters: Hashable {
     var kind = "illust"
     var sort = "popular"
     var minimum = 0
     var excludeAI = false
     static let thresholds = [0, 1000, 5000, 10000, 30000]
-    var previewable: Bool { self == Self() }
+
+    static func defaultSort(for selector: VaultSelector) -> String {
+        selector == .all ? "roam" : "popular"
+    }
+
+    static func defaultFilters(for selector: VaultSelector) -> Self {
+        Self(sort: defaultSort(for: selector))
+    }
+
+    func effectiveSort(for selector: VaultSelector) -> String {
+        if sort == "roam" && selector != .all { return "popular" }
+        if sort == "shelf" {
+            if case .keyword = selector { return "shelf" }
+            return "popular"
+        }
+        return sort
+    }
+
+    func previewable(for selector: VaultSelector) -> Bool {
+        let resolved = effectiveSort(for: selector)
+        let allowedSort = resolved == "popular" || (resolved == "roam" && selector == .all)
+        return kind == "illust" && allowedSort && minimum == 0 && !excludeAI
+    }
+
+    var previewable: Bool { previewable(for: .all) }
 }
 
 struct VaultSearchFilters: Hashable {
@@ -83,7 +119,7 @@ enum VaultQuery: Hashable {
         }
     }
 
-    func parameters(r18: Int, cursor: String?) -> [String: String] {
+    func parameters(r18: Int, cursor: String?, seed: Int? = nil) -> [String: String] {
         var params = ["limit": "30", "r18": String(r18)]
         if let cursor { params["cursor"] = cursor }
         switch self {
@@ -94,8 +130,12 @@ enum VaultQuery: Hashable {
             case .tag(let tag): params["tag"] = tag
             case .keyword(let keyword): params["keyword"] = keyword
             }
+            let resolvedSort = filter.effectiveSort(for: selector)
             params["kind"] = filter.kind
-            params["sort"] = filter.sort == "shelf" && params["keyword"] == nil ? "popular" : filter.sort
+            params["sort"] = resolvedSort
+            if cursor == nil, resolvedSort == "roam", let seed, seed > 0 {
+                params["seed"] = String(seed)
+            }
             if filter.minimum > 0 { params["min_bookmarks"] = String(filter.minimum) }
             if filter.excludeAI { params["ai"] = "exclude" }
         case let .works(q, filter):
@@ -171,8 +211,8 @@ extension ShaftApiV2Client {
         return try JSONDecoder().decode(VaultStats.self, from: data)
     }
 
-    func vault(_ query: VaultQuery, r18: Int, cursor: String?) async throws -> VaultPage {
-        let params = query.parameters(r18: r18, cursor: cursor).map { URLQueryItem(name: $0.key, value: $0.value) }
+    func vault(_ query: VaultQuery, r18: Int, cursor: String?, seed: Int? = nil) async throws -> VaultPage {
+        let params = query.parameters(r18: r18, cursor: cursor, seed: seed).map { URLQueryItem(name: $0.key, value: $0.value) }
         let data: Data
         switch query {
         case .artists, .works:

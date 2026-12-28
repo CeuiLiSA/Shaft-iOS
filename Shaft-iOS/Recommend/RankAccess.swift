@@ -22,6 +22,7 @@ struct RankAccessSpec: Equatable {
         case .trendingArtists: self.init(.trendingArtistsTitle, .pro, "trending_artists")
         case .tagRank: self.init(.tagRank, .max, "tag")
         case .vaultSearch: self.init(.corpusLibrary, .pro, "corpus_search")
+        case .artistHub: self.init(.artistRank, .max, "artist_hub")
         case .discoveryRank(let rank): self.init(.shaftRankings, .max, rank.rawValue)
         case .vaultArtist, .vaultChannel, .corpusTopicUpdates, .corpusTopicAuthors, .corpusLibrary: self.init(.corpusLibrary, .max, "corpus_library")
         case .corpusTagDetail: self.init(.tagRank, .max, "tag")
@@ -35,6 +36,7 @@ struct RankAccessSpec: Equatable {
     @MainActor func displayTitle(_ l10n: OnboardingStore) -> String {
         let copy = VaultCopy(tag: l10n.activeTag)
         if benefit == "corpus_search" { return copy("corpus_search_gate_title") }
+        if benefit == "artist_hub" { return copy("artist_hub_title") }
         return DiscoveryRank(rawValue: benefit) == nil ? l10n.t(title) : copy(benefit + "_rank_title")
     }
 

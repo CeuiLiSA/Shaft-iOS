@@ -937,4 +937,153 @@ extension PixivAPI {
         request.httpBody = Data(formEncode(fields.map { ($0.key, $0.value) }).utf8)
         return request
     }
+
+    // MARK: - V3 Illustration / Manga Publish Endpoints (commit 68b0fc4d4)
+
+    func uploadRecommendedTags() async throws -> [PublishTagItem] {
+        let data = try await performRaw(request: URLRequest(url: Self.baseURL.appendingPathComponent("v1/illust/tags/recommended")))
+        return PublishTagsParser.parse(data: data)
+    }
+
+    func uploadTagSuggestions(word: String) async throws -> [PublishTagItem] {
+        var comps = URLComponents(url: Self.baseURL.appendingPathComponent("v1/illust/tags/suggest"), resolvingAgainstBaseURL: false)!
+        comps.queryItems = [URLQueryItem(name: "word", value: word)]
+        let data = try await performRaw(request: URLRequest(url: comps.url!))
+        return PublishTagsParser.parse(data: data)
+    }
+
+    func uploadStatus(convertKey: String) async throws -> PublishUploadStatusResponse {
+        try await post(path: "/v1/upload/status", form: ["convert_key": convertKey])
+    }
+
+    func uploadIllust(
+        boundary: String,
+        multipartFile: URL,
+        totalBytes: Int64,
+        onProgress: @Sendable @escaping (Int64, Int64, Int) -> Void
+    ) async throws -> PublishUploadIllustResponse {
+        try Task.checkCancellation()
+        let accountProvider = tokenProvider as? AuthTokenProvider
+        let currentSession = accountProvider?.currentSession()
+        let token: String
+        if accountProvider != nil || expectedUID != nil {
+            guard let currentSession, expectedUID == nil || currentSession.user?.id == expectedUID else {
+                throw APIError.noToken
+            }
+            token = currentSession.accessToken
+        } else {
+            guard let value = await tokenProvider.currentAccessToken() else { throw APIError.noToken }
+            token = value
+        }
+
+        var baseRequest = URLRequest(url: Self.baseURL.appendingPathComponent("v2/upload/illust"))
+        baseRequest.httpMethod = "POST"
+        baseRequest.timeoutInterval = 180
+        baseRequest.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        baseRequest.setValue(String(totalBytes), forHTTPHeaderField: "Content-Length")
+
+        func sendOnce(accessToken: String) async throws -> (Data, URLResponse) {
+            var req = baseRequest
+            applyHeaders(&req, accessToken: accessToken)
+            Self.logRequest(req)
+            if directConnect {
+                req.httpBody = try Data(contentsOf: multipartFile, options: .mappedIfSafe)
+                onProgress(0, totalBytes, 0)
+                let result = try await fetch(req)
+                onProgress(totalBytes, totalBytes, 100)
+                return result
+            }
+            let cfg = URLSessionConfiguration.default
+            cfg.timeoutIntervalForRequest = 180
+            cfg.timeoutIntervalForResource = 270
+            let delegate = PublishUploadProgressDelegate(totalBytes: totalBytes, onProgress: onProgress)
+            let uploadSession = URLSession(configuration: cfg, delegate: delegate, delegateQueue: nil)
+            defer { uploadSession.finishTasksAndInvalidate() }
+            return try await uploadSession.upload(for: req, fromFile: multipartFile, delegate: delegate)
+        }
+
+        var (data, response) = try await sendOnce(accessToken: token)
+        if let http = response as? HTTPURLResponse,
+           http.statusCode == 400, isTokenError(data: data) {
+            let newToken = if let accountProvider {
+                await accountProvider.refreshAccessToken(rejected: token, uid: currentSession?.user?.id)
+            } else {
+                await tokenProvider.refreshAccessToken()
+            }
+            if let newToken {
+                onProgress(0, totalBytes, 0)
+                (data, response) = try await sendOnce(accessToken: newToken)
+            }
+        }
+        try Task.checkCancellation()
+        return try decode(data: data, response: response)
+    }
+
+    private func performRaw(request original: URLRequest) async throws -> Data {
+        try Task.checkCancellation()
+        let accountProvider = tokenProvider as? AuthTokenProvider
+        let session = accountProvider?.currentSession()
+        let token: String
+        if accountProvider != nil || expectedUID != nil {
+            guard let session, expectedUID == nil || session.user?.id == expectedUID else { throw APIError.noToken }
+            token = session.accessToken
+        } else {
+            guard let value = await tokenProvider.currentAccessToken() else { throw APIError.noToken }
+            token = value
+        }
+        var req = original
+        applyHeaders(&req, accessToken: token)
+        Self.logRequest(req)
+        var (data, response) = try await fetch(req)
+        if let http = response as? HTTPURLResponse,
+           http.statusCode == 400, isTokenError(data: data) {
+            let newToken = if let accountProvider {
+                await accountProvider.refreshAccessToken(rejected: token, uid: session?.user?.id)
+            } else {
+                await tokenProvider.refreshAccessToken()
+            }
+            if let newToken {
+                var retried = original
+                applyHeaders(&retried, accessToken: newToken)
+                (data, response) = try await fetch(retried)
+            }
+        }
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse else { throw APIError.nonHTTP }
+        guard (200..<300).contains(http.statusCode) else {
+            throw APIError.http(code: http.statusCode, body: String(data: data, encoding: .utf8) ?? "")
+        }
+        return data
+    }
+}
+
+private final class PublishUploadProgressDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let fallbackTotal: Int64
+    private let onProgress: @Sendable (Int64, Int64, Int) -> Void
+    private let lock = NSLock()
+    private var lastEmittedPercent = -1
+
+    init(totalBytes: Int64, onProgress: @Sendable @escaping (Int64, Int64, Int) -> Void) {
+        self.fallbackTotal = max(1, totalBytes)
+        self.onProgress = onProgress
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didSendBodyData bytesSent: Int64,
+        totalBytesSent: Int64,
+        totalBytesExpectedToSend: Int64
+    ) {
+        let total = totalBytesExpectedToSend > 0 ? totalBytesExpectedToSend : fallbackTotal
+        let clampedSent = min(max(0, totalBytesSent), total)
+        let percent = Int((Double(clampedSent) / Double(max(1, total)) * 100.0).rounded(.down))
+        lock.lock()
+        let shouldEmit = percent != lastEmittedPercent || clampedSent >= total
+        if shouldEmit { lastEmittedPercent = percent }
+        lock.unlock()
+        if shouldEmit {
+            onProgress(clampedSent, total, min(100, max(0, percent)))
+        }
+    }
 }

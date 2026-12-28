@@ -15,6 +15,20 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXBuildFile section */
+		D6C4C8A4366892C47D2F8025 /* PublishModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 871C31EB7B3686C3B4D19E1C /* PublishModels.swift */; };
+		751E1B5F3124D87B5DAFDD75 /* PublishMediaPreparer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 897C9D0F761F51D25F7E7159 /* PublishMediaPreparer.swift */; };
+		31D3A4A587F9A753C2208B48 /* PublishRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB0E3E7E9DEDF031D2A4963B /* PublishRepository.swift */; };
+		3343052F732D537EA5CAD61A /* PublishArtworkStageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C741525B07F87FBFF14E249F /* PublishArtworkStageView.swift */; };
+		76E2658469DBDBAE9C41D20B /* PublishSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59A07D050D6B3B3E3430EFAB /* PublishSheets.swift */; };
+		1EDE6D20D40234E74BFC97DB /* PublishIllustView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1BB25B8191145E91F59025B /* PublishIllustView.swift */; };
+		B16B3E82D2B499588AA655EB /* PublishPreviewAndStatusViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F44DD862FD37E442A8D61242 /* PublishPreviewAndStatusViews.swift */; };
+		C98A0E8E10053033F32DE3FF /* publish-strings.json in Resources */ = {isa = PBXBuildFile; fileRef = D580965A06C6F77F41E77E72 /* publish-strings.json */; };
+		C24C0AF485BD8D0A74A8A004 /* PublishWorkbenchTests.swift */ = {isa = PBXBuildFile; fileRef = AE49CC689D3FBF8536C90641; };
+		D738451376EF183137F22C23 /* ArtistHubAndRoamTests.swift */ = {isa = PBXBuildFile; fileRef = C1F58530B804CB72361CBF89; };
+		D876ED44DF39AC40410B6EBA /* ArtistHubSearchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 982DF6D0C730DCFFDE5EDD8D /* ArtistHubSearchSheet.swift */; };
+		66B3914C3D4617C432719B90 /* ArtistHubViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F67D735D0A6A11A4E8AEC629 /* ArtistHubViews.swift */; };
+		935FDBEDB08D5BE6DF69A878 /* ArtistHubCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D292EFE35310FB5238D7AA7F /* ArtistHubCard.swift */; };
+		3943889E6D2136DC89DAB12A /* ArtistHubService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 508029FEEBE688DC56569DDF /* ArtistHubService.swift */; };
 		B1A2C3D4E5F6001100000001 /* QrLoginTests.swift */ = {isa = PBXBuildFile; fileRef = B1A2C3D4E5F6001200000001; };
 		B1A2C3D4E5F6001100000002 /* QrLoginStrings.swift */ = {isa = PBXBuildFile; fileRef = B1A2C3D4E5F6001200000002; };
 		B1A2C3D4E5F6001100000003 /* QrLoginCrypto.swift */ = {isa = PBXBuildFile; fileRef = B1A2C3D4E5F6001200000003; };
@@ -335,6 +349,20 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		871C31EB7B3686C3B4D19E1C /* PublishModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Publish/PublishModels.swift"; sourceTree = "<group>"; };
+		897C9D0F761F51D25F7E7159 /* PublishMediaPreparer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Publish/PublishMediaPreparer.swift"; sourceTree = "<group>"; };
+		EB0E3E7E9DEDF031D2A4963B /* PublishRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Publish/PublishRepository.swift"; sourceTree = "<group>"; };
+		C741525B07F87FBFF14E249F /* PublishArtworkStageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Publish/PublishArtworkStageView.swift"; sourceTree = "<group>"; };
+		59A07D050D6B3B3E3430EFAB /* PublishSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Publish/PublishSheets.swift"; sourceTree = "<group>"; };
+		A1BB25B8191145E91F59025B /* PublishIllustView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Publish/PublishIllustView.swift"; sourceTree = "<group>"; };
+		F44DD862FD37E442A8D61242 /* PublishPreviewAndStatusViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Publish/PublishPreviewAndStatusViews.swift"; sourceTree = "<group>"; };
+		D580965A06C6F77F41E77E72 /* publish-strings.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "Publish/publish-strings.json"; sourceTree = "<group>"; };
+		AE49CC689D3FBF8536C90641 /* PublishWorkbenchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Shaft-iOSTests/PublishWorkbenchTests.swift"; sourceTree = "<group>"; };
+		C1F58530B804CB72361CBF89 /* ArtistHubAndRoamTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Shaft-iOSTests/ArtistHubAndRoamTests.swift"; sourceTree = "<group>"; };
+		982DF6D0C730DCFFDE5EDD8D /* ArtistHubSearchSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistHubSearchSheet.swift; sourceTree = "<group>"; };
+		F67D735D0A6A11A4E8AEC629 /* ArtistHubViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistHubViews.swift; sourceTree = "<group>"; };
+		D292EFE35310FB5238D7AA7F /* ArtistHubCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistHubCard.swift; sourceTree = "<group>"; };
+		508029FEEBE688DC56569DDF /* ArtistHubService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistHubService.swift; sourceTree = "<group>"; };
 		B1A2C3D4E5F6001200000001 /* QrLoginTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Shaft-iOSTests/QrLoginTests.swift"; sourceTree = "<group>"; };
 		B1A2C3D4E5F6001200000002 /* QrLoginStrings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Localization/QrLoginStrings.swift"; sourceTree = "<group>"; };
 		B1A2C3D4E5F6001200000003 /* QrLoginCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Account/QrLoginCrypto.swift"; sourceTree = "<group>"; };
@@ -674,8 +702,10 @@
 		A1000000000000000000G001 = {
 			isa = PBXGroup;
 			children = (
+				AE49CC689D3FBF8536C90641 /* PublishWorkbenchTests.swift */,
 				B1A2C3D4E5F6001200000001 /* QrLoginTests.swift */,
 				B4EE5EBCBEABD6EA7DC32D62 /* DiscoveryV3Tests.swift */,
+				C1F58530B804CB72361CBF89 /* ArtistHubAndRoamTests.swift */,
 				76DBB35CB1315B6DA9E5B45E /* CloudSyncV2Tests.swift */,
 				4A3418A9FACCE2D94A44B4DC /* ImageFilterFixtures */,
 				0570A17E506DF49CFDE6AB36 /* ImageFilterTests.swift */,
@@ -710,6 +740,14 @@
 		A1000000000000000000G002 /* Shaft-iOS */ = {
 			isa = PBXGroup;
 			children = (
+				871C31EB7B3686C3B4D19E1C /* PublishModels.swift */,
+				897C9D0F761F51D25F7E7159 /* PublishMediaPreparer.swift */,
+				EB0E3E7E9DEDF031D2A4963B /* PublishRepository.swift */,
+				C741525B07F87FBFF14E249F /* PublishArtworkStageView.swift */,
+				59A07D050D6B3B3E3430EFAB /* PublishSheets.swift */,
+				A1BB25B8191145E91F59025B /* PublishIllustView.swift */,
+				F44DD862FD37E442A8D61242 /* PublishPreviewAndStatusViews.swift */,
+				D580965A06C6F77F41E77E72 /* publish-strings.json */,
 				B1A2C3D4E5F6001200000002 /* QrLoginStrings.swift */,
 				B1A2C3D4E5F6001200000003 /* QrLoginCrypto.swift */,
 				B1A2C3D4E5F6001200000004 /* QrLoginAPI.swift */,
@@ -995,6 +1033,10 @@
 				947A0644BB862B8530C46497 /* ArtlistComments.swift */,
 				D0F4F4889661EBB9514B75E2 /* DiscoverArtlistSection.swift */,
 				3F6528934836499A31EBD174 /* VaultService.swift */,
+				982DF6D0C730DCFFDE5EDD8D /* ArtistHubSearchSheet.swift */,
+				F67D735D0A6A11A4E8AEC629 /* ArtistHubViews.swift */,
+				D292EFE35310FB5238D7AA7F /* ArtistHubCard.swift */,
+				508029FEEBE688DC56569DDF /* ArtistHubService.swift */,
 				6FAD924F540DFAE8927857BF /* VaultViews.swift */,
 				FA5EE31DB8C9CF9B8A745F4B /* VaultChannels.swift */,
 				D5662876F76C0836E502B52C /* VaultSearch.swift */,
@@ -1274,6 +1316,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C98A0E8E10053033F32DE3FF /* publish-strings.json in Resources */,
 				38629121DB90FF273EDF38FE /* Real-ESRGANv3-anime in Resources */,
 				994F23AEE084A479070B7318 /* Real-CUGAN-pro in Resources */,
 				0EDA89DDD8434C0F32D4BD59 /* sticker-strings.json */,
@@ -1305,6 +1348,13 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D6C4C8A4366892C47D2F8025 /* PublishModels.swift in Sources */,
+				751E1B5F3124D87B5DAFDD75 /* PublishMediaPreparer.swift in Sources */,
+				31D3A4A587F9A753C2208B48 /* PublishRepository.swift in Sources */,
+				3343052F732D537EA5CAD61A /* PublishArtworkStageView.swift in Sources */,
+				76E2658469DBDBAE9C41D20B /* PublishSheets.swift in Sources */,
+				1EDE6D20D40234E74BFC97DB /* PublishIllustView.swift in Sources */,
+				B16B3E82D2B499588AA655EB /* PublishPreviewAndStatusViews.swift in Sources */,
 				B1A2C3D4E5F6001100000002 /* QrLoginStrings.swift */,
 				B1A2C3D4E5F6001100000003 /* QrLoginCrypto.swift */,
 				B1A2C3D4E5F6001100000004 /* QrLoginAPI.swift */,
@@ -1546,6 +1596,10 @@
 				4E6F09EE3286737685B2E92C /* ArtlistComments.swift in Sources */,
 				9C34E3A433B70FFD13C9B217 /* DiscoverArtlistSection.swift in Sources */,
 				8945549FBB5E5DA24F1FAA86 /* VaultService.swift in Sources */,
+				D876ED44DF39AC40410B6EBA /* ArtistHubSearchSheet.swift in Sources */,
+				66B3914C3D4617C432719B90 /* ArtistHubViews.swift in Sources */,
+				935FDBEDB08D5BE6DF69A878 /* ArtistHubCard.swift in Sources */,
+				3943889E6D2136DC89DAB12A /* ArtistHubService.swift in Sources */,
 				4832F682FD52DDF23C77F028 /* VaultViews.swift in Sources */,
 				4E2B924DA29986236B2FB6EB /* VaultChannels.swift in Sources */,
 				239DC7E9898576CE7F56D0F7 /* VaultSearch.swift in Sources */,
@@ -1576,7 +1630,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		715CEB466C368648489445F5 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B1A2C3D4E5F6001100000001,4E2275654425564750EF933A,8724F81AE207F110AB4F2CC0,9D054BB7C6883967A0BBC0B0,F51ED4DD73470AB72436BE21,69A408E7DAD36A78C642FC6E,E0220AAE5FF54AA1BCD11938,E0C5B5D4EF1970635D440892,93C62E112E61A21023862818,13D298676A47CE1BB10E6D14,50BF7DD48D0477E72BB2ACDD,4047A3F94C81191CBED645DA,D435906D1174CF1F609A99D1,DAE58E4B3CA387D74052BD59,1775786A93906E1914C6E2D1,9F4B9D7C3A8E4E2B8A5F1C60,D3C46192FB90706A8F0A869F,77DFBC336C0918E8F92DB333,CED7F99A19BA076297B02BF6,C72C29D7D73334F1DC62F4A0,914987C45FFEA7183388C86A,); runOnlyForDeploymentPostprocessing = 0; };
+		715CEB466C368648489445F5 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (C24C0AF485BD8D0A74A8A004,B1A2C3D4E5F6001100000001,4E2275654425564750EF933A,D738451376EF183137F22C23,8724F81AE207F110AB4F2CC0,9D054BB7C6883967A0BBC0B0,F51ED4DD73470AB72436BE21,69A408E7DAD36A78C642FC6E,E0220AAE5FF54AA1BCD11938,E0C5B5D4EF1970635D440892,93C62E112E61A21023862818,13D298676A47CE1BB10E6D14,50BF7DD48D0477E72BB2ACDD,4047A3F94C81191CBED645DA,D435906D1174CF1F609A99D1,DAE58E4B3CA387D74052BD59,1775786A93906E1914C6E2D1,9F4B9D7C3A8E4E2B8A5F1C60,D3C46192FB90706A8F0A869F,77DFBC336C0918E8F92DB333,CED7F99A19BA076297B02BF6,C72C29D7D73334F1DC62F4A0,914987C45FFEA7183388C86A,); runOnlyForDeploymentPostprocessing = 0; };
 		2D339A82CA9C4D373BA23634 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (352006898A7A9C876D799232,B669B1D8C99FD8302912B05C,4FCEBBEE279B651725FF8E35,B33DAB836B9C4AB3B04FF480,0289A63C6CC846D5AAE723ED,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 

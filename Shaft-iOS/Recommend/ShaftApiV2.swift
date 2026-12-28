@@ -254,13 +254,13 @@ actor ShaftApiV2Client {
         return try JSONDecoder().decode(CorpusTopicAuthors.self, from: data)
     }
 
-    func corpusTopicUpdates(tags: [String], r18: Int, excludeAI: Bool = false) async throws -> CorpusTopicUpdates {
+    func corpusTopicUpdates(tags: [String], r18: Int, excludeAI: Bool = false, seed: Int? = nil) async throws -> CorpusTopicUpdates {
         let url = corpusBase.appendingPathComponent("/v1/corpus/topic-updates")
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(CorpusTopicUpdatesQuery(tags: tags, r18: r18, limit: 60, excludeAi: excludeAI ? true : nil))
+        request.httpBody = try JSONEncoder().encode(CorpusTopicUpdatesQuery(tags: tags, r18: r18, limit: 60, excludeAi: excludeAI ? true : nil, seed: seed))
         let data = try await rankData(request, required: .max)
         return try JSONDecoder().decode(CorpusTopicUpdates.self, from: data)
     }
@@ -298,7 +298,8 @@ actor ShaftApiV2Client {
     static func requiredRankTier(_ url: URL) -> RankMembership? {
         guard url.user == nil, url.password == nil else { return nil }
         if url.scheme == "https", url.host == "pixshaft.com", (url.port ?? 443) == 443 {
-            let paths = ["/v1/corpus/tags", "/v1/corpus/works", "/v1/corpus/topic-authors", "/v1/corpus/topic-updates",
+            let paths = ["/v1/artists/directory", "/v1/artists/search",
+                         "/v1/corpus/tags", "/v1/corpus/works", "/v1/corpus/topic-authors", "/v1/corpus/topic-updates",
                          "/v1/discover/tag-rank", "/v1/discover/consistent-artists", "/v1/discover/conversion-works",
                          "/v1/discover/single-works", "/v1/discover/gallery-works"]
             return paths.contains(url.path) ? .max : nil
@@ -503,6 +504,7 @@ private struct CorpusTopicUpdatesQuery: Encodable {
     let r18: Int
     let limit: Int
     let excludeAi: Bool?
+    let seed: Int?
 }
 
 struct CorpusTopicUpdates: Decodable, Sendable {

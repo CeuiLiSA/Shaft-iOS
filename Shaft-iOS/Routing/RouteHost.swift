@@ -270,6 +270,13 @@ struct RouteHost: ViewModifier {
             case .discoveryRank(let rank):
                 DiscoveryRankPage(rank: rank)
                     .environment(\.trustWorkFollowField, false)
+            case .artistHub(let initialTab, let initialTag, let initialTool):
+                ArtistHubView(initialTab: initialTab, initialTag: initialTag, initialTool: initialTool)
+                    .environment(\.trustWorkFollowField, false)
+            case .publishIllust:
+                if let uid = auth.token?.user?.id, uid > 0 {
+                    PublishIllustView(uid: uid)
+                }
             case .artlists(let mine):
                 ArtlistCatalogView(isMine: mine)
             case .artlistCatalog(let scope):

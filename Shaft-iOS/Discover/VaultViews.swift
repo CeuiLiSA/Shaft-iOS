@@ -72,15 +72,23 @@ struct VaultSectionTitle: View {
 
 struct VaultFilterBar: View {
     @Binding var filter: VaultFilters
+    var selector: VaultSelector = .all
     var shelf = false
     @Environment(OnboardingStore.self) private var language
     @Environment(\.rankPreview) private var preview
     private var copy: VaultCopy { .init(tag: language.activeTag) }
 
+    private var sortOptions: [String] {
+        if selector == .all { return ["roam", "popular", "new"] }
+        return shelf ? ["popular", "new", "shelf"] : ["popular", "new"]
+    }
+
+    private var resolvedSort: String { filter.effectiveSort(for: selector) }
+
     private func apply(_ change: (inout VaultFilters) -> Void) {
         var next = filter
         change(&next)
-        if preview.gated && !next.previewable { preview.open(.picker) } else { filter = next }
+        if preview.gated && !next.previewable(for: selector) { preview.open(.picker) } else { filter = next }
     }
 
     var body: some View {
@@ -90,12 +98,18 @@ struct VaultFilterBar: View {
             }.pickerStyle(.segmented).fixedSize()
             Spacer(minLength: 0)
             Menu {
-                ForEach(shelf ? ["popular","new","shelf"] : ["popular","new"], id: \.self) { sort in
+                ForEach(sortOptions, id: \.self) { sort in
                     Button { apply { $0.sort = sort } } label: {
-                        Label(copy("corpus_sort_" + sort), systemImage: filter.sort == sort ? "checkmark" : "arrow.up.arrow.down")
+                        Label(copy("corpus_sort_" + sort), systemImage: resolvedSort == sort ? "checkmark" : "arrow.up.arrow.down")
                     }
                 }
-            } label: { pill(copy("corpus_sort_short_" + filter.sort), sorted: true) }
+            } label: {
+                pill(
+                    copy("corpus_sort_short_" + resolvedSort),
+                    sorted: true,
+                    accented: resolvedSort != VaultFilters.defaultSort(for: selector)
+                )
+            }
             Menu {
                 ForEach(VaultFilters.thresholds, id: \.self) { n in
                     Button { apply { $0.minimum = n } } label: {
@@ -106,23 +120,26 @@ struct VaultFilterBar: View {
                 Divider()
                 Toggle(copy("corpus_filter_exclude_ai"), isOn: Binding(get: { filter.excludeAI },
                                                                       set: { v in apply { $0.excludeAI = v } }))
-                Button(copy("corpus_filter_reset")) { filter = .init() }
+                Button(copy("corpus_filter_reset")) { filter = VaultFilters.defaultFilters(for: selector) }
             } label: {
                 let count = (filter.minimum > 0 ? 1 : 0) + (filter.excludeAI ? 1 : 0)
-                pill(count == 0 ? copy("corpus_filter_title") : copy("corpus_search_more_filters_count", String(count)))
+                pill(
+                    count == 0 ? copy("corpus_filter_title") : copy("corpus_search_more_filters_count", String(count)),
+                    accented: count > 0
+                )
             }
         }
     }
 
-    private func pill(_ title: String, sorted: Bool = false) -> some View {
+    private func pill(_ title: String, sorted: Bool = false, accented: Bool = false) -> some View {
         HStack(spacing: 5) {
             if sorted { Image(systemName: "arrow.up.arrow.down").font(.caption2) }
             Text(title).font(.system(size: 12, weight: .semibold))
             Image(systemName: "chevron.down").font(.system(size: 10))
-        }.fixedSize().foregroundStyle(Theme.v3Text1)
+        }.fixedSize().foregroundStyle(accented ? ArtlistPalette.accent : Theme.v3Text1)
             .padding(.horizontal, 10).frame(minHeight: 32)
-            .background(ArtlistPalette.primary.opacity(0.08), in: Capsule())
-            .overlay { Capsule().strokeBorder(ArtlistPalette.hairline) }
+            .background(ArtlistPalette.primary.opacity(accented ? 0.15 : 0.08), in: Capsule())
+            .overlay { Capsule().strokeBorder(accented ? ArtlistPalette.primary.opacity(0.30) : ArtlistPalette.hairline) }
     }
 }
 
@@ -146,33 +163,80 @@ final class VaultFeed {
 
     func refresh() async {
         guard let active else { return }
-        await load(active.query, r18: active.r18, reset: true)
+        await load(active.query, r18: active.r18, reset: true, gated: active.gated)
     }
 
     var page = VaultPage()
     var busy = false
     var error: String?
+    private(set) var refreshGeneration = 0
     private var generation = 0
     private var visited = Set<String>()
+    @ObservationIgnored private var lastRoamSeed: Int?
+    @ObservationIgnored private var fallbackToPopular = false
 
-    func load(_ query: VaultQuery, r18: Int, reset: Bool) async {
+    func load(_ query: VaultQuery, r18: Int, reset: Bool, gated: Bool = false) async {
         if reset {
             generation += 1
+            refreshGeneration += 1
             page = VaultPage()
             visited.removeAll()
+            fallbackToPopular = false
         } else if busy || page.next == nil { return }
         let request = generation
         busy = true
         error = nil
         defer { if generation == request { busy = false } }
+
+        var effectiveQuery = query
+        var seed: Int? = nil
+        var roamRequested = false
+        var previewFallbackAllowed = false
+
+        if case let .corpus(selector, filter) = query, filter.effectiveSort(for: selector) == "roam" {
+            roamRequested = true
+            previewFallbackAllowed = gated && filter.previewable(for: selector)
+            if fallbackToPopular {
+                var downgraded = filter
+                downgraded.sort = "popular"
+                effectiveQuery = .corpus(selector, downgraded)
+            } else if reset {
+                let nextSeed = VaultRoamSeed.next(previous: lastRoamSeed)
+                lastRoamSeed = nextSeed
+                seed = nextSeed
+            }
+        }
+
         do {
-            let result = try await ShaftApiV2Client.shared.vault(query, r18: r18, cursor: page.next)
+            let result = try await ShaftApiV2Client.shared.vault(effectiveQuery, r18: r18, cursor: page.next, seed: seed)
             guard generation == request, !Task.isCancelled else { return }
             page.append(result)
             if let next = page.next, !visited.insert(next).inserted { page.next = nil }
+        } catch let apiError as ShaftApiError where reset && roamRequested && !fallbackToPopular && Self.shouldFallbackRoam(apiError, previewFallbackAllowed: previewFallbackAllowed) {
+            fallbackToPopular = true
+            if case let .corpus(selector, filter) = query {
+                var downgraded = filter
+                downgraded.sort = "popular"
+                do {
+                    let fallbackResult = try await ShaftApiV2Client.shared.vault(.corpus(selector, downgraded), r18: r18, cursor: nil, seed: nil)
+                    guard generation == request, !Task.isCancelled else { return }
+                    page.append(fallbackResult)
+                    if let next = page.next, !visited.insert(next).inserted { page.next = nil }
+                    return
+                } catch {
+                    if generation == request && !isCancellation(error) { self.error = error.localizedDescription }
+                    return
+                }
+            }
         } catch {
             if generation == request && !isCancellation(error) { self.error = error.localizedDescription }
         }
+    }
+
+    private static func shouldFallbackRoam(_ error: ShaftApiError, previewFallbackAllowed: Bool) -> Bool {
+        guard case .http(let status) = error else { return false }
+        if status == 400 { return true }
+        return status == 403 && previewFallbackAllowed
     }
 }
 
@@ -259,16 +323,22 @@ struct VaultResults: View {
     }
 
     private func load(reset: Bool) async {
-        await feed.load(query, r18: r18, reset: reset)
+        await feed.load(query, r18: r18, reset: reset, gated: preview.gated)
     }
 }
 
 struct VaultHub: View {
-    var selector: VaultSelector = .all
-    var name = ""
+    let selector: VaultSelector
+    let name: String
     @State private var tab = 0
-    @State private var filter = VaultFilters()
+    @State private var filter: VaultFilters
     @State private var feed = VaultFeed()
+
+    init(selector: VaultSelector = .all, name: String = "") {
+        self.selector = selector
+        self.name = name
+        _filter = State(initialValue: VaultFilters.defaultFilters(for: selector))
+    }
     private var cover: URL? {
         let mute = MuteStore.shared
         let works = mute.filter(Array(feed.page.illusts.prefix(preview.limit)))
@@ -320,7 +390,7 @@ struct VaultHub: View {
                             VaultTabs(titles: ["explore","channels","tags","stats"].map { copy("corpus_hub_tab_" + $0) }, index: $tab, compact: true)
                                 .overlay(alignment: .bottom) { Divider() }
                         }
-                        if tab == 0 { VaultFilterBar(filter: $filter) }
+                        if tab == 0 { VaultFilterBar(filter: $filter, selector: selector) }
                     }.background {
                         UnevenRoundedRectangle(topLeadingRadius: collapsed ? 0 : 26, topTrailingRadius: collapsed ? 0 : 26)
                             .fill(Theme.v3Bg).padding(.top, -8)
@@ -370,7 +440,7 @@ struct VaultHub: View {
             }
         }
         .onAppear { channels.reload() }
-        .onChange(of: preview.gated) { _, locked in if locked { filter = .init() } }
+        .onChange(of: preview.gated) { _, locked in if locked { filter = VaultFilters.defaultFilters(for: selector) } }
         .task(id: RankEntitlements.shared.owner) { editor = nil; addingTag = nil; channels.reload() }
         .task { if home { await loadStats() } }
         .task(id: [r18, preview.gated ? 1 : 0]) {

@@ -821,6 +821,7 @@ private final class CorpusTopicUpdatesModel {
     private var laneOffset = 0
     private var lanes: [CorpusTopicLane] = []
     private var generation = 0
+    @ObservationIgnored private var lastTopicSeed: Int?
 
     func reset(tags: [String], r18: Int, excludeAI: Bool) async {
         generation += 1
@@ -829,15 +830,19 @@ private final class CorpusTopicUpdatesModel {
         var unique = Set<String>()
         lanes = clean.filter { !$0.isEmpty && unique.insert($0.lowercased()).inserted }
             .prefix(12).map { .init(tag: $0) }
-        items = []; nextRound = 0; laneOffset = 0; paging = false; failed = false
+        let roamSeed = VaultRoamSeed.next(previous: lastTopicSeed)
+        lastTopicSeed = roamSeed
+        items = []; nextRound = 0
+        laneOffset = lanes.isEmpty ? 0 : (roamSeed % lanes.count)
+        paging = false; failed = false
         guard !lanes.isEmpty else { return }
         loading = true
         defer { if request == generation { loading = false } }
         do {
-            var first = try await ShaftApiV2Client.shared.corpusTopicUpdates(tags: lanes.map(\.tag), r18: r18, excludeAI: excludeAI)
+            var first = try await ShaftApiV2Client.shared.corpusTopicUpdates(tags: lanes.map(\.tag), r18: r18, excludeAI: excludeAI, seed: roamSeed)
             for delay in [1200, 2000] where first.pending && first.illusts.count < 24 {
                 try await Task.sleep(for: .milliseconds(delay))
-                first = try await ShaftApiV2Client.shared.corpusTopicUpdates(tags: lanes.map(\.tag), r18: r18, excludeAI: excludeAI)
+                first = try await ShaftApiV2Client.shared.corpusTopicUpdates(tags: lanes.map(\.tag), r18: r18, excludeAI: excludeAI, seed: roamSeed)
             }
             guard request == generation, !Task.isCancelled else { return }
             append(first.illusts)

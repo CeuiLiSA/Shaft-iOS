@@ -18,6 +18,7 @@ struct HomeDrawer: View {
                 if let user {
                     accountHeader(user)
                     section(.drawerMine, first: true) {
+                        row(PublishCopy(tag: l10n.activeTag)("publish_illust_entry"), "drawer-publish", .publishIllust, badge: "NEW")
                         row(.drawerIllustBookmarks, "drawer-illust", .userBookmarks(userId: user.id))
                         row(.drawerNovelBookmarks, "drawer-novel", .userNovelBookmarks(userId: user.id))
                         row(.watchLaterTitle, "drawer-watch-later", .watchLater)

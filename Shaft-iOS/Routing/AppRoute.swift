@@ -101,6 +101,8 @@ enum AppRoute: Hashable, Codable, Sendable {
     case vaultArtist(id: Int64, name: String)
     case vaultChannel(VaultChannel)
     case discoveryRank(DiscoveryRank)
+    case artistHub(initialTab: String? = nil, initialTag: String? = nil, initialTool: String? = nil)
+    case publishIllust
     case corpusLibrary
     case artlists(mine: Bool)
     case artlistCatalog(ArtlistScope)

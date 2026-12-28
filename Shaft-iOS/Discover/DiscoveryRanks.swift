@@ -75,7 +75,8 @@ struct DiscoveryRanks: View {
          .init("series_rank", .seriesRank, "series", "books.vertical.fill", .seriesRank),
          .init("novel_length_rank", .novelLengthRank, "novel_length", "book.fill", .novelLengthRank),
          .init("ai_rank", .aiRank, "ai", "sparkles", .bookmarkRank(aiOnly: true))],
-        [.init("artist_rank", .artistRank, "artist", "person.fill", .artistRank(mode: "total")),
+        [.init("artist_hub", nil, "artist_hub", "sparkles", .artistHub()),
+         .init("artist_rank", .artistRank, "artist", "person.fill", .artistRank(mode: "total")),
          .init("trending_artists", .trendingArtists, "trending_artists", "flame.fill", .trendingArtists),
          .init("artist_avg_rank", .artistAvgRank, "artist_avg", "star.fill", .artistRank(mode: "avg")), consistent],
         [.init("tag_rank", .tagRank, "tag", "tag.fill", .tagRank),
@@ -194,7 +195,9 @@ struct DiscoveryRanks: View {
                             }
                         }.frame(width: 60, height: 60).clipShape(.rect(cornerRadius: 14))
                         VStack(alignment: .leading, spacing: 4) {
-                            PlazaText(value: item.title.map { language.t($0) } ?? copy(item.id + "_rank"), size: 16, weight: 600)
+                            let heading = item.title.map { language.t($0) }
+                                ?? (item.id == "artist_hub" ? copy("artist_hub_title") : copy(item.id + "_rank"))
+                            PlazaText(value: heading, size: 16, weight: 600)
                             PlazaText(value: copy("discover_rank_desc_" + item.subtitle), size: 12.5, color: Theme.v3Text2)
                         }.padding(.leading, 14).padding(.trailing, 10).frame(maxWidth: .infinity, alignment: .leading)
                         Image(systemName: "chevron.right").foregroundStyle(.secondary).font(.subheadline).frame(width: 20)
@@ -242,6 +245,7 @@ private struct RankBadgeArt: View {
         case "series": (Color(light: 0xD97706, dark: 0xAF6511), Color(light: 0xEA580C, dark: 0xC04F14), Color(hex: 0xFDE68A))
         case "novel_length": (Color(light: 0x3730A3, dark: 0x342E87), Color(light: 0x4F46E5, dark: 0x3329D6), Color(hex: 0xC7D2FE))
         case "ai": (Color(light: 0x4338CA, dark: 0x3E35A9), Color(light: 0x06B6D4, dark: 0x1194AB), Color(hex: 0xA5F3FC))
+        case "artist_hub": (Color(light: 0x9D174D, dark: 0x8A1E4A), Color(light: 0x7C3AED, dark: 0x6A34CC), Color(hex: 0xFBCFE8))
         case "artist": (Color(light: 0x6D28D9, dark: 0x5F29B4), Color(light: 0x8B5CF6, dark: 0x5719E6), Color(hex: 0xDDD6FE))
         case "trending_artists": (Color(light: 0xDC2626, dark: 0xB72727), Color(light: 0xF97316, dark: 0xD46315), Color(hex: 0xFED7AA))
         case "artist_avg": (Color(light: 0xB45309, dark: 0x93480F), Color(light: 0xEAB308, dark: 0xBD9413), Color(hex: 0xFEF08A))
@@ -267,6 +271,9 @@ private struct RankBadgeArt: View {
                 HStack(alignment: .bottom, spacing: 5) {
                     ForEach([14,22,28,36], id: \.self) { h in Capsule().frame(width: 6, height: CGFloat(h + 4)) }
                 }.offset(y: 14).opacity(0.11)
+            case "artist_hub":
+                Ellipse().stroke(.white.opacity(0.16), lineWidth: 1.2).frame(width: 52, height: 28).rotationEffect(.degrees(-24))
+                Circle().frame(width: 4.5, height: 4.5).offset(x: 18, y: -17)
             default:
                 Circle().stroke(.white.opacity(0.25)).frame(width: 48, height: 48)
                 Circle().stroke(.white.opacity(0.12)).frame(width: 62, height: 62)

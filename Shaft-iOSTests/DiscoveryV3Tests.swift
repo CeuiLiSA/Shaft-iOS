@@ -148,8 +148,9 @@ final class DiscoveryV3Tests: XCTestCase {
         XCTAssertEqual(result["a"], candidates[0].url)
         XCTAssertEqual(result["b"], candidates[1].url)
         XCTAssertNil(result["c"])
-        XCTAssertEqual(DiscoveryRanks.catalog.map(\.count), [4, 5, 4, 2, 2])
-        XCTAssertEqual(Set(DiscoveryRanks.catalog.flatMap { $0.map(\.id) }).count, 16)
+        XCTAssertEqual(DiscoveryRanks.catalog.map(\.count), [4, 5, 5, 2, 2])
+        XCTAssertEqual(Set(DiscoveryRanks.catalog.flatMap { $0.map(\.id) }).count, 17)
+        XCTAssertEqual(DiscoveryRanks.catalog[2].first?.id, "artist_hub")
     }
 
     func testArtlistFiltersAndTranslations() throws {
