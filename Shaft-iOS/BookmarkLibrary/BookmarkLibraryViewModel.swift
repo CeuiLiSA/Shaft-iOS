@@ -85,6 +85,10 @@ enum BookmarkLibraryRepo {
 final class BookmarkLibraryViewModel {
 
     let contentType: MirrorContentType
+    private let initialTag: String?
+    private let initialFolderId: Int64?
+    private let initialUnfiled: Bool
+    @ObservationIgnored private var appliedInitialFilter = false
 
     /// 已经绑定过书架没有。
     private(set) var bound = false
@@ -149,8 +153,17 @@ final class BookmarkLibraryViewModel {
 
     /// ownerUid 在 `bind` 时才从钥匙串解析：view 的 init 会随父视图每次重算而反复执行，
     /// 不该把一次 SecItemCopyMatching 挂在那条路径上。
-    init(contentType: MirrorContentType, restrict: MirrorRestrict) {
+    init(
+        contentType: MirrorContentType,
+        restrict: MirrorRestrict,
+        initialTag: String? = nil,
+        initialFolderId: Int64? = nil,
+        initialUnfiled: Bool = false
+    ) {
         self.contentType = contentType
+        self.initialTag = initialTag
+        self.initialFolderId = initialFolderId
+        self.initialUnfiled = initialUnfiled
         self.shelf = BookmarkShelf(ownerUid: 0, contentType: contentType, restrict: restrict)
         self.filter = BookmarkFilter(shelfKey: "")
     }
@@ -160,11 +173,29 @@ final class BookmarkLibraryViewModel {
         if bound { return }
         bound = true
         shelf = shelf.with(ownerUid: BookmarkMirrorService.loggedInUid())
-        filter = BookmarkFilter(shelfKey: shelf.key)
+        var initial = BookmarkFilter(shelfKey: shelf.key)
+        applyInitialConditions(into: &initial)
+        filter = initial
         mirrorLog.debug("绑定书架 \(self.shelf.label, privacy: .public)")
         refreshCounts()
         refreshFacets()
         refreshYearFacets()
+    }
+
+    private func applyInitialConditions(into target: inout BookmarkFilter) {
+        if let tag = initialTag?.trimmingCharacters(in: .whitespacesAndNewlines), !tag.isEmpty {
+            target.tagNames = [tag.lowercased()]
+            appliedInitialFilter = true
+        }
+        if contentType == .user {
+            if initialUnfiled {
+                target.folderFilter = .unfiled
+                appliedInitialFilter = true
+            } else if let fid = initialFolderId, fid > 0 {
+                target.folderFilter = .inFolder(fid)
+                appliedInitialFilter = true
+            }
+        }
     }
 
     /// 就地换一个书架（公开 ↔ 悄悄收藏）。返回 true 表示真的换了。
@@ -229,8 +260,24 @@ final class BookmarkLibraryViewModel {
         let wasComplete = isShelfComplete
         if mirrorState != state { mirrorState = state }
         // 刚补齐：标签 / 作者这些筛选选项现在才完整，重算一次。
-        if !wasComplete && isShelfComplete { refreshFacets() }
-        return !isShelfComplete && updateFilter { _ in }
+        if !wasComplete && isShelfComplete {
+            if !appliedInitialFilter {
+                var next = filter
+                applyInitialConditions(into: &next)
+                if next != filter {
+                    filter = next
+                    refreshCounts()
+                    refreshFacets()
+                    return true
+                }
+            }
+            refreshFacets()
+        }
+        if !isShelfComplete {
+            appliedInitialFilter = false
+            return updateFilter { _ in }
+        }
+        return false
     }
 
     /// 回填只向尾部增长：默认顺序下列表已经读到（暂时的）底、而库里又多出了行，

@@ -15,6 +15,27 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXBuildFile section */
+		BF94C9ABF33E41E68D36A1A7 /* DrawerCustomization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DEA5E784128401D921E5621 /* DrawerCustomization.swift */; };
+		00E039A0E0AF4803A8475C15 /* DrawerMenuViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 918F6C4FC94D438EB21AD70E /* DrawerMenuViews.swift */; };
+		E5F0FAC47123401F9D68B32C /* drawer-strings.json in Resources */ = {isa = PBXBuildFile; fileRef = E850B188480D4A1D8D58368A /* drawer-strings.json */; };
+		CC13AFF167C04FB78DE884AB /* IllustDetailShaders.metal in Sources */ = {isa = PBXBuildFile; fileRef = E2F07D53D7FC40ECB069634C /* IllustDetailShaders.metal */; };
+		137FF7E7835E4F2CBC576FA4 /* DetailTransitionStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = A936A45FF8D34E48AD82F70D /* DetailTransitionStyle.swift */; };
+		109CB076155240D5AF262EAA /* DetailTransitionPickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1615201C2974D03BE40708B /* DetailTransitionPickerSheet.swift */; };
+		48435F67AB7A40ADAFC4A6A2 /* IllustDetailPagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E5DE6AC48CE42B7AD00CB29 /* IllustDetailPagerView.swift */; };
+		F6EB2AEBD9304DAEBC95E6D6 /* detail-transition-strings.json in Resources */ = {isa = PBXBuildFile; fileRef = B7843BF1DB31447A9922D64F /* detail-transition-strings.json */; };
+		651A625D8BAE4F03BAECEF3E /* DrawerAndTransitionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 707D9720DBEE41A8992BF40C /* DrawerAndTransitionTests.swift */; };
+		B825CFF704BE48AFDC8A91BD /* FolderModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6E8478F5C7F181A6D94C411 /* FolderModels.swift */; };
+		AFA96A8EF16FC2A1B6C7FA60 /* UserFolderAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = CECA43AF40511DA48197CF35 /* UserFolderAPI.swift */; };
+		A541F9BCD807399D843323C9 /* UserFolderDatabase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F45DF1B964ACB0ECF5D19FC /* UserFolderDatabase.swift */; };
+		9BF60E3209A556A04314A198 /* UserFolderRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 858FB125BAD09E58915A5CCA /* UserFolderRepository.swift */; };
+		1EA6FBAB305DBC0CFC511BFA /* FolderPhysicsAndGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB1A8E088D82E8FC20135137 /* FolderPhysicsAndGeometry.swift */; };
+		A350E337E0ABD0AF8335A737 /* SkeuomorphicFolderView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C866C3D9702F01D5D664F33 /* SkeuomorphicFolderView.swift */; };
+		BC4808FF40A91871534BAC78 /* FolderNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 535026D62C0686FD07DE9F94 /* FolderNavigation.swift */; };
+		1269277B464D917D1F9DDA43 /* FolderSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AA701D93909FB8A0DDD55F4 /* FolderSheets.swift */; };
+		062549197A2F5450FA407B38 /* FoldersView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B95ED03667FCD9E97ADE36F0 /* FoldersView.swift */; };
+		03ABF18E101B71D56A377869 /* FolderDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31C6E1ADE52D283F6CC0B59A /* FolderDetailView.swift */; };
+		35488FE5A92C07579A7ED0A9 /* folders-strings.json in Resources */ = {isa = PBXBuildFile; fileRef = 40FC9A7FBF48546A8116D803 /* folders-strings.json */; };
+		B7CBAB88DCFC4E8E941776B8 /* UserFoldersTests.swift */ = {isa = PBXBuildFile; fileRef = 6FC38B7457150F3B5E77C0B8; };
 		D6C4C8A4366892C47D2F8025 /* PublishModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 871C31EB7B3686C3B4D19E1C /* PublishModels.swift */; };
 		751E1B5F3124D87B5DAFDD75 /* PublishMediaPreparer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 897C9D0F761F51D25F7E7159 /* PublishMediaPreparer.swift */; };
 		31D3A4A587F9A753C2208B48 /* PublishRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB0E3E7E9DEDF031D2A4963B /* PublishRepository.swift */; };
@@ -349,6 +370,27 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		8DEA5E784128401D921E5621 /* DrawerCustomization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawerCustomization.swift; sourceTree = "<group>"; };
+		918F6C4FC94D438EB21AD70E /* DrawerMenuViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawerMenuViews.swift; sourceTree = "<group>"; };
+		E850B188480D4A1D8D58368A /* drawer-strings.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = drawer-strings.json; sourceTree = "<group>"; };
+		E2F07D53D7FC40ECB069634C /* IllustDetailShaders.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = IllustDetailShaders.metal; sourceTree = "<group>"; };
+		A936A45FF8D34E48AD82F70D /* DetailTransitionStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailTransitionStyle.swift; sourceTree = "<group>"; };
+		B1615201C2974D03BE40708B /* DetailTransitionPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailTransitionPickerSheet.swift; sourceTree = "<group>"; };
+		4E5DE6AC48CE42B7AD00CB29 /* IllustDetailPagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IllustDetailPagerView.swift; sourceTree = "<group>"; };
+		B7843BF1DB31447A9922D64F /* detail-transition-strings.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = detail-transition-strings.json; sourceTree = "<group>"; };
+		707D9720DBEE41A8992BF40C /* DrawerAndTransitionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Shaft-iOSTests/DrawerAndTransitionTests.swift"; sourceTree = "<group>"; };
+		F6E8478F5C7F181A6D94C411 /* FolderModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Folders/FolderModels.swift"; sourceTree = "<group>"; };
+		CECA43AF40511DA48197CF35 /* UserFolderAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Folders/UserFolderAPI.swift"; sourceTree = "<group>"; };
+		8F45DF1B964ACB0ECF5D19FC /* UserFolderDatabase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Folders/UserFolderDatabase.swift"; sourceTree = "<group>"; };
+		858FB125BAD09E58915A5CCA /* UserFolderRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Folders/UserFolderRepository.swift"; sourceTree = "<group>"; };
+		EB1A8E088D82E8FC20135137 /* FolderPhysicsAndGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Folders/FolderPhysicsAndGeometry.swift"; sourceTree = "<group>"; };
+		4C866C3D9702F01D5D664F33 /* SkeuomorphicFolderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Folders/SkeuomorphicFolderView.swift"; sourceTree = "<group>"; };
+		535026D62C0686FD07DE9F94 /* FolderNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Folders/FolderNavigation.swift"; sourceTree = "<group>"; };
+		9AA701D93909FB8A0DDD55F4 /* FolderSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Folders/FolderSheets.swift"; sourceTree = "<group>"; };
+		B95ED03667FCD9E97ADE36F0 /* FoldersView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Folders/FoldersView.swift"; sourceTree = "<group>"; };
+		31C6E1ADE52D283F6CC0B59A /* FolderDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Folders/FolderDetailView.swift"; sourceTree = "<group>"; };
+		40FC9A7FBF48546A8116D803 /* folders-strings.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "Folders/folders-strings.json"; sourceTree = "<group>"; };
+		6FC38B7457150F3B5E77C0B8 /* UserFoldersTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Shaft-iOSTests/UserFoldersTests.swift"; sourceTree = "<group>"; };
 		871C31EB7B3686C3B4D19E1C /* PublishModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Publish/PublishModels.swift"; sourceTree = "<group>"; };
 		897C9D0F761F51D25F7E7159 /* PublishMediaPreparer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Publish/PublishMediaPreparer.swift"; sourceTree = "<group>"; };
 		EB0E3E7E9DEDF031D2A4963B /* PublishRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Publish/PublishRepository.swift"; sourceTree = "<group>"; };
@@ -702,6 +744,8 @@
 		A1000000000000000000G001 = {
 			isa = PBXGroup;
 			children = (
+				707D9720DBEE41A8992BF40C /* DrawerAndTransitionTests.swift */,
+				6FC38B7457150F3B5E77C0B8 /* UserFoldersTests.swift */,
 				AE49CC689D3FBF8536C90641 /* PublishWorkbenchTests.swift */,
 				B1A2C3D4E5F6001200000001 /* QrLoginTests.swift */,
 				B4EE5EBCBEABD6EA7DC32D62 /* DiscoveryV3Tests.swift */,
@@ -740,6 +784,17 @@
 		A1000000000000000000G002 /* Shaft-iOS */ = {
 			isa = PBXGroup;
 			children = (
+				F6E8478F5C7F181A6D94C411 /* FolderModels.swift */,
+				CECA43AF40511DA48197CF35 /* UserFolderAPI.swift */,
+				8F45DF1B964ACB0ECF5D19FC /* UserFolderDatabase.swift */,
+				858FB125BAD09E58915A5CCA /* UserFolderRepository.swift */,
+				EB1A8E088D82E8FC20135137 /* FolderPhysicsAndGeometry.swift */,
+				4C866C3D9702F01D5D664F33 /* SkeuomorphicFolderView.swift */,
+				535026D62C0686FD07DE9F94 /* FolderNavigation.swift */,
+				9AA701D93909FB8A0DDD55F4 /* FolderSheets.swift */,
+				B95ED03667FCD9E97ADE36F0 /* FoldersView.swift */,
+				31C6E1ADE52D283F6CC0B59A /* FolderDetailView.swift */,
+				40FC9A7FBF48546A8116D803 /* folders-strings.json */,
 				871C31EB7B3686C3B4D19E1C /* PublishModels.swift */,
 				897C9D0F761F51D25F7E7159 /* PublishMediaPreparer.swift */,
 				EB0E3E7E9DEDF031D2A4963B /* PublishRepository.swift */,
@@ -966,6 +1021,11 @@
 		A1000000000000000000G012 /* Detail */ = {
 			isa = PBXGroup;
 			children = (
+				E2F07D53D7FC40ECB069634C /* IllustDetailShaders.metal */,
+				A936A45FF8D34E48AD82F70D /* DetailTransitionStyle.swift */,
+				B1615201C2974D03BE40708B /* DetailTransitionPickerSheet.swift */,
+				4E5DE6AC48CE42B7AD00CB29 /* IllustDetailPagerView.swift */,
+				B7843BF1DB31447A9922D64F /* detail-transition-strings.json */,
 				A1000000000000000000F030 /* IllustDetailView.swift */,
 				A1000000000000000000F801 /* IllustDetailChrome.swift */,
 				A1000000000000000000F101 /* ReportIllustView.swift */,
@@ -1186,6 +1246,9 @@
 		A1000000000000000000G017 /* More */ = {
 			isa = PBXGroup;
 			children = (
+				8DEA5E784128401D921E5621 /* DrawerCustomization.swift */,
+				918F6C4FC94D438EB21AD70E /* DrawerMenuViews.swift */,
+				E850B188480D4A1D8D58368A /* drawer-strings.json */,
 				A1000000000000000000F039 /* MoreView.swift */,
 				A1000000000000000000F040 /* SettingsView.swift */,
 				A1000000000000000000F065 /* AppSettingsStore.swift */,
@@ -1316,6 +1379,9 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E5F0FAC47123401F9D68B32C /* drawer-strings.json in Resources */,
+				F6EB2AEBD9304DAEBC95E6D6 /* detail-transition-strings.json in Resources */,
+				35488FE5A92C07579A7ED0A9 /* folders-strings.json in Resources */,
 				C98A0E8E10053033F32DE3FF /* publish-strings.json in Resources */,
 				38629121DB90FF273EDF38FE /* Real-ESRGANv3-anime in Resources */,
 				994F23AEE084A479070B7318 /* Real-CUGAN-pro in Resources */,
@@ -1348,6 +1414,22 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				BF94C9ABF33E41E68D36A1A7 /* DrawerCustomization.swift in Sources */,
+				00E039A0E0AF4803A8475C15 /* DrawerMenuViews.swift in Sources */,
+				CC13AFF167C04FB78DE884AB /* IllustDetailShaders.metal in Sources */,
+				137FF7E7835E4F2CBC576FA4 /* DetailTransitionStyle.swift in Sources */,
+				109CB076155240D5AF262EAA /* DetailTransitionPickerSheet.swift in Sources */,
+				48435F67AB7A40ADAFC4A6A2 /* IllustDetailPagerView.swift in Sources */,
+				B825CFF704BE48AFDC8A91BD /* FolderModels.swift in Sources */,
+				AFA96A8EF16FC2A1B6C7FA60 /* UserFolderAPI.swift in Sources */,
+				A541F9BCD807399D843323C9 /* UserFolderDatabase.swift in Sources */,
+				9BF60E3209A556A04314A198 /* UserFolderRepository.swift in Sources */,
+				1EA6FBAB305DBC0CFC511BFA /* FolderPhysicsAndGeometry.swift in Sources */,
+				A350E337E0ABD0AF8335A737 /* SkeuomorphicFolderView.swift in Sources */,
+				BC4808FF40A91871534BAC78 /* FolderNavigation.swift in Sources */,
+				1269277B464D917D1F9DDA43 /* FolderSheets.swift in Sources */,
+				062549197A2F5450FA407B38 /* FoldersView.swift in Sources */,
+				03ABF18E101B71D56A377869 /* FolderDetailView.swift in Sources */,
 				D6C4C8A4366892C47D2F8025 /* PublishModels.swift in Sources */,
 				751E1B5F3124D87B5DAFDD75 /* PublishMediaPreparer.swift in Sources */,
 				31D3A4A587F9A753C2208B48 /* PublishRepository.swift in Sources */,
@@ -1630,7 +1712,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		715CEB466C368648489445F5 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (C24C0AF485BD8D0A74A8A004,B1A2C3D4E5F6001100000001,4E2275654425564750EF933A,D738451376EF183137F22C23,8724F81AE207F110AB4F2CC0,9D054BB7C6883967A0BBC0B0,F51ED4DD73470AB72436BE21,69A408E7DAD36A78C642FC6E,E0220AAE5FF54AA1BCD11938,E0C5B5D4EF1970635D440892,93C62E112E61A21023862818,13D298676A47CE1BB10E6D14,50BF7DD48D0477E72BB2ACDD,4047A3F94C81191CBED645DA,D435906D1174CF1F609A99D1,DAE58E4B3CA387D74052BD59,1775786A93906E1914C6E2D1,9F4B9D7C3A8E4E2B8A5F1C60,D3C46192FB90706A8F0A869F,77DFBC336C0918E8F92DB333,CED7F99A19BA076297B02BF6,C72C29D7D73334F1DC62F4A0,914987C45FFEA7183388C86A,); runOnlyForDeploymentPostprocessing = 0; };
+		715CEB466C368648489445F5 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (651A625D8BAE4F03BAECEF3E,B7CBAB88DCFC4E8E941776B8,C24C0AF485BD8D0A74A8A004,B1A2C3D4E5F6001100000001,4E2275654425564750EF933A,D738451376EF183137F22C23,8724F81AE207F110AB4F2CC0,9D054BB7C6883967A0BBC0B0,F51ED4DD73470AB72436BE21,69A408E7DAD36A78C642FC6E,E0220AAE5FF54AA1BCD11938,E0C5B5D4EF1970635D440892,93C62E112E61A21023862818,13D298676A47CE1BB10E6D14,50BF7DD48D0477E72BB2ACDD,4047A3F94C81191CBED645DA,D435906D1174CF1F609A99D1,DAE58E4B3CA387D74052BD59,1775786A93906E1914C6E2D1,9F4B9D7C3A8E4E2B8A5F1C60,D3C46192FB90706A8F0A869F,77DFBC336C0918E8F92DB333,CED7F99A19BA076297B02BF6,C72C29D7D73334F1DC62F4A0,914987C45FFEA7183388C86A,); runOnlyForDeploymentPostprocessing = 0; };
 		2D339A82CA9C4D373BA23634 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (352006898A7A9C876D799232,B669B1D8C99FD8302912B05C,4FCEBBEE279B651725FF8E35,B33DAB836B9C4AB3B04FF480,0289A63C6CC846D5AAE723ED,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 

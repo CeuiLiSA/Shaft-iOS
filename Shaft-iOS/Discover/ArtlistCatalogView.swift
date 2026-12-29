@@ -27,6 +27,7 @@ struct ArtlistCatalogView: View {
     @State private var manageGroups = false
     @State private var assign: Artlist?
     @State private var bookmarks: Artlist?
+    @State private var folderPickerSnapshot: FolderItemSnapshot?
     @Namespace private var searchAnimation
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -102,6 +103,11 @@ struct ArtlistCatalogView: View {
                                     if changes.viewerUID > 0 && (resolved.uid == changes.viewerUID || resolved.saved) {
                                         Button(copy.text("artlist_group_assign_title")) { assign = resolved }
                                     }
+                                    if changes.viewerUID > 0 {
+                                        Button(FolderCopy(tag: l10n.activeTag)("folders_add_to_folder")) {
+                                            folderPickerSnapshot = FolderItemSnapshot.fromArtlist(resolved, currentUid: changes.viewerUID)
+                                        }
+                                    }
                                     if changes.viewerUID > 0 && resolved.uid == changes.viewerUID {
                                         Button(copy.text("artlist_quick_add_bookmarks")) { bookmarks = resolved }
                                     }
@@ -176,6 +182,7 @@ struct ArtlistCatalogView: View {
         .sheet(isPresented: $manageGroups) { ArtlistGroupManager(uid: changes.viewerUID, groups: $groups) }
         .sheet(item: $assign) { ArtlistGroupAssignment(list: $0, uid: changes.viewerUID) }
         .sheet(item: $bookmarks) { ArtlistBookmarkPicker(list: $0, uid: changes.viewerUID) }
+        .sheet(item: $folderPickerSnapshot) { ItemFolderPickerSheet(snapshot: $0) }
         .sheet(isPresented: $showCreate) {
             ArtlistEditor(list: nil) { created in
                 if !isPicker { pushRoute(.artlistDetail(created.id)) }

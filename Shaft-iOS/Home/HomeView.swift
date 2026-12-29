@@ -131,9 +131,10 @@ struct HomeView: View {
     private func drawer(in geo: GeometryProxy) -> some View {
         let shape = UnevenRoundedRectangle(bottomTrailingRadius: 28, topTrailingRadius: 28)
         return ZStack(alignment: .leading) {
-            Color.clear
+            Color.black.opacity(0.32)
                 .contentShape(.rect)
                 .onTapGesture { setDrawer(false) }
+                .transition(.opacity)
                 .accessibilityHidden(true)
 
             HomeDrawer(user: auth.token?.user, accountInfo: drawerAccountInfo, onSelect: { route in
@@ -154,11 +155,11 @@ struct HomeView: View {
             .padding(.top, geo.safeAreaInsets.top)
             .padding(.bottom, geo.safeAreaInsets.bottom)
             .padding(.leading, geo.safeAreaInsets.leading)
-            .frame(width: min(304 + geo.safeAreaInsets.leading, geo.size.width - 24))
+            .frame(width: min(296 + geo.safeAreaInsets.leading, geo.size.width - 24))
             .frame(maxHeight: .infinity)
             .background(Theme.v3Bg)
             .clipShape(shape)
-            .shadow(color: .black.opacity(0.16), radius: 9, x: layoutDirection == .leftToRight ? 3 : -3)
+            .shadow(color: .black.opacity(0.18), radius: 12, x: layoutDirection == .leftToRight ? 4 : -4)
             .simultaneousGesture(DragGesture().onEnded { value in
                 let horizontal = leadingTranslation(value.translation.width)
                 if horizontal < -45, -horizontal > abs(value.translation.height) {

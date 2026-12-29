@@ -32,4 +32,8 @@ extension Font {
     static func montserratSemiBold(_ size: CGFloat) -> Font {
         .custom("Montserrat-SemiBold", size: size)
     }
+
+    static func montserratExtraBold(_ size: CGFloat, relativeTo style: Font.TextStyle = .title2) -> Font {
+        .custom("Montserrat-ExtraBold", size: size, relativeTo: style)
+    }
 }

@@ -12,6 +12,8 @@ struct BookmarkFilter: Hashable, Sendable {
     var keyword: String = ""
     var followingScope = FollowingSearchScope.all
     var allFollowingShelves = false
+    /// 关注库自定义文件夹筛选（仅关注库生效；nil = 不限文件夹）。
+    var folderFilter: FollowingFolderFilter? = nil
 
     /// 必须命中的标签（**小写归一**后的 tagName）。
     var tagNames: [String] = []
@@ -51,7 +53,7 @@ struct BookmarkFilter: Hashable, Sendable {
 
     /// 除了书架本身，用户还额外加了条件吗（界面上「清空筛选」按钮的可用性）。
     var hasAnyCondition: Bool {
-        alternateFollowingShelfKey != nil ||
+        alternateFollowingShelfKey != nil || folderFilter != nil ||
             !keyword.trimmingCharacters(in: .whitespaces).isEmpty || !tagNames.isEmpty || !excludedTagNames.isEmpty ||
             !authorIds.isEmpty || !workTypes.isEmpty || !orientations.isEmpty ||
             ai != .any || age != .any || pages != .any ||
@@ -69,6 +71,7 @@ struct BookmarkFilter: Hashable, Sendable {
     var conditionCount: Int {
         var count = 0
         if !keyword.trimmingCharacters(in: .whitespaces).isEmpty { count += 1 }
+        if folderFilter != nil { count += 1 }
         if !tagNames.isEmpty { count += 1 }
         if !excludedTagNames.isEmpty { count += 1 }
         if !authorIds.isEmpty { count += 1 }
@@ -184,6 +187,7 @@ enum BookmarkMirrorQuery {
 
     static let rowsTable = "bookmark_mirror_table"
     static let tagsTable = "bookmark_mirror_tag_table"
+    static let folderItemsTable = "user_folder_item_table"
 
     /// LIKE 的转义符。标题/标签里真出现 `%` `_` 的时候不该当通配符。
     private static let likeEscape: Character = "\\"
@@ -294,6 +298,7 @@ enum BookmarkMirrorQuery {
         }
 
         appendKeyword(filter, &clauses, &args)
+        appendFollowingFolder(filter, &clauses, &args)
         appendTags(filter, &clauses, &args)
         appendInList(&clauses, &args, column: "authorId", values: filter.authorIds.map { SQLValue.int($0) })
         appendInList(&clauses, &args, column: "workType", values: filter.workTypes.map { SQLValue.text($0) })
@@ -379,6 +384,27 @@ enum BookmarkMirrorQuery {
             }
         }
         return "(" + conditions.joined(separator: " OR ") + ")"
+    }
+
+    private static func appendFollowingFolder(_ filter: BookmarkFilter, _ clauses: inout [String], _ args: inout [SQLValue]) {
+        guard let folderFilter = filter.folderFilter,
+              let shelf = BookmarkShelf.parse(filter.shelfKey),
+              shelf.contentType == .user,
+              shelf.ownerUid > 0 else { return }
+        switch folderFilter {
+        case .inFolder(let folderId):
+            clauses.append(
+                "EXISTS (SELECT 1 FROM \(folderItemsTable) fm " +
+                    "WHERE fm.folderId = ? AND fm.ownerUid = ? AND fm.itemKey = ('artist:' || \(rowsTable).targetId))"
+            )
+            args += [.int(folderId), .int(shelf.ownerUid)]
+        case .unfiled:
+            clauses.append(
+                "NOT EXISTS (SELECT 1 FROM \(folderItemsTable) fm " +
+                    "WHERE fm.ownerUid = ? AND fm.itemKey = ('artist:' || \(rowsTable).targetId))"
+            )
+            args.append(.int(shelf.ownerUid))
+        }
     }
 
     private static func appendTags(_ filter: BookmarkFilter, _ clauses: inout [String], _ args: inout [SQLValue]) {

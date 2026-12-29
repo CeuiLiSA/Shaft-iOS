@@ -13,10 +13,10 @@
 | # | 模块名称 | Android 对应提交 | 预估规模 | 状态 |
 |---|---|---|---|---|
 | 1 | **画师专区（Artist Hub）+ 珍藏库离散漫游排序与刷新 Seed** | `5416959a2`, `974f62b9c`, `e2d794f25` | 中大（~5k LOC） | ✅ 已完成（2026-12-28） |
-| 2 | **3D 拟物化统一自定义文件夹系统（画师 / 画单 / 收藏标签云端分组）** | `633d5e366`, `a3ec50999` | 超大（~11k LOC） | ⬜ 待开始 |
+| 2 | **3D 拟物化统一自定义文件夹系统（画师 / 画单 / 收藏标签云端分组）** | `633d5e366`, `a3ec50999` | 超大（~11k LOC） | ✅ 已完成（2026-12-29） |
 | 3 | **Pixiv V3 插画 / 漫画投稿工作台与一级详情预览** | `68b0fc4d4`, `7e92bf4e5`, `bd8c1b335` | 超大（~11.5k LOC） | ✅ 已完成（2026-12-28） |
-| 4 | **首页侧边栏重做与自定义增减 / 固定 / 排序** | `8effa3f29`, `8ffcc07d2` | 中（~2.7k LOC） | ⬜ 待开始 |
-| 5 | **一级详情页多风格 Metal Shader 翻页动画（AGSL → Metal）** | `8267a2ada`, `1dcf9e37d`, `1b54a7105` | 中（~2k LOC） | ⬜ 待开始 |
+| 4 | **首页侧边栏重做与自定义增减 / 固定 / 排序** | `8effa3f29`, `8ffcc07d2` | 中（~2.7k LOC） | ✅ 已完成（2026-12-29） |
+| 5 | **一级详情页多风格 Metal Shader 翻页动画（AGSL → Metal）** | `8267a2ada`, `1dcf9e37d`, `1b54a7105` | 中（~2k LOC） | ✅ 已完成（2026-12-29） |
 | 6 | **可拖拽交互的 Shaft 3D 开发者工牌页（关于页联动主题色挂绳）** | `8b38986d0`, `367240391` | 中大（~3.8k LOC） | ⬜ 待开始 |
 | 7 | **网页登录两段式校验 + 云历史同步加固与邮箱恢复 + 近期体验细节集群** | `62477ab10..8bbacce69`, `9cc72ac67`, `3e5377546..ea9f5209f`, `e6a92aed4`, `22e168788`, `a975385fa`, `1f69fc5e2`, `f879525a9`, `930cb5f2e`, `70ce8b3f8` | 中大（多点整合） | ⬜ 待开始 |
 
@@ -46,17 +46,24 @@
 
 ---
 
-### 模块 2：3D 拟物化统一自定义文件夹系统
+### 模块 2：3D 拟物化统一自定义文件夹系统（✅ 已完成）
 - **Android 提交**：`633d5e366`、`a3ec50999`
 - **核心业务与 API**：
-  - 云端真源 `https://pixshaft.com/v1/folders*`（9 个 REST 端点，Auth V2 Bearer 鉴权 + 每请求 `uid` 防串号），本地 SQLite 只读镜像缓存（多账号严格隔离，退号/删号同步清理）
-  - 统一承载 3 类对象：`artist`（已关注画师）、`artlist`（画单）、`bookmark_tag`（收藏标签，区分 `pixiv` 与 `mirror` 来源路由）
-  - 批量增删 150 条分片（先删后增）、幂等创建 `requestId`、404 自动收敛、换文件夹保留原始 `addedAt` 与预览快照
+  - 云端真源 `https://pixshaft.com/v1/folders*`（9 个 REST 端点，Auth V2 `ReferralSession` Bearer 鉴权 + 401 自动续签重放 + 每请求 `uid` 防串号），本地 `BookmarkMirrorDatabase` SQLite 镜像（`user_folder_table` / `user_folder_item_table` + `PRAGMA foreign_keys=ON`，父表严格 `INSERT OR IGNORE + UPDATE` 防止误触发级联删除，多账号隔离并在删号时 `purgeOwner` 清理）
+  - 统一承载 3 类对象：`artist`（已关注画师，从关注镜像水合 3 作品预览）、`artlist`（画单）、`bookmark_tag`（收藏标签，严格区分 `pixiv` 与 `mirror` 来源路由）
+  - 批量增删 150 条分片（先删后增）、幂等创建 `requestId`、404 自动收敛清理本地行、跨文件夹移动保留原始 `addedAt` 与预览快照并在本地缺父目录时补拉全量同步
 - **1:1 UI 与 iOS 平台特效**：
-  - `SkeuomorphicFolderView` 与 `MiniSkeuomorphicFolderIcon`：224×176+20 经典比例、9 套颜色预设 + 3 种材质（实色 / 磨砂玻璃 / 哑光）、1/240s 半隐式欧拉弹簧引擎、-15° 轻按窥视 / -64° 3D 翻盖展开与 5 张封面卡片扇形散开物理动效、0° 回弹碰撞、动态光照与 WCAG ≥ 4.5:1 自动对比度文字
-  - 页面与弹窗：`FoldersView`（单展开协调、4 种排序、空态交互演示与 4 个快捷预设）、`FolderDetailView`（顶部 3D Hero + 类型分段 + 搜索 + 撤销移除）、创建/编辑外观 Sheet（实时 3D 预览）、单条目加入多文件夹 Sheet、文件夹批量添加内容 Sheet、关注库文件夹筛选 Sheet
-  - 全站入口联动：侧边栏、个人主页、关注库 3D 书架与卡片标签徽章、收藏库/收藏标签页、画单列表与详情
-  - **iOS 平台特效保留**：磨砂材质文件夹与悬浮工具条结合 iOS 液态玻璃质感、原生 Sheet 过渡与 Haptics
+  - `SkeuomorphicFolderView` 与 `MiniSkeuomorphicFolderIcon`：224×176+20 经典比例、9 套颜色预设 + 3 种材质（立体 / 磨砂玻璃 / 哑光）、`1/240s` 半隐式欧拉弹簧引擎（`CADisplayLink` 仅运动期驱动，静止 0% 功耗）、-15° 轻按窥视 / -64° 3D 翻盖展开与最多 5 张卡片扇形散开物理动效、闭合延迟与 0° 回弹阻尼、动态光照与 WCAG ≥ 4.58:1 自动对比度标签字色
+  - 页面与弹窗：`FoldersView`（单展开协调 + 发光边框 + 浮现「打开文件夹 ›」胶囊、4 种排序、空态交互示范与 4 个一键快捷预设）、`FolderDetailView`（184pt 可互动 3D Hero + 类型分段 + 即时搜索 + 混合卡片 + 底部 Undo 撤销移除条）、`FolderEditorSheet`（实时 3D 预览 + 9 色板 + 3 材质切换）、`ItemFolderPickerSheet`（单对象多选归类 + 内联新建并加入）、`FolderAddContentSheet`（画师/画单/收藏标签三合一批量增删）、`FollowingFolderFilterSheet`
+  - 全站入口联动：首页侧边栏「我的」、用户主页菜单（带已入文件夹数量）、关注库顶部横滑 3D 文件夹架 / 创建邀请卡 + 文件夹筛选胶囊 + 画师卡彩色徽章条、原关注列表与收藏库/原始收藏页、画单列表与详情页
+  - **iOS 平台特效保留**：磨砂材质前盖叠加 `.ultraThinMaterial` 与斜向高光、顶部圆形返回/排序/新建/更多按钮采用 iOS 26+ `GlassEffectContainer` + `nativeToolbarGlassCircle()` 液态玻璃质感、原生 Sheet / Menu / Alert / Haptics
+- **验收标准**：
+  - [x] 7 语言文案全量由 `scripts/sync-folders-strings.py` 同步自 Android `strings_folders.xml`（`folders-strings.json` 含 121 条键 × 7 语言，Swift 引用键审计 0 缺失）
+  - [x] `xcodebuild test` 全绿（`UserFoldersTests` + `DrawerPortTests` 共 21 项全过，0 失败）
+  - [x] iOS 26.5 Simulator 渲染截图逐张视觉复核通过（亮/暗色网格展开态、互动空态与 4 预设、亮/暗色详情页、编辑外观 Sheet、收入文件夹 Sheet、关注库横滑 3D 书架与徽章条）
+- **落地文件**：
+  - 新增：`Shaft-iOS/Folders/FolderModels.swift`、`Shaft-iOS/Folders/UserFolderAPI.swift`、`Shaft-iOS/Folders/UserFolderDatabase.swift`、`Shaft-iOS/Folders/UserFolderRepository.swift`、`Shaft-iOS/Folders/FolderPhysicsAndGeometry.swift`、`Shaft-iOS/Folders/SkeuomorphicFolderView.swift`、`Shaft-iOS/Folders/FolderNavigation.swift`、`Shaft-iOS/Folders/FolderSheets.swift`、`Shaft-iOS/Folders/FoldersView.swift`、`Shaft-iOS/Folders/FolderDetailView.swift`、`Shaft-iOS/Folders/folders-strings.json`、`Shaft-iOS/Assets.xcassets/Navigation/drawer-folders.imageset/{icon.svg,Contents.json}`、`Shaft-iOS/Assets.xcassets/Navigation/drawer-folder-add.imageset/{icon.svg,Contents.json}`、`scripts/sync-folders-strings.py`、`Shaft-iOSTests/UserFoldersTests.swift`
+  - 更新：`Shaft-iOS/BookmarkLibrary/BookmarkMirrorDatabase.swift`、`Shaft-iOS/BookmarkLibrary/BookmarkMirrorQuery.swift`、`Shaft-iOS/BookmarkLibrary/BookmarkLibraryViewModel.swift`、`Shaft-iOS/BookmarkLibrary/BookmarkLibraryView.swift`、`Shaft-iOS/Common/AppFonts.swift`、`Shaft-iOS/ContentView.swift`、`Shaft-iOS/LoginView.swift`、`Shaft-iOS/More/MoreView.swift`、`Shaft-iOS/Detail/UserProfileView.swift`、`Shaft-iOS/Detail/UserListsViews.swift`、`Shaft-iOS/Discover/ArtlistCatalogView.swift`、`Shaft-iOS/Discover/ArtlistDetailView.swift`、`Shaft-iOS/PixivAPI/PixivAPI.swift`、`Shaft-iOS/PixivAPI/PixivModels.swift`、`Shaft-iOS/Routing/AppRoute.swift`、`Shaft-iOS/Routing/RouteHost.swift`、`Shaft-iOS/Search/SearchView.swift`、`Shaft-iOS.xcodeproj/project.pbxproj`
 
 ---
 
@@ -83,24 +90,39 @@
 
 ---
 
-### 模块 4：首页侧边栏重做与自定义增减 / 固定 / 排序
+### 模块 4：首页侧边栏重做与自定义增减 / 固定 / 排序（✅ 已完成）
 - **Android 提交**：`8effa3f29`、`8ffcc07d2`
 - **核心业务与数据**：
-  - 6 个分区 × 完整入口目录（含投稿、文件夹、开发者私聊反馈等），支持最多固定 8 个「常用入口」（默认：插画收藏 / 浏览记录 / 下载管理 / 设置）
-  - 增量 JSON 持久化配置（`quick` / `order` / `hidden`），与设置备份兼容，新版本新增入口自动保持前向兼容插位
+  - 6 个分区 × 32 个完整入口目录（含投稿、文件夹、开发者私聊反馈 `meppoi / 31660292` 等，全部持久化键名与 Android `DrawerSection` / `DrawerEntry` 1:1 契约一致），支持最多固定 8 个「常用入口」（默认：插画收藏 / 浏览记录 / 下载管理 / 设置）
+  - 增量 JSON 持久化配置（`quick` / `order` / `hidden`，显式区分 `quick == nil` 默认态与 `quick == []` 用户清空态，改回默认自动归一化为空串），完整接入 `AppSettingsStore`（`st_drawerCustomization`）与 `BackupPreferenceSchema` 跨端备份双向同步；新版本新增入口自动锚定在默认前驱之后保持前向兼容，隐藏或门控态槽位在重排后原位保留
 - **1:1 UI 与 iOS 平台特效**：
-  - 顶部账号卡片 ↔ 编辑态顶栏无缝切换（无跳动）、4 列（窄屏/大字 2 列）非对称圆角（17/17/17/7）快捷磁贴网格、分组相连分段卡片（外圆角 20 / 内圆角 5）、编辑态隐藏区与重置恢复默认、长按拖拽排序与滑入级联揭幕动效
-  - 同步接入设置 → 外观「自定义侧边栏」独立页面与 iPad 侧边栏联动
-  - **iOS 平台特效保留**：侧栏容器与悬浮编辑顶栏结合 iOS 原生材质 / 液态玻璃与原生触感反馈
+  - 296pt 侧边栏与 0.32 暗色遮罩；顶部账号卡片 ↔ 编辑态顶栏在 `ZStack` 同格内无缝交叉切换（列表零跳动）、2 列（大字无障碍 1 列）Bento 常用磁贴卡（30pt 异形 `10/10/10/4` 圆角图标块 + `NEW` 圆点 / 红底未读数）、6 大分组连通分段卡片（外圆角 20pt / 内圆角 5pt / 2pt 间距）、编辑态行首隐藏钮 / 行尾图钉与拖动手柄、长按拖拽排序与无障碍上/下移、已隐藏恢复区与恢复默认确认弹窗、上限 8 项提示条
+  - 同步接入 设置 → 外观「自定义侧边栏」独立编辑页（`AppRoute.drawerCustomize`）及设置目录全文检索
+  - **iOS 平台特效保留**：原生拖拽交互、触感反馈与原生确认弹窗/导航工具栏
+- **验收标准**：
+  - [x] 7 语言文案全量由 `scripts/sync-drawer-and-transition-strings.py` 同步自 Android `strings_drawer.xml` / `strings.xml`（`drawer-strings.json` 含 25 条键 × 7 语言，Swift 引用键审计 0 缺失）
+  - [x] `xcodebuild test` 全绿（`DrawerAndTransitionTests` 19/19 + `OctoberBackupTests` 11/11 + `UserFoldersTests` 13/13 + `DrawerPortTests` 8/8，共 51/51 全过，0 失败）
+  - [x] iOS 26.5 Simulator 渲染截图逐张视觉复核通过（侧边栏亮/暗色浏览态、亮/暗色编辑态与顶栏无缝切换、设置独立「自定义侧边栏」页）
+- **落地文件**：
+  - 新增：`Shaft-iOS/More/DrawerCustomization.swift`、`Shaft-iOS/More/DrawerMenuViews.swift`、`Shaft-iOS/More/drawer-strings.json`、`Shaft-iOS/Assets.xcassets/Navigation/{drawer-customize,drawer-hide,drawer-show}.imageset/{icon.svg,Contents.json}`、`scripts/sync-drawer-and-transition-strings.py`、`Shaft-iOSTests/DrawerAndTransitionTests.swift`
+  - 更新：`Shaft-iOS/More/MoreView.swift`、`Shaft-iOS/Home/HomeView.swift`、`Shaft-iOS/More/AppSettingsStore.swift`、`Shaft-iOS/Backup/BackupPreferenceSchema.swift`、`Shaft-iOS/More/SettingsView.swift`、`Shaft-iOS/Routing/AppRoute.swift`、`Shaft-iOS/Routing/RouteHost.swift`、`Shaft-iOS.xcodeproj/project.pbxproj`
 
 ---
 
-### 模块 5：一级详情页多风格 Metal Shader 翻页动画
+### 模块 5：一级详情页多风格 Metal Shader 翻页动画（✅ 已完成）
 - **Android 提交**：`8267a2ada`、`1dcf9e37d`、`1b54a7105`
 - **核心业务与着色器**：
-  - 6 种风格（默认 `MELT` 液态溶变、`PRISM` 棱镜折光、`RIPPLE` 水波涟漪、`PAGE_CURL` 3D 仿真卷页、`LUMA_BLOOM` 胶片光融、`NONE` 默认平移）
-  - 将 Android `IllustDetailShaders.kt` 的 5 套 AGSL 着色器算法 1:1 移植为 iOS **Metal `.metal` Shader**（通过 SwiftUI `ShaderLibrary` / `.layerEffect` + 交互式水平翻页容器驱动，并遵循 `accessibilityReduceMotion` 降级）
-  - 入口置于一级详情页右上角「更多」菜单（`翻页动画 · 当前风格`，即时热切换）以及 设置 → 浏览与查看
+  - 6 种风格（`id` 0..5 与 Android 1:1 契约一致：默认 `0` `MELT` 液态溶变、`1` `PRISM` 棱镜折光、`2` `RIPPLE` 水波涟漪、`3` `PAGE_CURL` 3D 仿真卷页左页居顶、`4` `LUMA_BLOOM` 胶片光融、`5` `NONE` 默认平移），接入 `AppSettingsStore`（`st_detailPageTransformerType`）与 `BackupPreferenceSchema` 跨端备份
+  - 将 Android `IllustDetailShaders.kt` 全部 5 套 AGSL 算法 1:1 移植为 SwiftUI `[[ stitchable ]]` Metal 着色器（`IllustDetailShaders.metal`：`illustDetailMelt`、`illustDetailPrism`、`illustDetailRipple`、`illustDetailPageCurl`、`illustDetailLumaBloom`）
+  - `DetailTransitionShaderModifier` 实现 `Animatable`（保证松手弹簧结算 60/120fps 连续帧驱动 Metal 着色器），前置 `.compositingGroup()` 整页单次合批着色并按风格收敛 `maxSampleOffset`，静止态完全不挂载 `.layerEffect` 保持零离屏开销与 100% 原图锐度；开启「减少动态效果」时自动切换为原位 `smoothstep` 交叉融解；`IllustDetailPagerView` 支持瀑布流（`IllustWaterfallList`）与收藏库（`BookmarkLibraryView`）左右滑动翻页并自动放行首页左边缘系统返回手势
+  - 统一选择弹窗 `DetailTransitionPickerSheet` 内置可折叠 `?` 原理说明、真实 GPU Metal 实时预览舞台与 6 段连通单选列表，同时挂载于一级详情页右上角「更多」菜单（`翻页动画 · 当前风格`）与 设置 → 看图与详情（含设置目录检索）
+- **验收标准**：
+  - [x] 7 语言文案全量由 `scripts/sync-drawer-and-transition-strings.py` 同步自 Android `strings.xml` 并适配为 iOS Metal 说明（`detail-transition-strings.json` 含 16 条键 × 7 语言，0 缺漏键）
+  - [x] `xcodebuild test` 全绿（`DrawerAndTransitionTests` 覆盖 6 风格枚举、亚像素 `restEpsilon`、层叠角色、减少动态效果透明度、确定性相位、`Animatable` 插值及 7 语言核验，51/51 全过）
+  - [x] iOS 26.5 Simulator 真实 GPU Metal 渲染截图逐张视觉复核通过（`MELT`、`PRISM`、`RIPPLE`、`PAGE_CURL`、`LUMA_BLOOM` 全部 5 套着色器与 `NONE` 对比网格，以及深/浅色翻页风格选择弹窗）
+- **落地文件**：
+  - 新增：`Shaft-iOS/Detail/IllustDetailShaders.metal`、`Shaft-iOS/Detail/DetailTransitionStyle.swift`、`Shaft-iOS/Detail/DetailTransitionPickerSheet.swift`、`Shaft-iOS/Detail/IllustDetailPagerView.swift`、`Shaft-iOS/Detail/detail-transition-strings.json`
+  - 更新：`Shaft-iOS/Detail/IllustDetailView.swift`、`Shaft-iOS/Common/IllustWaterfallList.swift`、`Shaft-iOS/BookmarkLibrary/BookmarkLibraryView.swift`、`Shaft-iOS/Routing/RouteHost.swift`、`Shaft-iOS/More/SettingsView.swift`、`Shaft-iOS/More/AppSettingsStore.swift`、`Shaft-iOS/Backup/BackupPreferenceSchema.swift`、`Shaft-iOS.xcodeproj/project.pbxproj`、`Shaft-iOSTests/DrawerAndTransitionTests.swift`
 
 ---
 

@@ -35,6 +35,10 @@ struct BookmarkLibraryView: View {
     @State private var preparingCleanup = false
     @State private var showCleanupConfirmation = false
     @State private var cleanupQueryError: String?
+    @State private var folderStore = UserFolderStore.shared
+    @State private var showFolderFilterSheet = false
+    @State private var showCreateFolderSheet = false
+    @State private var folderPickerSnapshot: FolderItemSnapshot?
 
     private struct CleanupPlan {
         let filter: BookmarkFilter
@@ -59,10 +63,22 @@ struct BookmarkLibraryView: View {
 
     private static let searchDebounce: Duration = .milliseconds(280)
 
-    init(contentType: MirrorContentType, restrict: MirrorRestrict) {
+    init(
+        contentType: MirrorContentType,
+        restrict: MirrorRestrict,
+        initialTag: String? = nil,
+        initialFolderId: Int64? = nil,
+        initialUnfiled: Bool = false
+    ) {
         self.contentType = contentType
         self.initialRestrict = restrict
-        _vm = State(wrappedValue: BookmarkLibraryViewModel(contentType: contentType, restrict: restrict))
+        _vm = State(wrappedValue: BookmarkLibraryViewModel(
+            contentType: contentType,
+            restrict: restrict,
+            initialTag: initialTag,
+            initialFolderId: initialFolderId,
+            initialUnfiled: initialUnfiled
+        ))
     }
 
     private var isIllust: Bool { contentType == .illust }
@@ -82,6 +98,19 @@ struct BookmarkLibraryView: View {
                             .font(.footnote).foregroundStyle(Theme.v3Danger).padding(.horizontal, 16)
                     }
                     chipRow
+                    if contentType == .user, folderStore.loggedIn {
+                        FollowingFolderShelfView(
+                            folders: folderStore.folders,
+                            onManageAll: { pushRoute(.folders) },
+                            onOpenDetail: { summary in pushRoute(.folderDetail(summary.id)) },
+                            onPreviewClick: { preview in
+                                if let route = FolderNavigation.route(for: preview, currentUid: folderStore.ownerUid) {
+                                    pushRoute(route)
+                                }
+                            },
+                            onCreateFirst: { showCreateFolderSheet = true }
+                        )
+                    }
                     cleanupBanner
                     listBody
                     footer
@@ -125,6 +154,27 @@ struct BookmarkLibraryView: View {
                 .presentationCornerRadius(28)
                 .presentationBackground(Theme.v3Bg)
         }
+        .sheet(isPresented: $showFolderFilterSheet) {
+            FollowingFolderFilterSheet(
+                folders: folderStore.folders,
+                unfiledCount: folderStore.unfiledArtistCount,
+                currentFilter: vm.filter.folderFilter,
+                onSelect: { selected in
+                    if vm.updateFilter({ $0.folderFilter = selected }) {
+                        applyFilterChange()
+                    }
+                },
+                onManageFolders: { pushRoute(.folders) }
+            )
+        }
+        .sheet(isPresented: $showCreateFolderSheet) {
+            FolderEditorSheet { name, desc, hex, mat, reqId in
+                await folderStore.createFolder(name: name, description: desc, colorHex: hex, material: mat, requestId: reqId)
+            }
+        }
+        .sheet(item: $folderPickerSnapshot) { snap in
+            ItemFolderPickerSheet(snapshot: snap)
+        }
         .sheet(isPresented: Binding(
             get: { exportFilter != nil },
             set: { if !$0 { exportFilter = nil } }
@@ -150,6 +200,12 @@ struct BookmarkLibraryView: View {
             // 而不是等下一个例行窗口。补的过程静默，页面照常用本地数据。
             // onAppear 在推入与返回时都会触发 —— 对应 Android 的 install + onResumed。
             Task { await BookmarkMirrorService.shared.ensureShelf(vm.shelf, reason: "打开\(contentType.tag)本地库") }
+            if folderStore.loggedIn {
+                Task {
+                    _ = await folderStore.refresh(force: false)
+                    await folderStore.refreshUnfiledCount()
+                }
+            }
         }
         // 「在网页端收藏几张 → 切回 app 看看」是最典型的动作，而那个来回根本不会重建本页：
         // 回到前台也要再对一次，否则回来看到的还是走之前那份。
@@ -233,7 +289,30 @@ struct BookmarkLibraryView: View {
     }
 
     private var overflowMenu: some View {
-        Menu {
+        let folderCopy = FolderCopy(tag: l10n.activeTag)
+        return Menu {
+            if folderStore.loggedIn {
+                Button { pushRoute(.folders) } label: {
+                    Label(folderCopy("folders_title"), systemImage: "folder")
+                }
+                if contentType != .user, vm.filter.tagNames.count == 1, let tag = vm.filter.tagNames.first {
+                    let displayTag = vm.tagFacets.first(where: { $0.tagName == tag })?.displayName ?? tag
+                    let translated = vm.tagFacets.first(where: { $0.tagName == tag })?.translatedName ?? ""
+                    let count = vm.tagFacets.first(where: { $0.tagName == tag })?.hitCount ?? (vm.resultCount ?? 0)
+                    Button {
+                        folderPickerSnapshot = FolderItemSnapshot.fromBookmarkTag(
+                            tagName: displayTag,
+                            workType: contentType == .novel ? "novel" : "illust",
+                            restrict: vm.shelf.restrict == .private ? "private" : "public",
+                            count: count,
+                            translatedName: translated,
+                            source: FolderItemKey.bookmarkTagSourceMirror
+                        )
+                    } label: {
+                        Label(folderCopy.format("folders_file_tag_menu", displayTag), systemImage: "folder.badge.plus")
+                    }
+                }
+            }
             if contentType == .user {
                 Button {
                     var filter = vm.filter
@@ -445,6 +524,20 @@ struct BookmarkLibraryView: View {
                 ) {
                     showFilter = true
                 }
+                if contentType == .user, folderStore.loggedIn {
+                    let folderCopy = FolderCopy(tag: l10n.activeTag)
+                    let folderChipLabel: String = {
+                        switch filter.folderFilter {
+                        case nil: return folderCopy("folders_following_chip_label")
+                        case .unfiled: return folderCopy("folders_following_filter_unfiled")
+                        case .inFolder(let fid):
+                            return folderStore.folderSummary(id: fid)?.name ?? folderCopy("folders_following_chip_label")
+                        }
+                    }()
+                    BookmarkChip(label: folderChipLabel, activated: filter.folderFilter != nil) {
+                        showFolderFilterSheet = true
+                    }
+                }
                 BookmarkChip(label: l10n.t(profile.invalidChip), activated: filter.validity == .invalidOnly) {
                     if vm.updateFilter({ $0.validity = filter.validity == .invalidOnly ? .any : .invalidOnly }) {
                         applyFilterChange()
@@ -580,6 +673,7 @@ struct BookmarkLibraryView: View {
                 emptyState
             }
         } else if isIllust {
+            let indexById = Dictionary(vm.illusts.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
             WaterfallGrid(
                 items: vm.illusts,
                 columns: mute.waterfallColumns,
@@ -587,7 +681,8 @@ struct BookmarkLibraryView: View {
                 estimatedRelativeHeight: { $0.waterfallImageHeightRatio },
                         aspectRatio: { $0.imageAspectRatio }
             ) { illust in
-                NavigationLink(value: illust) {
+                let idx = indexById[illust.id] ?? 0
+                NavigationLink(value: IllustDetailPagerRoute(illusts: vm.illusts, initialIndex: idx)) {
                     IllustWaterfallCell(illust: illust)
                 }
                 .buttonStyle(.plain)
@@ -602,13 +697,31 @@ struct BookmarkLibraryView: View {
             NovelListContent(novels: vm.novels, hasMore: false, onLoadMore: nil)
                 .padding(.top, 8)
         } else {
-            // 关注库：与原关注列表同一张用户卡（点进画师页）
+            // 关注库：与原关注列表同一张用户卡（点进画师页），附带所属文件夹彩色徽章与右键收入文件夹
+            let folderCopy = FolderCopy(tag: l10n.activeTag)
             LazyVStack(spacing: 12) {
                 ForEach(vm.users) { preview in
-                    NavigationLink(value: AppRoute.userProfile(preview.user.id)) {
-                        UserPreviewRow(preview: preview)
+                    let badges = folderStore.artistBadges[preview.user.id] ?? []
+                    VStack(alignment: .leading, spacing: 6) {
+                        NavigationLink(value: AppRoute.userProfile(preview.user.id)) {
+                            UserPreviewRow(preview: preview)
+                        }
+                        .buttonStyle(.plain)
+                        if !badges.isEmpty {
+                            FolderBadgesStripView(badges: badges) { badge in
+                                pushRoute(.folderDetail(badge.folderId))
+                            }
+                        }
                     }
-                    .buttonStyle(.plain)
+                    .contextMenu {
+                        if folderStore.loggedIn {
+                            Button {
+                                folderPickerSnapshot = FolderItemSnapshot.fromUserPreview(preview)
+                            } label: {
+                                Label(folderCopy("folders_add_to_folder"), systemImage: "folder.badge.plus")
+                            }
+                        }
+                    }
                     Divider()
                 }
             }

@@ -71,6 +71,7 @@ struct IllustWaterfallList: View {
                     WaterfallSkeleton(columns: mute.waterfallColumns)
                 }
                 if !visible.isEmpty {
+                    let indexById = Dictionary(visible.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
                     WaterfallGrid(
                         items: visible,
                         columns: mute.waterfallColumns,
@@ -78,7 +79,8 @@ struct IllustWaterfallList: View {
                         estimatedRelativeHeight: { $0.waterfallImageHeightRatio },
                         aspectRatio: { $0.imageAspectRatio }
                     ) { illust in
-                        NavigationLink(value: illust) {
+                        let idx = indexById[illust.id] ?? 0
+                        NavigationLink(value: IllustDetailPagerRoute(illusts: visible, initialIndex: idx)) {
                             IllustWaterfallCell(illust: illust)
                         }
                         .buttonStyle(.plain)

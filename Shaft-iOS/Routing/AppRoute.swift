@@ -28,12 +28,12 @@ enum AppRoute: Hashable, Codable, Sendable {
     /// `classic == true` forces the server-order list even when the local bookmark
     /// mirror is complete (the 「原始收藏列表」 escape hatch inside the library page —
     /// upstream `Params.FLAG` on `MY_ILLUST_COLLECTION`).
-    case userBookmarks(userId: Int64, classic: Bool = false)
-    case userNovelBookmarks(userId: Int64, classic: Bool = false)
+    case userBookmarks(userId: Int64, classic: Bool = false, restrict: String = "public", tag: String? = nil)
+    case userNovelBookmarks(userId: Int64, classic: Bool = false, restrict: String = "public", tag: String? = nil)
     /// 收藏库 — the local bookmark-mirror browser (upstream `TemplateRoute.BOOKMARK_LIBRARY`).
-    /// `contentType` is `MirrorContentType.code` (0 illust / 1 novel), `restrict`
+    /// `contentType` is `MirrorContentType.code` (0 illust / 1 novel / 2 user), `restrict`
     /// "public" / "private" picks which shelf opens first.
-    case bookmarkLibrary(contentType: Int, restrict: String)
+    case bookmarkLibrary(contentType: Int, restrict: String, initialTag: String? = nil, initialFolderId: Int64? = nil, initialUnfiled: Bool = false)
     case userNovels(userId: Int64)
     case illustSeries(seriesId: Int64)
     case novelSeries(seriesId: Int64)
@@ -72,6 +72,7 @@ enum AppRoute: Hashable, Codable, Sendable {
     case nativeGlassPreview
     case mute
     case settings
+    case drawerCustomize
     case settingsSub(title: String)
     case about
     case notifications
@@ -103,6 +104,8 @@ enum AppRoute: Hashable, Codable, Sendable {
     case discoveryRank(DiscoveryRank)
     case artistHub(initialTab: String? = nil, initialTag: String? = nil, initialTool: String? = nil)
     case publishIllust
+    case folders
+    case folderDetail(Int64)
     case corpusLibrary
     case artlists(mine: Bool)
     case artlistCatalog(ArtlistScope)

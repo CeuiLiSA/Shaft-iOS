@@ -45,8 +45,13 @@ private struct SettingsCatalogEntry: Identifiable {
     let id: String
     let category: SettingsCategory
     let title: LocalizedKey
+    var customTitle: ((String) -> String)? = nil
     var description: LocalizedKey? = nil
     var keywords = ""
+
+    func resolvedTitle(tag: String, localized: (LocalizedKey) -> String) -> String {
+        customTitle?(tag) ?? localized(title)
+    }
 }
 
 /// Search index kept separate from the view hierarchy, matching Android's
@@ -83,6 +88,7 @@ private enum SettingsCatalog {
         .init(id: "language", category: .appearance, title: .settingsLanguage, keywords: "language 中文 english 日本語 한국어 语言"),
         .init(id: "startPage", category: .appearance, title: .stNavInitPosition, keywords: "start home initial 启动页 默认页 首页"),
         .init(id: "tabOrder", category: .appearance, title: .stBottomBarOrder, keywords: "bottom bar tab order 底部 导航 顺序"),
+        .init(id: "drawerCustomize", category: .appearance, title: .drawerMine, customTitle: { DrawerCopy(tag: $0)("drawer_customize_title") }, keywords: "drawer sidebar customize pin hide reorder 侧边栏 抽屉 自定义 固定 隐藏 排序"),
         .init(id: "homeR18", category: .appearance, title: .stMainViewR18, keywords: "home r18 首页"),
         .init(id: "columns", category: .appearance, title: .stLineCount, keywords: "columns grid 列数 网格 瀑布流"),
         .init(id: "layoutMode", category: .appearance, title: .illustListLayout, keywords: "layout staggered linear 布局 瀑布流 列表"),
@@ -118,6 +124,7 @@ private enum SettingsCatalog {
         .init(id: "fabOrder", category: .viewing, title: .stFabOrder, keywords: "fab download bookmark order 按钮 下载 收藏 顺序"),
         .init(id: "autoExpand", category: .viewing, title: .artworkV3AutoExpandTitle, description: .artworkV3AutoExpandDesc, keywords: "多图 多P 多页 自动展开 展开剩余 第一页 多张 expand multi page"),
         .init(id: "novelDirectReader", category: .viewing, title: .stNovelDirectReader, description: .stNovelDirectReaderHint, keywords: "novel direct reader detail 小说 直接 阅读器 详情"),
+        .init(id: "detailPageTransform", category: .viewing, title: .stTransformMode, customTitle: { DetailTransitionCopy(tag: $0)("detail_page_transform_title") }, keywords: "detail shader metal melt prism ripple page curl luma bloom 详情页 翻页 动画 液态 棱镜 涟漪 卷页 胶片"),
         .init(id: "transition", category: .viewing, title: .stTransformMode, keywords: "page transition animation 翻页 动画 过渡"),
         .init(id: "ugoiraRife", category: .viewing, title: .stUgoiraRife, description: .stUgoiraRifeHint, keywords: "ugoira rife ai frame interpolation 动图 插帧 补帧"),
         .init(id: "ugoiraAutoPlay", category: .viewing, title: .stUgoiraAutoPlay, keywords: "ugoira autoplay animated 动图 自动播放"),
@@ -191,12 +198,13 @@ private enum SettingsCatalog {
 
     static func search(
         _ query: String,
+        tag: String,
         localized: (LocalizedKey) -> String
     ) -> [SettingsCatalogEntry] {
         let tokens = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
         guard !tokens.isEmpty else { return [] }
         return entries.enumerated().compactMap { index, entry -> (SettingsCatalogEntry, Int, Int)? in
-            let title = localized(entry.title)
+            let title = entry.resolvedTitle(tag: tag, localized: localized)
             let description = entry.description.map(localized) ?? ""
             let category = localized(entry.category.titleKey)
             let haystack = "\(title) \(description) \(category) \(entry.keywords)"
@@ -235,7 +243,7 @@ struct SettingsView: View {
         let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let searchResults: [SettingsCatalogEntry] = trimmedQuery.isEmpty
             ? []
-            : SettingsCatalog.search(trimmedQuery) { l10n.t($0) }
+            : SettingsCatalog.search(trimmedQuery, tag: l10n.activeTag) { l10n.t($0) }
 
         ScrollView {
             VStack(spacing: 12) {
@@ -267,7 +275,10 @@ struct SettingsView: View {
                             NavigationLink {
                                 SettingsCategoryView(category: entry.category, auth: auth, highlightID: entry.id)
                             } label: {
-                                SettingsSearchResultRow(title: l10n.t(entry.title), path: searchPath(for: entry))
+                                SettingsSearchResultRow(
+                                    title: entry.resolvedTitle(tag: l10n.activeTag) { l10n.t($0) },
+                                    path: searchPath(for: entry)
+                                )
                             }
                             .buttonStyle(.plain)
                             .settingsSegment(index, of: searchResults.count)
@@ -293,7 +304,7 @@ struct SettingsView: View {
         let separator = ["zh", "ja"].contains { l10n.activeTag.hasPrefix($0) } ? "、" : ", "
         return SettingsCatalog.entries(in: category)
             .prefix(4)
-            .map { l10n.t($0.title) }
+            .map { $0.resolvedTitle(tag: l10n.activeTag) { l10n.t($0) } }
             .joined(separator: separator)
     }
 
@@ -488,6 +499,7 @@ private struct SettingsCategoryView: View {
     @State private var customImageHostDraft = ""
     @State private var highlightID: String?
     @State private var showIllustLayoutPicker = false
+    @State private var showDetailTransitionPicker = false
     @State private var showDownloadNotices = false
     @State private var showAIExemptAuthors = false
     @State private var appLock = AppLockController.shared
@@ -553,6 +565,7 @@ private struct SettingsCategoryView: View {
         .accessibilityIdentifier("settings-page-\(category.rawValue)")
         .settingsToolbar(l10n.t(category.titleKey))
         .sheet(isPresented: $showIllustLayoutPicker) { IllustListLayoutPicker() }
+        .sheet(isPresented: $showDetailTransitionPicker) { DetailTransitionPickerSheet() }
         .sheet(isPresented: $showAIExemptAuthors) { AIExemptAuthorsView() }
         .sheet(isPresented: $showDownloadNotices) { DownloadNoticeSettingsView() }
         .alert(novelFilter.map { l10n.t($0.title) } ?? "", isPresented: Binding(
@@ -789,6 +802,16 @@ private struct SettingsCategoryView: View {
                 .settingRow("startPage")
             pickerRow(l10n.t(.stBottomBarOrder), selection: $st.bottomBarOrder, options: bottomOrderOptions)
                 .settingRow("tabOrder")
+            let drawerCopy = DrawerCopy(tag: l10n.activeTag)
+            NavigationLink(value: AppRoute.drawerCustomize) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(drawerCopy("drawer_customize_title"))
+                    Text(drawerCopy("drawer_customize_desc"))
+                        .font(.caption)
+                        .foregroundStyle(Theme.v3Text2)
+                }
+            }
+            .settingRow("drawerCustomize")
             Toggle(l10n.t(.stMainViewR18), isOn: $st.mainViewR18).settingRow("homeR18")
         }
         Section {
@@ -900,6 +923,12 @@ private struct SettingsCategoryView: View {
                 }
             hintToggle(l10n.t(.stNovelDirectReader), l10n.t(.stNovelDirectReaderHint), isOn: $st.novelListDirectToReader)
                 .settingRow("novelDirectReader")
+            let transitionCopy = DetailTransitionCopy(tag: l10n.activeTag)
+            let activeTransition = IllustDetailTransitionStyle.fromId(st.detailPageTransformerType)
+            actionRow(transitionCopy("detail_page_transform_title"), value: transitionCopy(activeTransition.titleKey)) {
+                showDetailTransitionPicker = true
+            }
+            .settingRow("detailPageTransform")
             pickerRow(l10n.t(.stTransformMode), selection: $st.transformerIndex, options: AppSettingsStore.transformerNames)
                 .settingRow("transition")
             actionRow(l10n.t(.stUgoiraRife), hint: l10n.t(.stUgoiraRifeHint), value: l10n.t(.stNotAvailable)) { showNotAvailable = true }

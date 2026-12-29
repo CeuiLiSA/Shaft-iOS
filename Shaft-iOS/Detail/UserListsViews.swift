@@ -75,6 +75,8 @@ struct UserIllustsView: View {
 @Observable
 private final class UserBookmarksVM {
     let userId: Int64
+    let restrict: String
+    let tag: String?
     var illusts: [Illust] = []
     var nextUrl: String?
     var isLoading = false; var isLoadingMore = false
@@ -82,8 +84,10 @@ private final class UserBookmarksVM {
 
     @ObservationIgnored private let api: PixivAPI
 
-    init(userId: Int64) {
+    init(userId: Int64, restrict: String = "public", tag: String? = nil) {
         self.userId = userId
+        self.restrict = restrict
+        self.tag = tag
         self.api = PixivAPI.make(tokenProvider: AuthTokenProvider.shared)
     }
 
@@ -92,7 +96,7 @@ private final class UserBookmarksVM {
         isLoading = true; errorMessage = nil
         defer { isLoading = false }
         do {
-            let r = try await api.userBookmarkedIllusts(userId)
+            let r = try await api.userBookmarkedIllusts(userId, restrict: restrict, tag: tag)
             illusts = r.illusts
             nextUrl = r.nextUrl
         } catch { errorMessage = error.localizedDescription }
@@ -110,20 +114,27 @@ private final class UserBookmarksVM {
 
 struct UserBookmarksView: View {
     let userId: Int64
+    let restrict: String
+    let tag: String?
     @State private var vm: UserBookmarksVM
+    @State private var folderPickerSnapshot: FolderItemSnapshot?
     @Environment(\.pushRoute) private var pushRoute
     @Environment(OnboardingStore.self) private var l10n
 
     /// 算一次就够：body 每次重算都去查钥匙串没有意义。
     private let isOwn: Bool
 
-    init(userId: Int64) {
+    init(userId: Int64, restrict: String = "public", tag: String? = nil) {
         self.userId = userId
+        self.restrict = restrict
+        self.tag = tag
         self.isOwn = userId == BookmarkMirrorService.loggedInUid()
-        _vm = State(wrappedValue: UserBookmarksVM(userId: userId))
+        _vm = State(wrappedValue: UserBookmarksVM(userId: userId, restrict: restrict, tag: tag))
     }
 
     var body: some View {
+        let folderCopy = FolderCopy(tag: l10n.activeTag)
+        let cleanTag = tag?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         IllustWaterfallList(
             illusts: vm.illusts, isLoading: vm.isLoading,
             errorMessage: vm.errorMessage,
@@ -131,6 +142,7 @@ struct UserBookmarksView: View {
             onLoadMore: { await vm.loadMore() },
             hasMore: vm.nextUrl != nil
         )
+        .navigationTitle(cleanTag.isEmpty ? "" : (cleanTag.hasPrefix("#") ? cleanTag : "#\(cleanTag)"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // 「按条件浏览收藏」：本页唯一能做倒序 / 按标签 / 按作者 / 按年份筛的入口
@@ -139,9 +151,24 @@ struct UserBookmarksView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
-                            pushRoute(.bookmarkLibrary(contentType: MirrorContentType.illust.code, restrict: "public"))
+                            pushRoute(.bookmarkLibrary(contentType: MirrorContentType.illust.code, restrict: restrict))
                         } label: {
                             Label(l10n.t(.bookmarkLibraryMenuEntry), systemImage: "line.3.horizontal.decrease.circle")
+                        }
+                        Button { pushRoute(.folders) } label: {
+                            Label(folderCopy("folders_title"), systemImage: "folder")
+                        }
+                        if !cleanTag.isEmpty {
+                            Button {
+                                folderPickerSnapshot = FolderItemSnapshot.fromBookmarkTag(
+                                    tagName: cleanTag,
+                                    workType: "illust",
+                                    restrict: restrict,
+                                    source: FolderItemKey.bookmarkTagSourcePixiv
+                                )
+                            } label: {
+                                Label(folderCopy.format("folders_file_tag_menu", cleanTag), systemImage: "folder.badge.plus")
+                            }
                         }
                         Button { pushRoute(.artlists(mine: true)) } label: {
                             Label(l10n.t(.artlistMineTitle), systemImage: "rectangle.stack")
@@ -152,8 +179,13 @@ struct UserBookmarksView: View {
                 }
             }
         }
+        .sheet(item: $folderPickerSnapshot) { ItemFolderPickerSheet(snapshot: $0) }
         // 打开**自己**的收藏页 = 开启这个书架的本地镜像（见 `trackBookmarkShelfVisit`）。
-        .onAppear { trackBookmarkShelfVisit(userId: userId, restrict: "public", contentType: .illust) }
+        .onAppear {
+            if cleanTag.isEmpty {
+                trackBookmarkShelfVisit(userId: userId, restrict: restrict, contentType: .illust)
+            }
+        }
         .task { await vm.loadIfNeeded() }
     }
 }
@@ -286,7 +318,8 @@ struct UserFollowingView: View {
             items: vm.items,
             isLoading: vm.isLoading,
             onLoadMore: { await vm.loadMore() },
-            hasMore: vm.nextUrl != nil
+            hasMore: vm.nextUrl != nil,
+            allowsFolderFiling: isOwn
         )
         .task { await vm.loadIfNeeded() }
         .refreshable { await vm.load() }
@@ -301,6 +334,9 @@ struct UserFollowingView: View {
                             pushRoute(.bookmarkLibrary(contentType: MirrorContentType.user.code, restrict: "public"))
                         } label: {
                             Label(l10n.t(.followingLibraryMenuEntry), systemImage: "line.3.horizontal.decrease.circle")
+                        }
+                        Button { pushRoute(.folders) } label: {
+                            Label(FolderCopy(tag: l10n.activeTag)("folders_title"), systemImage: "folder")
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
@@ -594,6 +630,8 @@ struct WalkthroughView: View {
 @Observable
 private final class UserNovelBookmarksVM {
     let userId: Int64
+    let restrict: String
+    let tag: String?
     var novels: [Novel] = []
     var nextUrl: String?
     var isLoading = false; var isLoadingMore = false
@@ -601,8 +639,10 @@ private final class UserNovelBookmarksVM {
 
     @ObservationIgnored private let api: PixivAPI
 
-    init(userId: Int64) {
+    init(userId: Int64, restrict: String = "public", tag: String? = nil) {
         self.userId = userId
+        self.restrict = restrict
+        self.tag = tag
         self.api = PixivAPI.make(tokenProvider: AuthTokenProvider.shared)
     }
 
@@ -611,7 +651,7 @@ private final class UserNovelBookmarksVM {
         isLoading = true; errorMessage = nil
         defer { isLoading = false }
         do {
-            let r = try await api.userBookmarkedNovels(userId)
+            let r = try await api.userBookmarkedNovels(userId, restrict: restrict, tag: tag)
             novels = r.novels
             nextUrl = r.nextUrl
         } catch { errorMessage = error.localizedDescription }
@@ -629,19 +669,26 @@ private final class UserNovelBookmarksVM {
 
 struct UserNovelBookmarksView: View {
     let userId: Int64
+    let restrict: String
+    let tag: String?
     @State private var vm: UserNovelBookmarksVM
+    @State private var folderPickerSnapshot: FolderItemSnapshot?
     @Environment(OnboardingStore.self) private var l10n
     @Environment(\.pushRoute) private var pushRoute
 
     private let isOwn: Bool
 
-    init(userId: Int64) {
+    init(userId: Int64, restrict: String = "public", tag: String? = nil) {
         self.userId = userId
+        self.restrict = restrict
+        self.tag = tag
         self.isOwn = userId == BookmarkMirrorService.loggedInUid()
-        _vm = State(wrappedValue: UserNovelBookmarksVM(userId: userId))
+        _vm = State(wrappedValue: UserNovelBookmarksVM(userId: userId, restrict: restrict, tag: tag))
     }
 
     var body: some View {
+        let folderCopy = FolderCopy(tag: l10n.activeTag)
+        let cleanTag = tag?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         NovelList(
             novels: vm.novels,
             isLoading: vm.isLoading,
@@ -654,16 +701,31 @@ struct UserNovelBookmarksView: View {
                 InlineError(message: err) { Task { await vm.load() } }.padding()
             }
         }
-        .navigationTitle(l10n.t(.navNovelBookmarks))
+        .navigationTitle(cleanTag.isEmpty ? l10n.t(.navNovelBookmarks) : (cleanTag.hasPrefix("#") ? cleanTag : "#\(cleanTag)"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if isOwn {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
-                            pushRoute(.bookmarkLibrary(contentType: MirrorContentType.novel.code, restrict: "public"))
+                            pushRoute(.bookmarkLibrary(contentType: MirrorContentType.novel.code, restrict: restrict))
                         } label: {
                             Label(l10n.t(.bookmarkLibraryMenuEntry), systemImage: "line.3.horizontal.decrease.circle")
+                        }
+                        Button { pushRoute(.folders) } label: {
+                            Label(folderCopy("folders_title"), systemImage: "folder")
+                        }
+                        if !cleanTag.isEmpty {
+                            Button {
+                                folderPickerSnapshot = FolderItemSnapshot.fromBookmarkTag(
+                                    tagName: cleanTag,
+                                    workType: "novel",
+                                    restrict: restrict,
+                                    source: FolderItemKey.bookmarkTagSourcePixiv
+                                )
+                            } label: {
+                                Label(folderCopy.format("folders_file_tag_menu", cleanTag), systemImage: "folder.badge.plus")
+                            }
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
@@ -671,7 +733,12 @@ struct UserNovelBookmarksView: View {
                 }
             }
         }
-        .onAppear { trackBookmarkShelfVisit(userId: userId, restrict: "public", contentType: .novel) }
+        .sheet(item: $folderPickerSnapshot) { ItemFolderPickerSheet(snapshot: $0) }
+        .onAppear {
+            if cleanTag.isEmpty {
+                trackBookmarkShelfVisit(userId: userId, restrict: restrict, contentType: .novel)
+            }
+        }
         .task { await vm.loadIfNeeded() }
     }
 }

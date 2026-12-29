@@ -564,6 +564,18 @@ struct ArticlesResponse: Codable, Sendable {
 struct BookmarkTag: Codable, Hashable, Sendable, Identifiable {
     let name: String?
     let count: Int?
+    let translatedName: String?
+
+    enum CodingKeys: String, CodingKey {
+        case name, count
+        case translatedName = "translated_name"
+    }
+
+    init(name: String?, count: Int?, translatedName: String? = nil) {
+        self.name = name
+        self.count = count
+        self.translatedName = translatedName
+    }
 
     var id: String { name ?? "" }
 }

@@ -367,6 +367,8 @@ struct UserProfileView: View {
     @State private var bulkFetch: UserBulkFetchRequest?
     @State private var pinnedAuthors = PinnedAuthorsStore.shared
     @State private var mute = MuteStore.shared
+    @State private var folderStore = UserFolderStore.shared
+    @State private var folderPickerSnapshot: FolderItemSnapshot?
     @Environment(OnboardingStore.self) private var l10n
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
@@ -517,6 +519,9 @@ struct UserProfileView: View {
         .sheet(item: $bulkFetch) { req in
             UserBulkFetchSheet(request: req)
         }
+        .sheet(item: $folderPickerSnapshot) { snap in
+            ItemFolderPickerSheet(snapshot: snap)
+        }
     }
 
     // MARK: Top bar + overflow menu
@@ -558,7 +563,24 @@ struct UserProfileView: View {
     /// the profile URL — upstream exposes that as the tappable "Pixiv URL" chip
     /// in the 资料 tab, which we also have.
     private var moreMenu: some View {
-        Menu {
+        let folderCopy = FolderCopy(tag: l10n.activeTag)
+        let folderCount = folderStore.artistFolderCount(userId)
+        return Menu {
+            if !isSelf, folderStore.ownerUid > 0, let user = vm.user, user.id > 0 {
+                let folderLabel = folderCount > 0
+                    ? folderCopy.format("folders_add_to_folder_count", String(folderCount))
+                    : folderCopy("folders_add_to_folder")
+                Button {
+                    folderPickerSnapshot = FolderItemSnapshot.fromArtist(
+                        artistId: user.id,
+                        name: user.name ?? "",
+                        account: user.account ?? "",
+                        avatarUrl: user.profileImageUrls?.medium ?? user.profileImageUrls?.px170x170 ?? ""
+                    )
+                } label: {
+                    Label(folderLabel, systemImage: "folder.badge.plus")
+                }
+            }
             NavigationLink(value: AppRoute.vaultArtist(id: userId, name: vm.user?.name ?? "")) {
                 Label(VaultCopy(tag: l10n.activeTag)("corpus_artist_works_menu_entry"), systemImage: "square.stack.3d.up")
             }

@@ -86,6 +86,10 @@ final class AppSettingsStore {
     /// 0 跟随系统 / 1 浅色 / 2 深色
     var usesSnowWhite = false { didSet { save(usesSnowWhite, "st_usesSnowWhite") } }
     var themeType = 0 { didSet { save(themeType, "st_themeType") } }
+    /// Upstream `Settings.drawerCustomization` (#1482) — incremental JSON for pinned quick tiles, section order, and hidden entries.
+    var drawerCustomization = "" { didSet { save(drawerCustomization, "st_drawerCustomization") } }
+    /// Upstream `Settings.detailPageTransformerType` — 0 MELT / 1 PRISM / 2 RIPPLE / 3 PAGE_CURL / 4 LUMA_BLOOM / 5 NONE.
+    var detailPageTransformerType = 0 { didSet { save(detailPageTransformerType, "st_detailPageTransformerType") } }
     var useStaggeredLayout = true { didSet { save(useStaggeredLayout, "st_useStaggeredLayout") } }
     var illustListLayout = 0 { didSet { save(illustListLayout, "st_illustListLayout") } }
     var showIllustCardBookmarkButton = true { didSet { save(showIllustCardBookmarkButton, "st_showIllustCardBookmarkButton") } }
@@ -162,7 +166,12 @@ final class AppSettingsStore {
         "ZoomOut", "Stack", "Tablet", "Drawer",
     ]
 
-    private init() { reload() }
+    @ObservationIgnored private var didFinishInit = false
+
+    private init() {
+        reload()
+        didFinishInit = true
+    }
 
     /// Rehydrate the observed singleton after restoring a backup.
     func reload() {
@@ -217,6 +226,11 @@ final class AppSettingsStore {
         detailPanelCollapsedByDefault = bool("st_detailPanelCollapsedByDefault", false)
         usesSnowWhite = bool("st_usesSnowWhite", false)
         themeType = int("st_themeType", 0)
+        drawerCustomization = string("st_drawerCustomization", "")
+        detailPageTransformerType = int("st_detailPageTransformerType", 0)
+        if didFinishInit {
+            DrawerMenuStore.shared.reload()
+        }
         useStaggeredLayout = bool("st_useStaggeredLayout", true)
         illustListLayout = int("st_illustListLayout", 0)
         showIllustCardBookmarkButton = bool("st_showIllustCardBookmarkButton", true)

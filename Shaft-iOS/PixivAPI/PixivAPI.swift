@@ -298,22 +298,41 @@ actor PixivAPI {
         ])
     }
 
-    func userBookmarkedNovels(_ userId: Int64, restrict: String = "public") async throws -> NovelResponse {
-        try await get(path: "/v1/user/bookmarks/novel", query: [
+    func userNovelBookmarkTags(_ userId: Int64, restrict: String = "public") async throws -> BookmarkTagsResponse {
+        try await get(path: "/v1/user/bookmark-tags/novel", query: [
             "user_id": "\(userId)",
             "restrict": restrict,
         ])
+    }
+
+    func userBookmarkedNovels(
+        _ userId: Int64,
+        restrict: String = "public",
+        tag: String? = nil
+    ) async throws -> NovelResponse {
+        var q: [String: String] = [
+            "user_id": "\(userId)",
+            "restrict": restrict,
+        ]
+        if let tag, !tag.isEmpty { q["tag"] = tag }
+        return try await get(path: "/v1/user/bookmarks/novel", query: q)
     }
 
     func userNovels(_ userId: Int64) async throws -> NovelResponse {
         try await get(path: "/v1/user/novels", query: ["user_id": "\(userId)"])
     }
 
-    func userFollowing(_ userId: Int64, restrict: String = "public") async throws -> UserPreviewResponse {
-        try await get(path: "/v1/user/following", query: [
+    func userFollowing(
+        _ userId: Int64,
+        restrict: String = "public",
+        offset: Int? = nil
+    ) async throws -> UserPreviewResponse {
+        var q: [String: String] = [
             "user_id": "\(userId)",
             "restrict": restrict,
-        ])
+        ]
+        if let offset, offset > 0 { q["offset"] = "\(offset)" }
+        return try await get(path: "/v1/user/following", query: q)
     }
 
     func userFollower(_ userId: Int64) async throws -> UserPreviewResponse {

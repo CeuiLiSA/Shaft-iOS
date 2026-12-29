@@ -5,90 +5,80 @@ struct HomeDrawer: View {
     let accountInfo: BorrowedRemoteConfig?
     let onSelect: (AppRoute) -> Void
     let onDismiss: () -> Void
+    let store: DrawerMenuStore
+    let initialEditing: Bool
 
     @Environment(OnboardingStore.self) private var l10n
     @State private var mute = MuteStore.shared
     @State private var community = CommunityState.shared
     @State private var discoveryReady = false
-    @ScaledMetric(relativeTo: .body) private var rowTextSize = 15.0
+    @State private var editing: Bool
+
+    init(
+        user: PixivOAuthUser?,
+        accountInfo: BorrowedRemoteConfig?,
+        onSelect: @escaping (AppRoute) -> Void,
+        onDismiss: @escaping () -> Void,
+        store: DrawerMenuStore = .shared,
+        initialEditing: Bool = false
+    ) {
+        self.user = user
+        self.accountInfo = accountInfo
+        self.onSelect = onSelect
+        self.onDismiss = onDismiss
+        self.store = store
+        self.initialEditing = initialEditing
+        self._editing = State(initialValue: initialEditing)
+    }
+
+    private var copy: DrawerCopy { DrawerCopy(tag: l10n.activeTag) }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if let user {
-                    accountHeader(user)
-                    section(.drawerMine, first: true) {
-                        row(PublishCopy(tag: l10n.activeTag)("publish_illust_entry"), "drawer-publish", .publishIllust, badge: "NEW")
-                        row(.drawerIllustBookmarks, "drawer-illust", .userBookmarks(userId: user.id))
-                        row(.drawerNovelBookmarks, "drawer-novel", .userNovelBookmarks(userId: user.id))
-                        row(.watchLaterTitle, "drawer-watch-later", .watchLater)
-                        row(.artlistMineTitle, "drawer-artlists", .artlists(mine: true))
-                        row(.pinnedContent, "drawer-pinned", .pinnedTags)
-                        row(.drawerHighlights, "drawer-highlights", .highlights)
-                        row(.watchlistTitle, "drawer-watchlist", .watchlist)
-                        row(.novelMarkersTitle, "drawer-markers", .novelMarkers)
-                        row(.drawerFollowing, "drawer-following", .userFollowing(userId: user.id))
-                        row(.drawerFollowers, "drawer-followers", .userFollower(userId: user.id))
-                        row(PlazaCopy(tag: l10n.activeTag).text("community_follows_entry"), "drawer-following", .communityFollows(.following), badge: nil)
-                    }
-                    section(.drawerSearchUsage) {
-                        row(.drawerUsageTitle, "drawer-usage", .searchUsage, badge: "NEW")
-                        row(PlazaCopy(tag: l10n.activeTag).text("my_invite_title"), "drawer-referral", .myLoginInvite, badge: "NEW")
-                        if accountInfo?.referralEnabled == true {
-                            row(ReferralCopy(tag: l10n.activeTag).text("entry"), "drawer-referral", .referral(), badge: "NEW")
-                        }
-                    }
-                }
-                section(.drawerRecords, first: user == nil) {
-                    row(.historyTitle, "drawer-history", .history)
-                    row(.downloadsTitle, "drawer-downloads", .downloads)
-                    row(.snapshotTitle, "drawer-snapshots", .artworkSnapshots)
-                    row(.drawerAnnouncements, "drawer-notifications", .notifications)
-                    if let user {
-                        let count = community.owner == user.id ? community.unread?.count(.all) ?? 0 : 0
-                        row(PlazaCopy(tag: l10n.activeTag).text("community_notif_tab_title"),
-                            "drawer-notifications", .communityInbox, badge: count > 0 ? String(min(99, count)) + (count > 99 ? "+" : "") : nil)
-                    }
-                    row(.mutedTitle, "drawer-muted", .mute)
-                    row(.eventHistory, "drawer-events", .eventHistory)
-                }
-                section(.drawerOther) {
-                    row(.settingsTitle, "drawer-settings", .settings)
-                    if user != nil {
-                        row(.qrLoginEntry, "drawer-qr-login", .qrLoginScan)
-                    }
-                    row(.drawerUpscale, "drawer-enhance", .imageEnhance)
-                    row(.localMangaTitle, "drawer-local-manga", .localManga)
-                    row(.drawerReverseSearch, "drawer-reverse", .reverseImageSearch)
-                    row(.aboutTitle, "drawer-about", .about)
-                }
-                section(.drawerExperimental) {
-                    if discoveryReady {
-                        row(.discoveryFeed, "drawer-discovery-experiment", .discoveryFeed)
-                    }
-                    row(.drawerLocalNovels, "drawer-local-novels", .localNovels)
-                    row(.drawerNetworkTest, "drawer-network-test", .networkTest)
-#if DEBUG
-                    row(.drawerGlass, "drawer-glass", .nativeGlassPreview, badge: "DEBUG")
-#endif
-                }
-                if let user, user.id > 0, user.id != 31_660_292 {
-                    let copy = VaultCopy(tag: l10n.activeTag)
-                    section(copy("drawer_section_contact_developer")) {
-                        row(copy("drawer_developer_feedback"), "drawer-notifications",
-                            .chatThread(peerUid: 31_660_292, title: "meppoi"), badge: nil)
-                    }
+        let uid = user?.id ?? 0
+        let gates = DrawerGates(
+            loggedIn: user != nil,
+            isLite: false,
+            isDebug: false,
+            discoveryReady: discoveryReady,
+            referralEnabled: accountInfo?.referralEnabled == true,
+            feedbackEnabled: uid > 0 && uid != 31_660_292
+        )
+        let unread = (user != nil && community.owner == uid) ? (community.unread?.count(.all) ?? 0) : 0
+
+        VStack(spacing: 0) {
+            if user != nil || editing {
+                headerHost
+                    .padding(.horizontal, 12)
+                    .padding(.top, 12)
+                    .padding(.bottom, 8)
+            }
+
+            DrawerMenuListContent(
+                user: user,
+                gates: gates,
+                unreadCount: unread,
+                editing: $editing,
+                store: store,
+                showCustomizeEntry: true
+            ) { entry in
+                if let route = entry.route(userId: user?.id, hasCommunityUnread: unread > 0) {
+                    onSelect(route)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 12)
-            .padding(.bottom, 24)
         }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize)
         .accessibilityIdentifier("home-drawer")
         .accessibilityAddTraits(.isModal)
-        .accessibilityAction(.escape, onDismiss)
+        .accessibilityAction(.escape) {
+            if editing {
+                withAnimation(.spring(duration: 0.25)) { editing = false }
+            } else {
+                onDismiss()
+            }
+        }
+        .onAppear {
+            if initialEditing { editing = true }
+            store.reload()
+        }
         .task(id: user?.id) { await community.refreshUnread(user?.id ?? 0) }
         .task(id: user?.id) {
             discoveryReady = false
@@ -99,19 +89,75 @@ struct HomeDrawer: View {
         }
     }
 
+    /// 账号卡 ↔ 编辑顶栏叠在同一格内无缝切换，列表位置零跳动（1:1 对应 `HomeDrawerMenu.swapHeader`）。
+    private var headerHost: some View {
+        ZStack {
+            if let user {
+                accountHeader(user)
+                    .opacity(editing ? 0 : 1)
+                    .offset(y: editing ? -10 : 0)
+                    .allowsHitTesting(!editing)
+                    .accessibilityHidden(editing)
+            }
+            editBarHeader
+                .opacity(editing ? 1 : 0)
+                .offset(y: editing ? 0 : 10)
+                .allowsHitTesting(editing)
+                .accessibilityHidden(!editing)
+        }
+        .animation(.easeOut(duration: 0.22), value: editing)
+    }
+
+    private var editBarHeader: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(copy("drawer_customize_title"))
+                    .font(.montserratExtraBold(18))
+                    .foregroundStyle(Theme.v3Text1)
+                    .lineLimit(1)
+                Text(copy("drawer_customize_hint"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.v3Text2)
+                    .lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+                UISelectionFeedbackGenerator().selectionChanged()
+                withAnimation(.spring(duration: 0.25)) { editing = false }
+            } label: {
+                Text(copy("drawer_customize_done"))
+                    .font(.montserratBold(13.5))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .frame(height: 36)
+                    .background(Theme.brand, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 14)
+        .frame(minHeight: 80)
+        .background(Theme.v3CardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Theme.v3CardHairline, lineWidth: 0.75)
+        )
+    }
+
     private func accountHeader(_ user: PixivOAuthUser) -> some View {
         HStack(spacing: 2) {
-            MyAvatarView(userId: user.id, size: 56, borderWidth: 1.5)
+            MyAvatarView(userId: user.id, size: 52, borderWidth: 1.5)
                 .onTapGesture { onSelect(.userProfile(user.id)) }
                 .onLongPressGesture(perform: toggleTemporaryR18)
                 .accessibilityHidden(true)
-                .padding(.trailing, 12)
+                .padding(.trailing, 10)
 
             Button { onSelect(.userProfile(user.id)) } label: {
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
                         Text(user.name)
-                            .font(.montserratBold(19))
+                            .font(.montserratBold(17))
                             .foregroundStyle(Theme.v3Text1)
                         Spacer(minLength: 0)
                         if let badge = accountInfo?.plan?.badge {
@@ -129,7 +175,7 @@ struct HomeDrawer: View {
                         .foregroundStyle(Theme.v3Text2)
                 }
                 .lineLimit(1)
-                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -137,92 +183,33 @@ struct HomeDrawer: View {
             .accessibilityAction(named: l10n.t(.stR18DefaultFilter), toggleTemporaryR18)
 
             Button { onSelect(.accountManagement) } label: {
-                icon("drawer-account")
+                Image("drawer-account")
+                    .renderingMode(.template)
+                    .resizable()
+                    .frame(width: 22, height: 22)
                     .foregroundStyle(Theme.v3Text2)
-                    .frame(width: 44, height: 44)
+                    .frame(width: 40, height: 40)
                     .contentShape(.circle)
             }
-            .buttonStyle(DrawerPressStyle())
+            .buttonStyle(.plain)
             .accessibilityLabel(l10n.t(.stAccountManage))
             .accessibilityIdentifier("drawer-account")
         }
-        .padding(.leading, 16)
+        .padding(.leading, 14)
         .padding(.trailing, 8)
         .padding(.vertical, 14)
+        .frame(minHeight: 80)
+        .background(Theme.v3CardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Theme.v3CardHairline, lineWidth: 0.75)
+        )
     }
 
     private func toggleTemporaryR18() {
         mute.toggleTemporaryR18()
         UIAccessibility.post(notification: .announcement,
                              argument: l10n.t(mute.hideR18 ? .filterSafeOnly : .filterAll))
-    }
-
-    @ViewBuilder
-    private func section<Content: View>(_ key: LocalizedKey, first: Bool = false, @ViewBuilder content: () -> Content) -> some View {
-        section(l10n.t(key), first: first, content: content)
-    }
-
-    @ViewBuilder
-    private func section<Content: View>(_ title: String, first: Bool = false, @ViewBuilder content: () -> Content) -> some View {
-        if !first {
-            Theme.v3Border2.frame(height: 1)
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .accessibilityHidden(true)
-        }
-        Text(title)
-            .font(.montserratBold(13, relativeTo: .footnote))
-            .foregroundStyle(Theme.v3TextAccent)
-            .accessibilityAddTraits(.isHeader)
-            .padding(.leading, 16)
-            .padding(.top, 14)
-            .padding(.bottom, 6)
-        content()
-    }
-
-    private func row(_ key: LocalizedKey, _ image: String, _ route: AppRoute, badge: String? = nil) -> some View {
-        row(l10n.t(key), image, route, badge: badge)
-    }
-
-    private func row(_ title: String, _ image: String, _ route: AppRoute, badge: String?) -> some View {
-        Button { onSelect(route) } label: {
-            HStack(spacing: 12) {
-                icon(image).foregroundStyle(Theme.v3Text2)
-                Text(title)
-                    .font(.system(size: rowTextSize))
-                    .foregroundStyle(Theme.v3Text1)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                if let badge {
-                    Text(badge)
-                        .font(.montserratBold(10, relativeTo: .caption2))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Theme.brand, in: .capsule)
-                }
-            }
-            .padding(.leading, 16)
-            .padding(.trailing, 24)
-            .padding(.vertical, 8)
-            .frame(minHeight: 56)
-            .contentShape(.capsule)
-        }
-        .buttonStyle(DrawerPressStyle())
-        .accessibilityIdentifier(image)
-    }
-
-    private func icon(_ name: String) -> some View {
-        Image(name).renderingMode(.template).resizable()
-            .frame(width: 24, height: 24)
-            .accessibilityHidden(true)
-    }
-}
-
-private struct DrawerPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(Theme.brand.opacity(configuration.isPressed ? 0.12 : 0), in: .capsule)
     }
 }
 

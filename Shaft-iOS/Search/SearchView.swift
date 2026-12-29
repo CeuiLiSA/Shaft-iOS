@@ -1676,20 +1676,27 @@ struct UserPreviewList: View {
     let isLoading: Bool
     let onLoadMore: (() async -> Void)?
     let hasMore: Bool
+    let allowsFolderFiling: Bool
+
+    @State private var folderPickerSnapshot: FolderItemSnapshot?
+    @Environment(OnboardingStore.self) private var l10n
 
     init(
         items: [UserPreview],
         isLoading: Bool = false,
         onLoadMore: (() async -> Void)? = nil,
-        hasMore: Bool = false
+        hasMore: Bool = false,
+        allowsFolderFiling: Bool = false
     ) {
         self.items = items
         self.isLoading = isLoading
         self.onLoadMore = onLoadMore
         self.hasMore = hasMore
+        self.allowsFolderFiling = allowsFolderFiling
     }
 
     var body: some View {
+        let folderCopy = FolderCopy(tag: l10n.activeTag)
         ScrollView {
             if items.isEmpty, isLoading {
                 UserListSkeleton()
@@ -1700,6 +1707,15 @@ struct UserPreviewList: View {
                         UserPreviewRow(preview: preview)
                     }
                     .buttonStyle(.plain)
+                    .contextMenu {
+                        if allowsFolderFiling, UserFolderStore.shared.loggedIn {
+                            Button {
+                                folderPickerSnapshot = FolderItemSnapshot.fromUserPreview(preview)
+                            } label: {
+                                Label(folderCopy("folders_add_to_folder"), systemImage: "folder.badge.plus")
+                            }
+                        }
+                    }
                     Divider()
                 }
                 if hasMore, !items.isEmpty {
@@ -1711,6 +1727,7 @@ struct UserPreviewList: View {
             .padding(.horizontal, 12).padding(.vertical, 8)
             }
         }
+        .sheet(item: $folderPickerSnapshot) { ItemFolderPickerSheet(snapshot: $0) }
     }
 }
 

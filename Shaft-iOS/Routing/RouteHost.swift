@@ -32,6 +32,12 @@ struct RouteHost: ViewModifier {
                     .toolbar(.hidden, for: .tabBar)
                     .background(SwipeBackEnabler())
             }
+            .navigationDestination(for: IllustDetailPagerRoute.self) { pager in
+                IllustDetailPagerView(illusts: pager.illusts, initialIndex: pager.initialIndex)
+                    .environment(\.rankPreview, RankPreview())
+                    .toolbar(.hidden, for: .tabBar)
+                    .background(SwipeBackEnabler())
+            }
     }
 
     @ViewBuilder
@@ -69,25 +75,28 @@ struct RouteHost: ViewModifier {
             // 全量完成后再开放筛选（#1109）；离线且从未注册 → 原始列表。
             // `classic` 是本地库自己的「原始收藏列表」入口发来的，必须原样给老页面，
             // 否则用户从库里点进去会被立刻重定向回来，两个页面互相踢皮球。
-            case .userBookmarks(let userId, let classic):
-                if !classic, userId == BookmarkMirrorService.loggedInUid(), mirror.canOpenLibrary(contentType: .illust) {
-                    BookmarkLibraryView(contentType: .illust, restrict: .public)
+            case .userBookmarks(let userId, let classic, let restrict, let tag):
+                if !classic, tag == nil, userId == BookmarkMirrorService.loggedInUid(), mirror.canOpenLibrary(contentType: .illust) {
+                    BookmarkLibraryView(contentType: .illust, restrict: MirrorRestrict.ofApiValue(restrict))
                 } else {
-                    UserBookmarksView(userId: userId)
+                    UserBookmarksView(userId: userId, restrict: restrict, tag: tag)
                 }
-            case .userNovelBookmarks(let userId, let classic):
+            case .userNovelBookmarks(let userId, let classic, let restrict, let tag):
                 Group {
-                    if !classic, userId == BookmarkMirrorService.loggedInUid(), mirror.canOpenLibrary(contentType: .novel) {
-                        BookmarkLibraryView(contentType: .novel, restrict: .public)
+                    if !classic, tag == nil, userId == BookmarkMirrorService.loggedInUid(), mirror.canOpenLibrary(contentType: .novel) {
+                        BookmarkLibraryView(contentType: .novel, restrict: MirrorRestrict.ofApiValue(restrict))
                     } else {
-                        UserNovelBookmarksView(userId: userId)
+                        UserNovelBookmarksView(userId: userId, restrict: restrict, tag: tag)
                     }
                 }
                 .environment(\.filtersNovelSpam, false)
-            case .bookmarkLibrary(let contentType, let restrict):
+            case .bookmarkLibrary(let contentType, let restrict, let initialTag, let initialFolderId, let initialUnfiled):
                 BookmarkLibraryView(
                     contentType: MirrorContentType.of(contentType) ?? .illust,
-                    restrict: MirrorRestrict.ofApiValue(restrict)
+                    restrict: MirrorRestrict.ofApiValue(restrict),
+                    initialTag: initialTag,
+                    initialFolderId: initialFolderId,
+                    initialUnfiled: initialUnfiled
                 )
                 .environment(\.filtersNovelSpam, false)
             case .userNovels(let userId):
@@ -198,6 +207,8 @@ struct RouteHost: ViewModifier {
                 MutedView()
             case .settings:
                 SettingsView(auth: auth)
+            case .drawerCustomize:
+                DrawerCustomizeView(user: auth.token?.user)
             case .settingsSub(let title):
                 PlaceholderView(title: title, systemImage: "wrench.and.screwdriver")
                     .navigationTitle(title)
@@ -277,6 +288,10 @@ struct RouteHost: ViewModifier {
                 if let uid = auth.token?.user?.id, uid > 0 {
                     PublishIllustView(uid: uid)
                 }
+            case .folders:
+                FoldersView()
+            case .folderDetail(let folderId):
+                FolderDetailView(folderId: folderId)
             case .artlists(let mine):
                 ArtlistCatalogView(isMine: mine)
             case .artlistCatalog(let scope):

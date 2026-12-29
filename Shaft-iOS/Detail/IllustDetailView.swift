@@ -234,6 +234,7 @@ struct IllustDetailView: View {
     @State private var showComicReader = false
     @State private var showBookmarkSheet = false
     @State private var showReport = false
+    @State private var showTransitionPicker = false
     @State private var createSnapshot = false
     @State private var showMuteSettings = false
     @State private var showComposer = false
@@ -354,6 +355,14 @@ struct IllustDetailView: View {
                     Button(l10n.t(.imageFilter), systemImage: "camera.filters") {
                         filterTarget = FilterTarget(illust: illust, page: 0)
                     }
+                }
+            }
+
+            Section {
+                let transitionCopy = DetailTransitionCopy(tag: l10n.activeTag)
+                let currentStyle = IllustDetailTransitionStyle.fromId(AppSettingsStore.shared.detailPageTransformerType)
+                Button(transitionCopy.menuLabel(for: currentStyle), systemImage: "sparkles") {
+                    showTransitionPicker = true
                 }
             }
 
@@ -640,6 +649,9 @@ struct IllustDetailView: View {
         }
         .sheet(isPresented: $showReport) {
             ReportIllustView(illustId: illustId)
+        }
+        .sheet(isPresented: $showTransitionPicker) {
+            DetailTransitionPickerSheet()
         }
         // `MuteTagSheet.show(childFragmentManager, illust.tags, illust.user)`
         .sheet(isPresented: $showMuteSettings) {

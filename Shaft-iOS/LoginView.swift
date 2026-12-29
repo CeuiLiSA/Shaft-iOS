@@ -51,7 +51,10 @@ final class AuthViewModel {
     }
 
     func remove(_ uid: Int64) {
-        do { updateSession(try store.remove(uid)) }
+        do {
+            UserFolderStore.shared.purgeRemovedAccount(uid)
+            updateSession(try store.remove(uid))
+        }
         catch { errorMessage = error.localizedDescription }
     }
 

@@ -39,6 +39,7 @@ private struct ArtlistDetailScreen: View {
     @State private var removing: Illust?
     @State private var pickingBookmarks = false
     @State private var assigningGroup = false
+    @State private var folderPickerSnapshot: FolderItemSnapshot?
     @State private var deleting = false
     @State private var slideshow: SlideshowSeed?
     @State private var viewerIndex = 0
@@ -140,6 +141,9 @@ private struct ArtlistDetailScreen: View {
         }
         .sheet(isPresented: $assigningGroup) {
             if let list { ArtlistGroupAssignment(list: list, uid: uid) }
+        }
+        .sheet(item: $folderPickerSnapshot) { snap in
+            ItemFolderPickerSheet(snapshot: snap)
         }
         .task(id: LoadKey(parameters: params, revision: changes.revision)) { await reload() }
         .task(id: filter) {
@@ -256,6 +260,13 @@ private struct ArtlistDetailScreen: View {
         }
         if uid > 0 && (list.uid == uid || list.saved) {
             Button { assigningGroup = true } label: { Label(copy.text("artlist_group_assign_title"), systemImage: "folder") }
+        }
+        if uid > 0 {
+            Button {
+                folderPickerSnapshot = FolderItemSnapshot.fromArtlist(list, currentUid: uid)
+            } label: {
+                Label(FolderCopy(tag: language.activeTag)("folders_add_to_folder"), systemImage: "folder.badge.plus")
+            }
         }
         if list.uid == uid {
             Button { pickingBookmarks = true } label: { Label(copy.text("artlist_quick_add_bookmarks"), systemImage: "heart") }

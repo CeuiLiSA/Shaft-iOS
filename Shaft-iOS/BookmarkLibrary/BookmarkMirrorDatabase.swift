@@ -59,7 +59,7 @@ actor BookmarkMirrorDatabase {
         // 建表失败就把连接关掉、handle 不落：否则下一次调用会拿着半初始化的库跳过建表，
         // 之后每条语句都以「no such table」失败，而且再也没有机会重建。
         do {
-            for statement in ["PRAGMA journal_mode=WAL", "PRAGMA synchronous=NORMAL", "PRAGMA foreign_keys=OFF"] + Self.schema {
+            for statement in ["PRAGMA journal_mode=WAL", "PRAGMA synchronous=NORMAL", "PRAGMA foreign_keys=ON"] + Self.schema {
                 try Self.exec(opened, statement)
             }
             try Self.backfillFollowingVisibility(opened)
@@ -223,6 +223,41 @@ actor BookmarkMirrorDatabase {
             updatedAt INTEGER NOT NULL
         )
         """,
+        // v53 统一自定义文件夹本地镜像（#1463）
+        """
+        CREATE TABLE IF NOT EXISTS user_folder_table (
+            id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+            ownerUid INTEGER NOT NULL,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            colorHex TEXT NOT NULL DEFAULT '',
+            material INTEGER NOT NULL DEFAULT 0,
+            sortOrder INTEGER NOT NULL DEFAULT 0,
+            createdAt INTEGER NOT NULL DEFAULT 0,
+            updatedAt INTEGER NOT NULL DEFAULT 0
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS index_user_folder_table_ownerUid_sortOrder_updatedAt ON user_folder_table(ownerUid, sortOrder, updatedAt)",
+        """
+        CREATE TABLE IF NOT EXISTS user_folder_item_table (
+            folderId INTEGER NOT NULL,
+            ownerUid INTEGER NOT NULL,
+            itemKey TEXT NOT NULL,
+            itemType TEXT NOT NULL,
+            targetId TEXT NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            subtitle TEXT NOT NULL DEFAULT '',
+            avatarUrl TEXT NOT NULL DEFAULT '',
+            previewImageUrl TEXT NOT NULL DEFAULT '',
+            metaJson TEXT NOT NULL DEFAULT '{}',
+            addedAt INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (folderId, itemKey),
+            FOREIGN KEY (folderId) REFERENCES user_folder_table(id) ON DELETE CASCADE
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS index_user_folder_item_table_ownerUid_itemKey ON user_folder_item_table(ownerUid, itemKey)",
+        "CREATE INDEX IF NOT EXISTS index_user_folder_item_table_ownerUid_itemType_targetId ON user_folder_item_table(ownerUid, itemType, targetId)",
+        "CREATE INDEX IF NOT EXISTS index_user_folder_item_table_folderId_addedAt ON user_folder_item_table(folderId, addedAt)",
     ]
 
     // MARK: 写入
@@ -529,7 +564,7 @@ actor BookmarkMirrorDatabase {
         ]
     }
 
-    private static func readRow(_ s: OpaquePointer) -> BookmarkMirrorEntity {
+    static func readRow(_ s: OpaquePointer) -> BookmarkMirrorEntity {
         BookmarkMirrorEntity(
             shelfKey: text(s, 0), targetId: sqlite3_column_int64(s, 1), ownerUid: sqlite3_column_int64(s, 2),
             contentType: Int(sqlite3_column_int64(s, 3)), restrictCode: Int(sqlite3_column_int64(s, 4)),
@@ -562,12 +597,12 @@ actor BookmarkMirrorDatabase {
         )
     }
 
-    private static func text(_ s: OpaquePointer, _ index: Int32) -> String {
+    static func text(_ s: OpaquePointer, _ index: Int32) -> String {
         guard let c = sqlite3_column_text(s, index) else { return "" }
         return String(cString: c)
     }
 
-    private static func optionalText(_ s: OpaquePointer, _ index: Int32) -> String? {
+    static func optionalText(_ s: OpaquePointer, _ index: Int32) -> String? {
         guard sqlite3_column_type(s, index) != SQLITE_NULL, let c = sqlite3_column_text(s, index) else { return nil }
         return String(cString: c)
     }
@@ -623,19 +658,19 @@ actor BookmarkMirrorDatabase {
         }
     }
 
-    private func run(_ sql: String, _ args: [SQLValue]) throws {
+    func run(_ sql: String, _ args: [SQLValue]) throws {
         let stmt = try prepare(sql, args)
         defer { sqlite3_finalize(stmt) }
         try stepDone(stmt)
     }
 
-    private func query<T>(_ sql: String, _ args: [SQLValue], _ map: (OpaquePointer) -> T) throws -> [T] {
+    func query<T>(_ sql: String, _ args: [SQLValue], _ map: (OpaquePointer) -> T) throws -> [T] {
         var out: [T] = []
         try forEachRow(sql, args) { out.append(map($0)) }
         return out
     }
 
-    private func forEachRow(_ sql: String, _ args: [SQLValue], _ visit: (OpaquePointer) throws -> Void) throws {
+    func forEachRow(_ sql: String, _ args: [SQLValue], _ visit: (OpaquePointer) throws -> Void) throws {
         let stmt = try prepare(sql, args)
         defer { sqlite3_finalize(stmt) }
         while true {
@@ -650,19 +685,19 @@ actor BookmarkMirrorDatabase {
         }
     }
 
-    private func scalarInt(_ sql: String, _ args: [SQLValue]) throws -> Int {
+    func scalarInt(_ sql: String, _ args: [SQLValue]) throws -> Int {
         let stmt = try prepare(sql, args)
         defer { sqlite3_finalize(stmt) }
         guard sqlite3_step(stmt) == SQLITE_ROW else { return 0 }
         return Int(sqlite3_column_int64(stmt, 0))
     }
 
-    private func changes() -> Int {
+    func changes() -> Int {
         guard let handle else { return 0 }
         return Int(sqlite3_changes(handle))
     }
 
-    private func transaction<T>(_ body: () throws -> T) throws -> T {
+    func transaction<T>(_ body: () throws -> T) throws -> T {
         try exec("BEGIN IMMEDIATE")
         do {
             let result = try body()
