@@ -578,4 +578,60 @@ final class DrawerAndTransitionTests: XCTestCase {
         add(attachment)
         window.isHidden = true
     }
+
+    @MainActor
+    func testSwipeBackGestureDelegatePrioritizesEdgePopOverInnerPagersAndScrollViews() {
+        let root = UIViewController()
+        let pushed = UIViewController()
+        let scrollView = UIScrollView(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        pushed.view.addSubview(scrollView)
+        let customPan = UIPanGestureRecognizer()
+        let customSwipe = UISwipeGestureRecognizer()
+        let tap = UITapGestureRecognizer()
+        let longPress = UILongPressGestureRecognizer()
+        let childEdge = UIScreenEdgePanGestureRecognizer()
+        for g in [customPan, customSwipe, tap, longPress, childEdge] {
+            pushed.view.addGestureRecognizer(g)
+        }
+
+        let nav = UINavigationController(rootViewController: root)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        window.rootViewController = nav
+        window.makeKeyAndVisible()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        defer { window.isHidden = true }
+
+        let pop = try! XCTUnwrap(nav.interactivePopGestureRecognizer)
+        let delegate = SwipeBackGestureDelegate.shared
+        pop.delegate = delegate
+
+        // Root screen (count == 1): pop cannot begin and must never delay inner gestures.
+        XCTAssertFalse(delegate.gestureRecognizerShouldBegin(pop))
+        XCTAssertFalse(delegate.gestureRecognizer(pop, shouldBeRequiredToFailBy: scrollView.panGestureRecognizer))
+
+        // Pushed screen (count == 2): pop can begin and takes priority over inner scroll/pan/swipe,
+        // while leaving taps, long presses, sibling nav gestures, and other edge gestures untouched.
+        nav.pushViewController(pushed, animated: false)
+        nav.view.setNeedsLayout()
+        nav.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        XCTAssertTrue(pushed.view.isDescendant(of: nav.view))
+
+        XCTAssertTrue(delegate.gestureRecognizerShouldBegin(pop))
+        XCTAssertTrue(delegate.gestureRecognizer(pop, shouldBeRequiredToFailBy: scrollView.panGestureRecognizer))
+        XCTAssertTrue(delegate.gestureRecognizer(pop, shouldBeRequiredToFailBy: customPan))
+        XCTAssertTrue(delegate.gestureRecognizer(pop, shouldBeRequiredToFailBy: customSwipe))
+        XCTAssertFalse(delegate.gestureRecognizer(pop, shouldBeRequiredToFailBy: tap))
+        XCTAssertFalse(delegate.gestureRecognizer(pop, shouldBeRequiredToFailBy: longPress))
+        XCTAssertFalse(delegate.gestureRecognizer(pop, shouldBeRequiredToFailBy: childEdge))
+
+        if #available(iOS 26.0, *), let contentPop = nav.interactiveContentPopGestureRecognizer {
+            XCTAssertFalse(delegate.gestureRecognizer(pop, shouldBeRequiredToFailBy: contentPop))
+        }
+
+        // Modal-in-presentation blocks interactive pop and stops delaying inner gestures.
+        pushed.isModalInPresentation = true
+        XCTAssertFalse(delegate.gestureRecognizerShouldBegin(pop))
+        XCTAssertFalse(delegate.gestureRecognizer(pop, shouldBeRequiredToFailBy: scrollView.panGestureRecognizer))
+    }
 }

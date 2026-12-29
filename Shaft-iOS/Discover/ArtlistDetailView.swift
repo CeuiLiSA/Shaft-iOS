@@ -432,7 +432,8 @@ private struct ArtlistDetailScreen: View {
         .coordinateSpace(name: ArtlistHorizontalRails.space)
         .onPreferenceChange(ArtlistHorizontalRails.self) { horizontalRails = $0 }
         .simultaneousGesture(DragGesture(minimumDistance: 26, coordinateSpace: .named(ArtlistHorizontalRails.space)).onEnded { value in
-            guard abs(value.translation.width) > abs(value.translation.height) * 2.2, abs(value.translation.width) > 82,
+            guard !(value.translation.width > 0 && value.startLocation.x < IllustDetailPagerView.leadingEdgeYieldWidth),
+                  abs(value.translation.width) > abs(value.translation.height) * 2.2, abs(value.translation.width) > 82,
                   !horizontalRails.contains(where: { $0.contains(value.startLocation) }),
                   let index = Tab.allCases.firstIndex(of: tab) else { return }
             let next = index + (value.translation.width < 0 ? 1 : -1)
@@ -907,21 +908,16 @@ private struct ArtlistArtworkPager: View {
 
     var body: some View {
         let items = works
-        let position = items.firstIndex { $0.id == selected } ?? 0
-        TabView(selection: $selected) {
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, work in
-                Group {
-                    if abs(position - index) <= 1 {
-                        IllustDetailView(illust: work, onOpenAuthor: openAuthor)
-                    } else {
-                        Theme.v3Bg
-                    }
-                }
-                .tag(work.id)
+        let initialPosition = items.firstIndex { $0.id == first.id } ?? 0
+        let position = items.firstIndex { $0.id == selected } ?? initialPosition
+        IllustDetailPagerView(
+            illusts: items,
+            initialIndex: initialPosition,
+            onOpenAuthor: openAuthor,
+            onCurrentIllustChange: { work, _ in
+                selected = work.id
             }
-        }
-        .tabViewStyle(.page(indexDisplayMode: .never))
-        .ignoresSafeArea(.container, edges: .top)
+        )
         .environment(\.trustWorkFollowField, false)
         .environment(\.rankPreview, RankPreview())
         .toolbar(.hidden, for: .navigationBar)

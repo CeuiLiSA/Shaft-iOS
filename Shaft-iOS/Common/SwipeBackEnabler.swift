@@ -57,18 +57,68 @@ struct SwipeBackEnabler: UIViewControllerRepresentable {
 /// One persistent delegate for every nav stack's pop recognizer. Resolves the
 /// owning `UINavigationController` from the gesture and only lets the pop begin
 /// when there's a screen to go back to (so the root can't start a stuck no-op
-/// drag).
+/// drag). Also restores screen-edge precedence over descendant pan/scroll/paging
+/// recognizers so horizontal pagers (`TabView(.page)`, rails, etc.) never steal
+/// the system leading-edge swipe-back gesture.
 final class SwipeBackGestureDelegate: NSObject, UIGestureRecognizerDelegate {
     static let shared = SwipeBackGestureDelegate()
 
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        guard let nav = navigationController(for: gesture) else { return false }
+        return canPop(in: nav)
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        guard let nav = navigationController(for: gestureRecognizer),
+              gestureRecognizer === nav.interactivePopGestureRecognizer,
+              canPop(in: nav)
+        else { return false }
+
+        // Only govern descendant gestures inside this navigation stack — never
+        // interfere with sibling recognizers on `nav.view` itself (e.g. iOS 26's
+        // `interactiveContentPopGestureRecognizer`).
+        guard let otherView = otherGestureRecognizer.view,
+              otherView !== nav.view,
+              otherView.isDescendant(of: nav.view)
+        else { return false }
+
+        if otherGestureRecognizer is UIScreenEdgePanGestureRecognizer {
+            return false
+        }
+
+        // Descendant scroll views (including SwiftUI `TabView(.page)`'s
+        // `PagingCollectionView` pan + paging-swipe recognizers) and pan/swipe
+        // gestures must wait for the leading-edge pop recognizer to fail first.
+        // Taps, buttons, and long presses are excluded so left-edge controls
+        // and context menus remain instant.
+        if otherGestureRecognizer is UIPanGestureRecognizer
+            || otherGestureRecognizer is UISwipeGestureRecognizer {
+            return true
+        }
+        if otherView is UIScrollView,
+           NSStringFromClass(type(of: otherGestureRecognizer)).contains("PagingSwipe") {
+            return true
+        }
+        return false
+    }
+
+    private func navigationController(for gesture: UIGestureRecognizer) -> UINavigationController? {
         var responder: UIResponder? = gesture.view
         while let current = responder {
             if let nav = current as? UINavigationController {
-                return nav.viewControllers.count > 1 && nav.topViewController?.isModalInPresentation != true
+                return nav
             }
             responder = current.next
         }
-        return false
+        return nil
+    }
+
+    private func canPop(in nav: UINavigationController) -> Bool {
+        nav.viewControllers.count > 1
+            && nav.topViewController?.isModalInPresentation != true
+            && nav.transitionCoordinator == nil
     }
 }

@@ -135,6 +135,7 @@ import CryptoKit
 /// Offline fixture for checking the two full-bleed detail screens on simulator.
 struct ScrollEdgePreview: View {
     private let work: Illust
+    private let pagerWorks: [Illust]
     private let artist: UserProfileViewModel
     private let language = OnboardingStore()
     private let dark = ProcessInfo.processInfo.arguments.contains("--scroll-edge-dark")
@@ -161,8 +162,8 @@ struct ScrollEdgePreview: View {
         // Keep fixture IDs outside Pixiv's ID space so a signed-in simulator
         // cannot replace the preview content with live data during a test.
         let user = PixivUser(id: -42, name: "Preview Artist", account: "preview", profileImageUrls: urls, isFollowed: false)
-        func illustration(id: Int64) -> Illust {
-            Illust(id: id, title: "Preview Artwork", caption: String(repeating: "Illustration details. ", count: 24),
+        func illustration(id: Int64, title: String = "Preview Artwork") -> Illust {
+            Illust(id: id, title: title, caption: String(repeating: "Illustration details. ", count: 24),
                    type: "illust", imageUrls: urls, user: user, tags: [Tag(name: "Artwork", translatedName: nil)],
                    pageCount: 1, width: 500, height: 750, totalBookmarks: 123, totalView: 4321,
                    isBookmarked: false, createDate: "2026-11-27T00:00:00+00:00",
@@ -170,19 +171,38 @@ struct ScrollEdgePreview: View {
                    series: nil, xRestrict: 0, illustAIType: 0)
         }
         work = illustration(id: -43)
+        pagerWorks = [
+            illustration(id: -61, title: "Pager Work 1"),
+            illustration(id: -62, title: "Pager Work 2"),
+            illustration(id: -63, title: "Pager Work 3"),
+        ]
         artist = UserProfileViewModel(userId: user.id)
         artist.user = user
         artist.tabs = [.illust, .manga, .info]
         for feed in [artist.illustFeed, artist.mangaFeed] {
-            feed.illusts = (-55 ... -43).map(illustration)
+            feed.illusts = (-55 ... -43).map { illustration(id: $0) }
         }
     }
 
     var body: some View {
         NavigationStack {
             List {
-                NavigationLink("Artwork") { IllustDetailView(illust: work) }
-                NavigationLink("Artist") { UserProfileView(preview: artist) }
+                NavigationLink("Artwork") {
+                    IllustDetailView(illust: work)
+                        .background(SwipeBackEnabler())
+                }
+                NavigationLink("Artist") {
+                    UserProfileView(preview: artist)
+                        .background(SwipeBackEnabler())
+                }
+                NavigationLink("TabPager") {
+                    ScrollEdgeTabPagerFixture(works: pagerWorks, initial: pagerWorks[1].id)
+                }
+                NavigationLink("DetailPager") {
+                    IllustDetailPagerView(illusts: pagerWorks, initialIndex: 1)
+                        .toolbar(.hidden, for: .tabBar)
+                        .background(SwipeBackEnabler())
+                }
                 ForEach(0..<30) { row in
                     Text("Row \(row)").frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
@@ -192,6 +212,30 @@ struct ScrollEdgePreview: View {
         }
         .environment(language)
         .preferredColorScheme(dark ? .dark : .light)
+    }
+}
+
+private struct ScrollEdgeTabPagerFixture: View {
+    let works: [Illust]
+    @State var selected: Int64
+
+    init(works: [Illust], initial: Int64) {
+        self.works = works
+        _selected = State(initialValue: initial)
+    }
+
+    var body: some View {
+        TabView(selection: $selected) {
+            ForEach(works) { work in
+                IllustDetailView(illust: work)
+                    .tag(work.id)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .ignoresSafeArea(.container, edges: .top)
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .background(SwipeBackEnabler())
     }
 }
 #endif
