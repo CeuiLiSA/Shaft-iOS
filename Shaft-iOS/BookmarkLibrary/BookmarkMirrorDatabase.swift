@@ -362,6 +362,17 @@ actor BookmarkMirrorDatabase {
         return changes()
     }
 
+    /// 被服务端翻页上限截断的全量收尾：只删本轮**翻到过的区间**里没再出现的行。
+    /// 比本轮最旧一条还旧的行是翻不到，不是被取消了，必须留下 (#1487)。
+    @discardableResult
+    func deleteStaleRowsWithinReach(shelfKey: String, generation: Int) throws -> Int {
+        try run(
+            "DELETE FROM bookmark_mirror_table WHERE shelfKey = ? AND generation < ? AND bookmarkSeq > (SELECT MIN(bookmarkSeq) FROM bookmark_mirror_table WHERE shelfKey = ? AND generation = ?)",
+            [.text(shelfKey), .int(Int64(generation)), .text(shelfKey), .int(Int64(generation))]
+        )
+        return changes()
+    }
+
     @discardableResult
     func deleteOrphanTags(shelfKey: String) throws -> Int {
         try run(

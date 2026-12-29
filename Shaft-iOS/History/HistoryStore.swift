@@ -12,6 +12,16 @@ final class HistoryStore {
     private let defaults = UserDefaults.standard
     private var deviceEntries: [Entry] = []
 
+    struct LocalHistoryChange: Equatable, Sendable {
+        let seq: Int64
+        let uid: Int64
+        let visitCompositeID: String?
+        let visitedAt: Date?
+    }
+
+    private(set) var changeSeq: Int64 = 0
+    private(set) var lastChange: LocalHistoryChange?
+
     var entries: [Entry] = []
 
     init() { entries = load(key: legacyKey) }
@@ -102,6 +112,7 @@ final class HistoryStore {
 
     func clear() {
         entries.removeAll()
+        publishChange(uid: owner, visitCompositeID: nil, visitedAt: nil)
         save()
     }
 
@@ -133,6 +144,7 @@ final class HistoryStore {
             }
         }
         entries = byID.values.sorted { $0.viewedAt > $1.viewedAt }
+        publishChange(uid: owner, visitCompositeID: nil, visitedAt: nil)
         save()
         return added
     }
@@ -195,14 +207,28 @@ final class HistoryStore {
 
     /// Persist the current entries array. Useful after callers mutate
     /// `entries` directly (e.g. row deletion in HistoryView).
-    func persist() { save() }
+    func persist() {
+        publishChange(uid: owner, visitCompositeID: nil, visitedAt: nil)
+        save()
+    }
 
     func waitForPersistence() async { await saveTask?.value }
+
+    private func publishChange(uid: Int64, visitCompositeID: String?, visitedAt: Date?) {
+        changeSeq += 1
+        lastChange = LocalHistoryChange(
+            seq: changeSeq,
+            uid: uid,
+            visitCompositeID: visitCompositeID,
+            visitedAt: visitedAt
+        )
+    }
 
     private func prepend(_ e: Entry) {
         // Dedupe by compositeID.
         entries.removeAll { $0.compositeID == e.compositeID }
         entries.insert(e, at: 0)
+        publishChange(uid: owner, visitCompositeID: e.compositeID, visitedAt: e.viewedAt)
         HistoryCloud.shared.record(e)
         save()
     }

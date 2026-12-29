@@ -18,7 +18,7 @@
 | 4 | **首页侧边栏重做与自定义增减 / 固定 / 排序** | `8effa3f29`, `8ffcc07d2` | 中（~2.7k LOC） | ✅ 已完成（2026-12-29） |
 | 5 | **一级详情页多风格 Metal Shader 翻页动画（AGSL → Metal）** | `8267a2ada`, `1dcf9e37d`, `1b54a7105` | 中（~2k LOC） | ✅ 已完成（2026-12-29） |
 | 6 | **可拖拽交互的 Shaft 3D 开发者工牌页（关于页联动主题色挂绳）** | `8b38986d0`, `367240391` | 中大（~3.8k LOC） | ⬜ 待开始 |
-| 7 | **网页登录两段式校验 + 云历史同步加固与邮箱恢复 + 近期体验细节集群** | `62477ab10..8bbacce69`, `9cc72ac67`, `3e5377546..ea9f5209f`, `e6a92aed4`, `22e168788`, `a975385fa`, `1f69fc5e2`, `f879525a9`, `930cb5f2e`, `70ce8b3f8` | 中大（多点整合） | ⬜ 待开始 |
+| 7 | **网页登录两段式校验 + 云历史同步加固与邮箱恢复 + 近期体验细节集群** | `62477ab10..8bbacce69`, `9cc72ac67`, `d6b326f74`, `4ff452591..ea9f5209f`, `e6a92aed4`, `22e168788`, `a975385fa`, `1f69fc5e2`, `f879525a9`, `930cb5f2e`, `70ce8b3f8` | 中大（多点整合） | ✅ 已完成（2026-12-29） |
 
 ---
 
@@ -135,16 +135,26 @@
 
 ---
 
-### 模块 7：网页登录两段式校验 + 云历史同步加固与邮箱恢复 + 近期体验细节集群
+### 模块 7：网页登录两段式校验 + 云历史同步加固与邮箱恢复 + 近期体验细节集群（✅ 已完成）
 - **网页登录与账号管理**（`62477ab10..8bbacce69`, `9cc72ac67`, `d6b326f74`）：
-  - `PixivWebLoginSheet` 升级为可收起两段式校验与完成浮条、落库前 UID/会话有效性校验拦截串号、自动提取 CSRF、无限重定向检测与按域清理 `WKWebsiteDataStore`、账号管理长按失效胶囊按域清空 Web 登录态、试验性设置伪失效调试入口
-- **云历史同步加固与邮箱恢复**（`3e5377546..ea9f5209f`）：
-  - 多账号云历史会话严格隔离、入队快照清洗与死信隔离、`work-meta` 轻量核验补传、持久化 `viewer_state` 重放模式、同步异常弹窗新增「用邮箱验证码恢复」入口、重访原位更新时间暂缓重排防闪跳
-- **近期体验与业务细节**：
-  - 外观设置新增「隐藏底栏文字」开关（`e6a92aed4`）
-  - 识别作者关闭评论状态并隐藏评论输入与回复入口（`22e168788`）
-  - 作品详情与漫画阅读器支持点击标题搜同系列/全标题（`a975385fa`）
-  - 同时下载并发数收敛并接入 PRO/MAX 会员分档门控（`1f69fc5e2`）
-  - 收藏与关注全面统一「按下 → 松手」两段式触感（`f879525a9`）
-  - 批量选择页作品卡片补充已下载与部分下载角标（`930cb5f2e`）
-  - 关注超过 5000 位时镜像不再永远停在「补齐中」（`70ce8b3f8`）
+  - `PixivWebSession.swift` 完整落地 `PixivWebURLs`（按主机名判断 `www.pixiv.net`，避开 `return_to` 误判）、`WebLoginRedirectGuard`（10s 滑动窗口 4 次同 URL / 10 次总跳转检测与 `NSURLErrorHTTPTooManyRedirects` 拦截）、`PixivWebSessionUtils`（已登录 `PHPSESSID` 保护去重、仅按 `PHPSESSID` 判同会话避开 Cloudflare/统计 Cookie 误触发、严格 400/401 特征校验防 WAF 误判）、`PixivWebDataCleaner`（按 `pixiv.net` 域清理 `WKWebsiteDataStore` 保护 FANBOX 等其他站点 + 无限重定向全清兜底）、`PixivWebSessionManager`（按 UID 隔离 1 小时新鲜度缓存 + `markFailedForTesting` 伪失效调试）
+  - 升级 `PixivWebLoginSheet`：启动前按域清理、落库前 UID 防串号弹窗、官网 `/ajax/user/{uid}?full=1` 实时核验与「无法确认登录状态」强制继续弹窗（弹窗期间冻结二次核验防代次失效）、可收起两段式液态玻璃浮条（`正在确认登录状态… / 登录似乎已成功…+下一步 / 正在完成登录…` + 顶栏展开钮）、首页 `didFinish` 后自动 JS 3 次重试提取 `__NEXT_DATA__` CSRF Token 收尾
+  - 账号管理页（`AccountManagementView`）新增 5 态 Web 登录胶囊（有效 / 未登录 / 已失效 / 检查中 / 检测失败），支持在**有效态与失效态下长按按域清空 Pixiv Web 登录态**；试验性设置 `#if DEBUG` 新增「让 Web 登录态伪失效」调试入口
+- **云历史同步加固与邮箱恢复**（`4ff452591`, `fe33da873`, `2cb562212`, `3e5377546..ea9f5209f`）：
+  - `HistoryUploadPayload.swift` 与 `HistoryCloud.swift`：多账号 Keychain 隔离 + `logoutAccount` 删号异步注销 `auth/logout` + `rotate` 跨号轮换落盘保活防 `token_reuse_detected` + 快速重登强制重置；入队与准备期 NUL/孤立代理项清洗及重复键死信隔离（`HistoryDeadLetter`）；`v2/history/work-meta/check` 轻量预检（确定性 JS 规范串 SHA-256 8-hex digest）与持久化 `payloadMode = "viewer_state"` 重放模式（已尝试请求原样重放）、独立 `workMetaQueue` 补传与 `Retry-After` 退避
+  - `HistoryView.swift` & `HistoryStore.swift`：`HistoryViewportOrder` 冻结在屏排序键，重访已存在历史项时原位更新时间与元数据不闪跳，下拉刷新/结构变更再重排；底部液态玻璃 `HistoryUnavailableBarView` 悬浮条与解释弹窗新增「用邮箱验证码恢复」按钮直达 `AppRoute.historyEmailRecovery` → `HistoryDeviceAccessView(openEmailRecovery: true)`
+- **7 项近期体验细节**：
+  - 外观设置新增「隐藏底栏文字」（`e6a92aed4`）：`AppSettingsStore.bottomBarHideLabels` + `BackupPreferenceSchema` 跨端备份 + `SettingsCatalog` 检索 + `HomeView` 手机底栏与平板侧栏即时生效并保留无障碍标签
+  - 作者关闭评论识别（`22e168788`）：`Illust` / `Novel` / `CommentsResponse` 解析 `comment_access_control`、关闭态剥离 `pixiv事務局`（uid=11）日文占位条、`InteractionStore` 权威合池不被列表 `nil` 覆盖；插画详情（含底部评论 FAB 与静态提示卡）、小说详情、评论页（隐藏输入/回复、关闭态空页与只读底条、ViewModel 硬拦阻）及离线快照生成/查看全面支持
+  - 点标题搜同系列/全标题（`a975385fa`）：`ArtworkTitleSearch.swift` 完整移植 `TitleSearchQueryResolver` 4 条正则 3 轮剥离与防误切（避开 `Persona 5`/`FF14`/`2026`/`第1話`），插画详情标题+元信息行搜索按钮、漫画阅读器顶栏标题+溢出菜单接入 `SearchTarget.titleCaption` 与 `IllustContentType.manga` 透传直达搜索页（不影响小说 Tab 独立筛选）与漫画系列直达
+  - 下载并发数收敛与 PRO/MAX 会员分档门控（`1f69fc5e2`）：`DownloadConcurrencyPolicy.swift` 收敛为 1/2/3（免费）、8（PRO）、16（MAX），历史超权配置无损向下对齐；`DownloadManager.pump()` 实时读取 `RankEntitlements.shared.effectiveTier()`；设置页升级为带 PRO/MAX 徽章与订阅引导的 `DownloadConcurrencyPickerSheet`
+  - 收藏与关注统一「按下 → 松手」两段式触感（`f879525a9`）：`BookmarkHaptics.pressRelease(on:)` 实现 `0.80→0.34 / 110ms` 与 `0.36→0.22 / 110ms` 节奏、单调序号 `rhythmSerial` 防连点截断，统一收藏与关注调用并更新 7 语言触感说明
+  - 批量选择页作品卡片补充已下载与部分下载角标（`930cb5f2e`）：`DownloadManager.downloadBadgeState(for:)` 联合 `done` 与 `queue.pagesDone` 计算 `.full`/`.partial`/`.none`，`BulkSelectView` 左下角堆叠 `GIF` 与主题色「已下载 / 部分下载」胶囊，响应式局部刷新不重发缩略图
+  - 关注超 5000 位镜像补齐收尾（`70ce8b3f8`）：`BookmarkShelfFetcher` 预检 `offset > 5000` 直接返回 `truncated = true`（兼容旧版越界断点），`BookmarkMirrorDatabase.deleteStaleRowsWithinReach` 仅清理可达区间失联行保护 5000 位之外的早期关注，`BookmarkMirrorService` 截断即开放筛选，原始关注列表同步在 5000 上限收尾
+- **验收标准**：
+  - [x] 7 语言文案全量由 `scripts/sync-module7-strings.py` 同步自 Android XML（`module7-strings.json` 含 68 条键 × 7 语言，单测校验 0 缺失）
+  - [x] `xcodebuild test` 全绿（`Module7Tests` 19/19 + `DrawerAndTransitionTests` 19/19 + `UserFoldersTests` 14/14 + `OctoberBackupTests` 11/11，共 63/63 全过，0 失败）
+  - [x] iOS 26.5 Simulator 渲染截图逐张视觉复核通过（浅/深色两段式网页登录浮条与云历史异常条、PRO/MAX 下载并发选择 Sheet、评论关闭横幅/空态与批量选择页 GIF/已下载/部分下载角标卡）
+- **落地文件**：
+  - 新增：`Shaft-iOS/Account/PixivWebSession.swift`、`Shaft-iOS/History/HistoryUploadPayload.swift`、`Shaft-iOS/Download/DownloadConcurrencyPolicy.swift`、`Shaft-iOS/Detail/ArtworkTitleSearch.swift`、`Shaft-iOS/Localization/Module7Strings.swift`、`Shaft-iOS/Localization/module7-strings.json`、`scripts/sync-module7-strings.py`、`Shaft-iOSTests/Module7Tests.swift`
+  - 更新：`Shaft-iOS/Discover/WebDiscoveryView.swift`、`Shaft-iOS/More/MoreView.swift`、`Shaft-iOS/More/SettingsView.swift`、`Shaft-iOS/More/AppSettingsStore.swift`、`Shaft-iOS/Backup/BackupPreferenceSchema.swift`、`Shaft-iOS/Home/HomeView.swift`、`Shaft-iOS/History/HistoryCloud.swift`、`Shaft-iOS/History/HistoryStore.swift`、`Shaft-iOS/History/HistoryView.swift`、`Shaft-iOS/LoginView.swift`、`Shaft-iOS/Routing/AppRoute.swift`、`Shaft-iOS/Routing/RouteHost.swift`、`Shaft-iOS/Search/SearchView.swift`、`Shaft-iOS/PixivAPI/PixivModels.swift`、`Shaft-iOS/Common/InteractionStore.swift`、`Shaft-iOS/Common/BookmarkFeedback.swift`、`Shaft-iOS/Detail/IllustDetailView.swift`、`Shaft-iOS/Detail/NovelDetailView.swift`、`Shaft-iOS/Detail/CommentsView.swift`、`Shaft-iOS/Detail/UserListsViews.swift`、`Shaft-iOS/ComicReader/ComicReaderView.swift`、`Shaft-iOS/Snapshot/ArtworkSnapshotStore.swift`、`Shaft-iOS/Snapshot/ArtworkSnapshotViews.swift`、`Shaft-iOS/Download/DownloadManager.swift`、`Shaft-iOS/Download/BulkSelectView.swift`、`Shaft-iOS/BookmarkLibrary/BookmarkShelfFetcher.swift`、`Shaft-iOS/BookmarkLibrary/BookmarkMirrorDatabase.swift`、`Shaft-iOS/BookmarkLibrary/BookmarkMirrorService.swift`、`Shaft-iOS.xcodeproj/project.pbxproj`

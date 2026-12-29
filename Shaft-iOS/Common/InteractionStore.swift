@@ -28,6 +28,10 @@ final class InteractionStore {
     private(set) var illustBookmarked: [Int64: Bool] = [:]
     private(set) var novelBookmarked: [Int64: Bool] = [:]
     private(set) var userFollowed: [Int64: Bool] = [:]
+    /// Authoritative `comment_access_control` (0 = enabled, 1 = disabled) keyed by work id.
+    /// List endpoints omit this field (`nil`), so non-nil values are preserved across pool merges (`22e168788`).
+    private(set) var illustCommentAccessControl: [Int64: Int] = [:]
+    private(set) var novelCommentAccessControl: [Int64: Int] = [:]
     /// *How* a follow is set — "public" / "private". `is_followed` is only a
     /// bool, so the V3 profile pill reads this to say 「悄悄关注中」 instead of
     /// 「已关注」 (upstream `FollowVisibility` + `followedLabelRes`).
@@ -74,6 +78,32 @@ final class InteractionStore {
 
     func isPrivateFollow(id: Int64) -> Bool { followRestrict[id] == "private" }
 
+    func isIllustCommentsDisabled(id: Int64, fallback: Int? = nil) -> Bool {
+        (illustCommentAccessControl[id] ?? fallback) == PixivCommentAccessControl.disabled
+    }
+
+    func isNovelCommentsDisabled(id: Int64, fallback: Int? = nil) -> Bool {
+        (novelCommentAccessControl[id] ?? fallback) == PixivCommentAccessControl.disabled
+    }
+
+    func updateIllustCommentAccessControl(id: Int64, control: Int?) {
+        guard let control else { return }
+        illustCommentAccessControl[id] = control
+    }
+
+    func updateNovelCommentAccessControl(id: Int64, control: Int?) {
+        guard let control else { return }
+        novelCommentAccessControl[id] = control
+    }
+
+    func updateCommentAccessControl(for target: AppRoute.CommentTarget, control: Int?) {
+        guard let control else { return }
+        switch target {
+        case .illust(let id, _): illustCommentAccessControl[id] = control
+        case .novel(let id, _): novelCommentAccessControl[id] = control
+        }
+    }
+
     /// `/v1/user/follow/detail` result. Dropped when the visibility was set
     /// locally (or a mutation is in flight) so a slow read can't rewind it.
     func ingestRemoteFollowRestrict(_ restrict: String?, id: Int64) {
@@ -93,6 +123,9 @@ final class InteractionStore {
         if !bookmarkBusy.contains(illust.id), let b = illust.isBookmarked {
             illustBookmarked[illust.id] = b
         }
+        if let control = illust.commentAccessControl {
+            illustCommentAccessControl[illust.id] = control
+        }
         if let user = illust.user { ingest(user: user) }
     }
 
@@ -106,6 +139,9 @@ final class InteractionStore {
     func ingest(novel: Novel) {
         if !novelBookmarkBusy.contains(novel.id), let b = novel.isBookmarked {
             novelBookmarked[novel.id] = b
+        }
+        if let control = novel.commentAccessControl {
+            novelCommentAccessControl[novel.id] = control
         }
         if let user = novel.user { ingest(user: user) }
     }

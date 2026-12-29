@@ -338,6 +338,8 @@ struct AccountManagementView: View {
     @State private var addInvite = false
     @State private var shouldLogin = false
     @State private var addInviteCode: String?
+    @State private var showWebLogin = false
+    @State private var webToast: String?
 
     var body: some View {
         ScrollView {
@@ -396,6 +398,23 @@ struct AccountManagementView: View {
         .sheet(isPresented: $restoring) {
             NavigationStack { EmailAccountView(auth: auth, mode: .restore) }
         }
+        .sheet(isPresented: $showWebLogin) {
+            PixivWebLoginSheet(url: PixivWebURLs.loginURL)
+        }
+        .overlay(alignment: .bottom) {
+            if let webToast {
+                Text(webToast)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .background(.black.opacity(0.82), in: .capsule)
+                    .padding(.bottom, 24)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: webToast)
         .confirmationDialog(l10n.t(.accountRemoveConfirm), isPresented: Binding(
             get: { removal != nil }, set: { if !$0 { removal = nil } }
         ), titleVisibility: .visible, presenting: removal) { user in
@@ -407,28 +426,43 @@ struct AccountManagementView: View {
     @State private var restoring = false
 
     private func accountCard(_ user: PixivOAuthUser, current: Bool) -> some View {
-        HStack(spacing: 12) {
-            Group {
-                if current {
-                    NavigationLink(value: AppRoute.userProfile(user.id)) { identity(user, current: current) }
-                } else {
-                    Button { auth.select(user.id) } label: { identity(user, current: current) }
-                        .accessibilityHint(l10n.t(.accountSwitch))
+        VStack(alignment: .leading, spacing: current ? 12 : 0) {
+            HStack(spacing: 12) {
+                Group {
+                    if current {
+                        NavigationLink(value: AppRoute.userProfile(user.id)) { identity(user, current: current) }
+                    } else {
+                        Button { auth.select(user.id) } label: { identity(user, current: current) }
+                            .accessibilityHint(l10n.t(.accountSwitch))
+                    }
                 }
+                .buttonStyle(.plain)
+                .disabled(auth.isLoading)
+                Menu {
+                    Button(l10n.t(.actionCopy)) { UIPasteboard.general.string = user.account }
+                    Button(l10n.t(.accountRemove), role: .destructive) { removal = user }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .foregroundStyle(Theme.v3Text2)
+                        .frame(width: 44, height: 44)
+                        .contentShape(.circle)
+                }
+                .accessibilityLabel(l10n.t(.chatActionMore))
+                .disabled(auth.isLoading)
             }
-            .buttonStyle(.plain)
-            .disabled(auth.isLoading)
-            Menu {
-                Button(l10n.t(.actionCopy)) { UIPasteboard.general.string = user.account }
-                Button(l10n.t(.accountRemove), role: .destructive) { removal = user }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .foregroundStyle(Theme.v3Text2)
-                    .frame(width: 44, height: 44)
-                    .contentShape(.circle)
+            if current {
+                AccountWebLoginBadgeView(
+                    uid: user.id,
+                    onOpenLogin: { showWebLogin = true },
+                    onClearedToast: { message in
+                        webToast = message
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .seconds(2))
+                            if webToast == message { webToast = nil }
+                        }
+                    }
+                )
             }
-            .accessibilityLabel(l10n.t(.chatActionMore))
-            .disabled(auth.isLoading)
         }
         .padding(18)
         .background(Theme.v3CardFill, in: .rect(cornerRadius: 22))

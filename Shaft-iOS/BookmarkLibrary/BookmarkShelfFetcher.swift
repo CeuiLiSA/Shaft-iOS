@@ -18,9 +18,19 @@ struct MirrorItem: Sendable {
 }
 
 /// 一页网络结果。`nextUrl` 为空 = 这个书架翻到底了。
+///
+/// `truncated` = 不是列表到底，而是服务端不让再往后翻（见 `followingMaxOffset`）：
+/// 后面还有条目、只是拿不到，引擎不能把它们当成「已在别处取消」删掉。
 struct FetchedPage: Sendable {
     let items: [MirrorItem]
     let nextUrl: String?
+    let truncated: Bool
+
+    init(items: [MirrorItem], nextUrl: String?, truncated: Bool = false) {
+        self.items = items
+        self.nextUrl = nextUrl
+        self.truncated = truncated
+    }
 }
 
 /// 一个书架的翻页协议。插画收藏、小说收藏、关注各一个实现，公开/悄悄只是 `restrict` 参数的差别。
@@ -101,6 +111,10 @@ struct FollowingUserFetcher: BookmarkShelfFetcher {
     static let pageOverlap = 5
 
     func load(nextUrl: String?) async throws -> FetchedPage {
+        // 判在请求前而不是产出游标时：旧版本已经把越界游标落了盘，续传也得从这里收尾 (#1487)
+        if isBeyondFollowingOffsetCap(nextUrl) {
+            return FetchedPage(items: [], nextUrl: nil, truncated: true)
+        }
         let response: UserPreviewResponse
         if let nextUrl {
             response = try await api.nextPage(nextUrl)
@@ -123,6 +137,18 @@ struct FollowingUserFetcher: BookmarkShelfFetcher {
             )
         )
     }
+}
+
+/// `/v1/user/following` 接受的最大 offset：5000 正常，5001 起一律 400 (#1487)。
+let followingMaxOffset = 5_000
+
+/// 这个关注列表的 next_url 是否已越过 `followingMaxOffset`（请求它必定 400）。
+func isBeyondFollowingOffsetCap(_ nextUrl: String?) -> Bool {
+    guard let nextUrl,
+          let components = URLComponents(string: nextUrl),
+          let offset = components.queryItems?.first(where: { $0.name == "offset" })?.value.flatMap(Int.init)
+    else { return false }
+    return offset > followingMaxOffset
 }
 
 /// 把 offset 型 next_url 的 `offset` 回退 `overlap` 格，但**绝不回退到当前页或更早**

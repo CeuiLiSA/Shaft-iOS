@@ -14,8 +14,14 @@ enum AppRoute: Hashable, Codable, Sendable {
     case ranking(initialMode: String, kind: String = "illust")
     case search
     /// `section` = "illust" / "novel" / "user" — the tab shown first (upstream
-    /// `SearchActivity` `Params.INDEX`).
-    case searchResults(word: String, section: String = "illust")
+    /// `SearchActivity` `Params.INDEX`). Optional `searchTargetRaw` and `contentTypeRaw`
+    /// seed the initial illustration filter (used by title search, `a975385fa`).
+    case searchResults(
+        word: String,
+        section: String = "illust",
+        searchTargetRaw: String? = nil,
+        contentTypeRaw: String? = nil
+    )
     case tagResults(tag: String)
     case relatedIllusts(illustId: Int64)
     case userIllusts(userId: Int64, type: String)
@@ -59,6 +65,7 @@ enum AppRoute: Hashable, Codable, Sendable {
     case referral(code: String? = nil)
     case history
     case historyDeviceAccess
+    case historyEmailRecovery
     case downloads
     case localManga
     case artworkSnapshots

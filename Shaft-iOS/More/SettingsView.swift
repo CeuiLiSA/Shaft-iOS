@@ -88,6 +88,7 @@ private enum SettingsCatalog {
         .init(id: "language", category: .appearance, title: .settingsLanguage, keywords: "language 中文 english 日本語 한국어 语言"),
         .init(id: "startPage", category: .appearance, title: .stNavInitPosition, keywords: "start home initial 启动页 默认页 首页"),
         .init(id: "tabOrder", category: .appearance, title: .stBottomBarOrder, keywords: "bottom bar tab order 底部 导航 顺序"),
+        .init(id: "bottomBarHideLabels", category: .appearance, title: .stBottomBarOrder, customTitle: { Module7Copy(tag: $0)("bottom_bar_hide_labels") }, keywords: "底栏 底部导航 导航栏 文字 文本 标签 名称 标题 隐藏 隐藏文字 隐藏底栏文字 仅图标 纯图标 图标 bottom bar navigation label labels text name hide icon only"),
         .init(id: "drawerCustomize", category: .appearance, title: .drawerMine, customTitle: { DrawerCopy(tag: $0)("drawer_customize_title") }, keywords: "drawer sidebar customize pin hide reorder 侧边栏 抽屉 自定义 固定 隐藏 排序"),
         .init(id: "homeR18", category: .appearance, title: .stMainViewR18, keywords: "home r18 首页"),
         .init(id: "columns", category: .appearance, title: .stLineCount, keywords: "columns grid 列数 网格 瀑布流"),
@@ -485,8 +486,10 @@ private struct SettingsCategoryView: View {
 
     @Environment(OnboardingStore.self) private var l10n
     @Environment(\.openURL) private var openURL
+    @Environment(\.pushRoute) private var pushRoute
     @State private var st = AppSettingsStore.shared
     @State private var mute = MuteStore.shared
+    @State private var entitlements = RankEntitlements.shared
     @State private var showLogoutDialog = false
     @State private var showNotAvailable = false
     @State private var showImageHostPicker = false
@@ -500,8 +503,10 @@ private struct SettingsCategoryView: View {
     @State private var highlightID: String?
     @State private var showIllustLayoutPicker = false
     @State private var showDetailTransitionPicker = false
+    @State private var showConcurrencyPicker = false
     @State private var showDownloadNotices = false
     @State private var showAIExemptAuthors = false
+    @State private var settingsToast: String?
     @State private var appLock = AppLockController.shared
     @State private var novelFilter: NovelFilter?
     @State private var novelFilterDraft = ""
@@ -566,7 +571,37 @@ private struct SettingsCategoryView: View {
         .settingsToolbar(l10n.t(category.titleKey))
         .sheet(isPresented: $showIllustLayoutPicker) { IllustListLayoutPicker() }
         .sheet(isPresented: $showDetailTransitionPicker) { DetailTransitionPickerSheet() }
+        .sheet(isPresented: $showConcurrencyPicker) {
+            DownloadConcurrencyPickerSheet(
+                configuredConcurrency: $st.maxConcurrentDownloads,
+                currentTier: entitlements.effectiveTier(),
+                onUpgradeRequested: { pushRoute(.searchUsage) },
+                onChanged: { chosen in
+                    let msg = Module7Copy(tag: l10n.activeTag).format("setting_max_concurrent_downloads_changed", chosen)
+                    flashToast(msg)
+                }
+            )
+        }
         .sheet(isPresented: $showAIExemptAuthors) { AIExemptAuthorsView() }
+        .overlay(alignment: .bottom) {
+            if let settingsToast {
+                Text(settingsToast)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .background(.black.opacity(0.82), in: .capsule)
+                    .padding(.bottom, 24)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: settingsToast)
+        .task(id: category == .download) {
+            if category == .download {
+                await entitlements.refresh(plazaCurrentUID())
+            }
+        }
         .sheet(isPresented: $showDownloadNotices) { DownloadNoticeSettingsView() }
         .alert(novelFilter.map { l10n.t($0.title) } ?? "", isPresented: Binding(
             get: { novelFilter != nil }, set: { if !$0 { novelFilter = nil } }
@@ -802,6 +837,9 @@ private struct SettingsCategoryView: View {
                 .settingRow("startPage")
             pickerRow(l10n.t(.stBottomBarOrder), selection: $st.bottomBarOrder, options: bottomOrderOptions)
                 .settingRow("tabOrder")
+            let m7Copy = Module7Copy(tag: l10n.activeTag)
+            hintToggle(m7Copy("bottom_bar_hide_labels"), m7Copy("bottom_bar_hide_labels_desc"), isOn: $st.bottomBarHideLabels)
+                .settingRow("bottomBarHideLabels")
             let drawerCopy = DrawerCopy(tag: l10n.activeTag)
             NavigationLink(value: AppRoute.drawerCustomize) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -1010,9 +1048,18 @@ private struct SettingsCategoryView: View {
             pickerRow(l10n.t(.stDownloadLimitType), selection: $st.downloadLimitType, options: [
                 l10n.t(.stOptNoLimit), l10n.t(.stOptWifiOnly), l10n.t(.stOptNoAutoDownload),
             ]).settingRow("downloadLimit")
-            pickerRow(l10n.t(.stMaxConcurrent), selection: Binding(
-                get: { st.maxConcurrentDownloads - 1 }, set: { st.maxConcurrentDownloads = $0 + 1 }
-            ), options: concurrentOptions).settingRow("concurrency")
+            let m7DownloadCopy = Module7Copy(tag: l10n.activeTag)
+            actionRow(
+                m7DownloadCopy("setting_max_concurrent_downloads"),
+                value: DownloadConcurrencyPolicy.formatSummary(
+                    configured: st.maxConcurrentDownloads,
+                    currentTier: entitlements.effectiveTier(),
+                    copy: m7DownloadCopy
+                )
+            ) {
+                showConcurrencyPicker = true
+            }
+            .settingRow("concurrency")
             Toggle(l10n.t(.stLongPressDownload), isOn: $st.illustLongPressDownload).settingRow("longPressDownload")
             actionRow(l10n.t(.downloadToastEntryTitle), value: String(format: l10n.t(.downloadToastEntrySummary), st.mutedDownloadToasts.count)) {
                 showDownloadNotices = true
@@ -1096,6 +1143,25 @@ private struct SettingsCategoryView: View {
         Section {
             Toggle(l10n.t(.stFirebase), isOn: $st.isFirebaseEnable).settingRow("analytics")
         }
+        #if DEBUG
+        Section {
+            let debugCopy = Module7Copy(tag: l10n.activeTag)
+            actionRow(debugCopy("debug_web_login_expired_title"), hint: debugCopy("debug_web_login_expired_desc")) {
+                let uid = KeychainTokenStore.shared.load()?.user?.id ?? 0
+                PixivWebSessionManager.shared.markFailedForTesting(uid: uid)
+                flashToast(debugCopy("debug_web_login_expired_toast"))
+            }
+            .settingRow("debugWebLoginExpired")
+        }
+        #endif
+    }
+
+    private func flashToast(_ message: String) {
+        settingsToast = message
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            if settingsToast == message { settingsToast = nil }
+        }
     }
 
     private var zoomScaleRow: some View {
@@ -1140,10 +1206,6 @@ private struct SettingsCategoryView: View {
 
     private var navInitOptions: [String] {
         [l10n.t(.stOptNavLastClosed)] + HomeTab.allCases.map { l10n.t($0.titleKey) }
-    }
-
-    private var concurrentOptions: [String] {
-        [l10n.t(.stOptSerialOne)] + (2...5).map { l10n.t(.stOptConcurrentFmt, "\($0)") }
     }
 
     private func pickerRow(_ title: String, hint: String? = nil, selection: Binding<Int>, options: [String]) -> some View {
@@ -1379,10 +1441,13 @@ private struct HapticSettingsSheet: View {
     }
 
     private func row(_ key: String, _ value: Binding<Bool>) -> some View {
-        Toggle(isOn: value) {
+        let desc: String = key == "like"
+            ? Module7Copy(tag: language.activeTag)("setting_haptic_item_like_desc")
+            : copy("setting_haptic_item_" + key + "_desc")
+        return Toggle(isOn: value) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(copy("setting_haptic_item_" + key))
-                Text(copy("setting_haptic_item_" + key + "_desc")).font(.caption).foregroundStyle(.secondary)
+                Text(desc).font(.caption).foregroundStyle(.secondary)
             }
         }
     }

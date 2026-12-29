@@ -43,7 +43,14 @@ struct HomeView: View {
                     TabView(selection: $selection) {
                         ForEach(tabs) { tab in
                             navStack(tab, rail: false)
-                                .tabItem { Label(title(for: tab), systemImage: tab.systemImage) }
+                                .tabItem {
+                                    if settings.bottomBarHideLabels {
+                                        Image(systemName: tab.systemImage)
+                                            .accessibilityLabel(title(for: tab))
+                                    } else {
+                                        Label(title(for: tab), systemImage: tab.systemImage)
+                                    }
+                                }
                                 .tag(tab)
                         }
                     }
@@ -202,6 +209,7 @@ struct HomeView: View {
             HomeNavigationRail(
                 selection: selection,
                 tabs: tabs,
+                hideLabels: settings.bottomBarHideLabels,
                 onMenu: { setDrawer(true) },
                 onSelect: { selection = $0 },
                 onBookmarks: {
@@ -403,6 +411,7 @@ extension EnvironmentValues {
 private struct HomeNavigationRail: View {
     let selection: HomeTab
     let tabs: [HomeTab]
+    var hideLabels: Bool = false
     let onMenu: () -> Void
     let onSelect: (HomeTab) -> Void
     let onBookmarks: () -> Void
@@ -462,24 +471,27 @@ private struct HomeNavigationRail: View {
 
     private func item(_ title: String, systemImage: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            VStack(spacing: hideLabels ? 0 : 6) {
                 Image(systemName: systemImage)
                     .font(.system(size: 20))
                     .frame(width: 24, height: 24)
-                Text(title)
-                    .font(.system(size: 12, weight: selected ? .semibold : .medium))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
+                if !hideLabels {
+                    Text(title)
+                        .font(.system(size: 12, weight: selected ? .semibold : .medium))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                }
             }
             .foregroundStyle(selected ? Theme.v3TextAccent : Theme.v3Text2)
             .padding(.horizontal, 4)
             .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, minHeight: 64)
+            .frame(maxWidth: .infinity, minHeight: hideLabels ? 52 : 64)
             .background(RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(selected ? Theme.brand.opacity(0.15) : .clear))
             .contentShape(.rect(cornerRadius: 22))
         }
         .buttonStyle(RailPressStyle())
+        .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

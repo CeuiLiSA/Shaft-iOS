@@ -53,6 +53,7 @@ final class AuthViewModel {
     func remove(_ uid: Int64) {
         do {
             UserFolderStore.shared.purgeRemovedAccount(uid)
+            HistoryCloud.shared.logoutAccount(uid)
             updateSession(try store.remove(uid))
         }
         catch { errorMessage = error.localizedDescription }
@@ -84,11 +85,15 @@ final class AuthViewModel {
 
     private func updateSession(_ response: PixivOAuthResponse?) {
         let previous = token?.user?.id
-        InteractionStore.useAccount(response?.user?.id ?? 0)
+        let nextUid = response?.user?.id ?? 0
+        InteractionStore.useAccount(nextUid)
         token = response
         errorMessage = nil
         reloadAccounts()
-        if previous != response?.user?.id {
+        // Keep the logout/re-login boundary visible to HistoryCloud even when
+        // the same UID signs back in quickly (`0004e65e3`).
+        HistoryCloud.shared.activate(nextUid, forceReset: previous != nextUid || nextUid == 0)
+        if previous != nextUid {
             BookmarkMirrorObserved.shared.activeShelfKey = nil
             BookmarkMirrorObserved.shared.apply(states: [], ownerCount: 0)
             BookmarkMirrorService.shared.kick("account changed")

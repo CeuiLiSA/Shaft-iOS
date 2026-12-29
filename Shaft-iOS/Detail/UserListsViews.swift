@@ -287,7 +287,7 @@ private final class UserPreviewListVM {
             case .related(let id):    r = try await api.userRelated(id)
             }
             items = r.userPreviews
-            nextUrl = r.nextUrl
+            nextUrl = sanitizedNextUrl(r.nextUrl)
         } catch { errorMessage = error.localizedDescription }
     }
     func loadMore() async {
@@ -296,8 +296,16 @@ private final class UserPreviewListVM {
         defer { isLoadingMore = false }
         if let r: UserPreviewResponse = try? await api.nextPage(url) {
             items.append(contentsOf: r.userPreviews)
-            nextUrl = r.nextUrl
+            nextUrl = sanitizedNextUrl(r.nextUrl)
         }
+    }
+
+    private func sanitizedNextUrl(_ url: String?) -> String? {
+        guard let url, !url.isEmpty else { return nil }
+        if case .following = source, isBeyondFollowingOffsetCap(url) {
+            return nil
+        }
+        return url
     }
 }
 

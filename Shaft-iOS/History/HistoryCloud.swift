@@ -44,7 +44,14 @@ struct HistoryCloudWindow: Decodable {
 struct HistoryCloudFailure: LocalizedError {
     let status: Int
     let code: String
+    let retryAfterSeconds: Int?
     var errorDescription: String? { code }
+
+    init(status: Int, code: String, retryAfterSeconds: Int? = nil) {
+        self.status = status
+        self.code = code
+        self.retryAfterSeconds = retryAfterSeconds
+    }
 
     static func requiresAuthorization(_ error: Error) -> Bool {
         if let error = error as? URLError { return error.code == .userAuthenticationRequired }
@@ -127,6 +134,44 @@ actor HistoryCloudAPI {
         read(owner: owner, item: "key") != nil
     }
 
+    /// Synchronously revokes the local Keychain session for `owner` and returns
+    /// the revoked refresh token snapshot so remote logout can run asynchronously
+    /// without racing a rapid re-login of the same UID (`0004e65e3`).
+    nonisolated static func takeAndDeleteLocalSession(owner: Int64) -> String? {
+        guard owner > 0 else { return nil }
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: "com.shaft.ShaftiOS.history.session",
+            kSecAttrAccount: String(owner),
+        ]
+        var readQuery = query
+        readQuery[kSecReturnData] = true
+        var result: CFTypeRef?
+        let token: String?
+        if SecItemCopyMatching(readQuery as CFDictionary, &result) == errSecSuccess,
+           let data = result as? Data,
+           let stored = try? JSONDecoder().decode(Stored.self, from: data) {
+            token = stored.session.refresh_token
+        } else {
+            token = nil
+        }
+        SecItemDelete(query as CFDictionary)
+        return token
+    }
+
+    /// Sends the remote logout request for an already-revoked refresh token snapshot.
+    func notifyRemoteLogout(refreshToken: String) {
+        guard !refreshToken.isEmpty,
+              let device = UserDefaults.standard.string(forKey: "pixshaft_auth_device_id"),
+              !device.isEmpty else { return }
+        Task {
+            let _: Acknowledgement? = try? await self.requestRaw(
+                "auth/logout",
+                body: ["refresh_token": refreshToken, "device_id": device]
+            )
+        }
+    }
+
     func claim(_ claim: Claim, owner: Int64, code: String? = nil, email: Bool = false) async throws {
         try plazaCheckAccount(owner)
         let key = try signingKey(owner: owner)
@@ -200,6 +245,8 @@ actor HistoryCloudAPI {
         var entry: HistoryStore.Entry?
         var enabled: Bool?
         var boundBase: String?
+        var attempted: Bool
+        var payloadMode: String?
 
         init(_ kind: String, entry: HistoryStore.Entry? = nil, enabled: Bool? = nil) {
             self.id = UUID()
@@ -207,6 +254,24 @@ actor HistoryCloudAPI {
             self.at = .now
             self.entry = entry
             self.enabled = enabled
+            self.attempted = false
+            self.payloadMode = nil
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id, kind, at, entry, enabled, boundBase, attempted, payloadMode
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(UUID.self, forKey: .id)
+            kind = try c.decode(String.self, forKey: .kind)
+            at = try c.decode(Date.self, forKey: .at)
+            entry = try c.decodeIfPresent(HistoryStore.Entry.self, forKey: .entry)
+            enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled)
+            boundBase = try c.decodeIfPresent(String.self, forKey: .boundBase)
+            attempted = try c.decodeIfPresent(Bool.self, forKey: .attempted) ?? false
+            payloadMode = try c.decodeIfPresent(String.self, forKey: .payloadMode)
         }
 
         var viewedAtMilliseconds: Int64? {
@@ -233,9 +298,37 @@ actor HistoryCloudAPI {
         return changes.base
     }
 
+    func checkWorkMeta(
+        owner: Int64,
+        targetType: String,
+        targetId: String,
+        hint: HistoryWorkMetaHint?
+    ) async throws -> HistoryWorkMetaCheckResult {
+        var fields: [String: Any] = ["targetType": targetType, "targetId": targetId]
+        if let hint {
+            fields["hint"] = hint.jsonObject
+        }
+        return try await request("work-meta/check", owner: owner, authorization: .history, body: fields)
+    }
+
+    func submitWorkMeta(
+        owner: Int64,
+        targetType: String,
+        targetId: String,
+        payload: [String: Any]
+    ) async throws -> HistoryWorkMetaSubmitResult {
+        let fields: [String: Any] = [
+            "targetType": targetType,
+            "targetId": targetId,
+            "payload": payload,
+        ]
+        return try await request("work-meta/submit", owner: owner, authorization: .history, body: fields)
+    }
+
     func mutate(owner: Int64, operation: Operation, base: String) async throws -> MutationReply {
         var fields: [String: Any] = ["operationId": operation.id.uuidString.lowercased(), "op": operation.kind, "base": base]
         if let enabled = operation.enabled { fields["enabled"] = enabled }
+        if let payloadMode = operation.payloadMode { fields["payloadMode"] = payloadMode }
         if let entry = operation.entry {
             fields["targetType"] = entry.syncType
             fields["targetId"] = String(entry.id)
@@ -254,6 +347,22 @@ actor HistoryCloudAPI {
             throw URLError(.badServerResponse)
         }
         return reply
+    }
+
+    private func requestRaw<T: Decodable>(_ path: String, body: [String: Any]) async throws -> T {
+        let address = URLComponents(string: "https://pixshaft.com/v2/history/\(path)")!
+        var req = URLRequest(url: address.url!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        req.httpMethod = "POST"
+        req.setValue("ios", forHTTPHeaderField: "X-Shaft-Flavor")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
+        let (data, response) = try await http.data(for: req)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let code = (try? JSONDecoder().decode(Reply.self, from: data))?.error
+            throw HistoryCloudFailure(status: status, code: code ?? "history_sync_unavailable")
+        }
+        return try JSONDecoder().decode(T.self, from: data)
     }
 
     private func request<T: Decodable>(_ path: String, owner: Int64, authorization: Authorization,
@@ -277,17 +386,29 @@ actor HistoryCloudAPI {
             case .history: access = try await verified(owner: owner, rejected: rejected).session.access_token
             case .refresh: access = nil
             }
-            try plazaCheckAccount(owner)
+            if authorization != .refresh {
+                try plazaCheckAccount(owner)
+            }
             try Task.checkCancellation()
             request.setValue(access.map { "Bearer \($0)" }, forHTTPHeaderField: "Authorization")
             let (data, response) = try await http.data(for: request)
-            try plazaCheckAccount(owner)
+            if authorization != .refresh {
+                try plazaCheckAccount(owner)
+            }
             try Task.checkCancellation()
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let httpResponse = response as? HTTPURLResponse
+            let status = httpResponse?.statusCode ?? 0
             if status == 401, index == 0, let access { rejected = access; continue }
             guard (200..<300).contains(status) || (acceptsConflict && status == 409) else {
                 let code = (try? JSONDecoder().decode(Reply.self, from: data))?.error
-                let failure = HistoryCloudFailure(status: status, code: code ?? "history_sync_unavailable")
+                let retryAfter = httpResponse?.value(forHTTPHeaderField: "Retry-After")
+                    .flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+                    .map { max(1, min($0, 86_400)) }
+                let failure = HistoryCloudFailure(
+                    status: status,
+                    code: code ?? "history_sync_unavailable",
+                    retryAfterSeconds: retryAfter
+                )
                 if authorization == .history, let access, HistoryCloudFailure.requiresAuthorization(failure),
                    stored(owner: owner)?.session.access_token == access {
                     SecItemDelete(keychain(owner: owner, item: "session") as CFDictionary)
@@ -315,7 +436,7 @@ actor HistoryCloudAPI {
         var current = stored
         let attempt = stored.attempt ?? UUID().uuidString
         current.attempt = attempt
-        try save(current, owner: owner)
+        try persistUnchecked(current, owner: owner)
         guard let device = UserDefaults.standard.string(forKey: "pixshaft_auth_device_id") else {
             throw URLError(.userAuthenticationRequired)
         }
@@ -324,14 +445,23 @@ actor HistoryCloudAPI {
                 body: ["grant_type": "refresh_token", "refresh_token": current.session.refresh_token, "device_id": device], attempt: attempt)
             guard refreshed.valid(owner: owner), refreshed.generation > current.session.generation,
                   refreshed.session_id == current.session.session_id else { throw URLError(.cannotParseResponse) }
-            guard self.stored(owner: owner)?.session.refresh_token == current.session.refresh_token else {
-                if let replacement = self.stored(owner: owner) { return replacement }
+            // A completed rotation must still be persisted to `owner`'s slot even if
+            // the user switched away mid-request, preventing `token_reuse_detected` (`3e5377546`).
+            guard let live = self.stored(owner: owner),
+                  live.session.session_id == current.session.session_id,
+                  live.session.generation == current.session.generation else {
+                if let replacement = self.stored(owner: owner) {
+                    try plazaCheckAccount(owner)
+                    return replacement
+                }
                 throw URLError(.userAuthenticationRequired)
             }
-            current.session = refreshed
-            current.attempt = nil
-            try save(current, owner: owner)
-            return current
+            var updated = live
+            updated.session = refreshed
+            updated.attempt = nil
+            try persistUnchecked(updated, owner: owner)
+            try plazaCheckAccount(owner)
+            return updated
         } catch where HistoryCloudFailure.requiresAuthorization(error) {
             if self.stored(owner: owner)?.session.refresh_token == current.session.refresh_token {
                 SecItemDelete(keychain(owner: owner, item: "session") as CFDictionary)
@@ -377,6 +507,10 @@ actor HistoryCloudAPI {
         try write(JSONEncoder().encode(value), owner: owner, item: "session")
     }
 
+    private func persistUnchecked(_ value: Stored, owner: Int64) throws {
+        try write(JSONEncoder().encode(value), owner: owner, item: "session")
+    }
+
     private func keychain(owner: Int64, item: String) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: "com.shaft.ShaftiOS.history.\(item)",
          kSecAttrAccount: String(owner)]
@@ -412,7 +546,23 @@ final class HistoryCloud {
     private struct Outbox: Codable {
         let operations: [HistoryCloudAPI.Operation]
         let base: String?
+        let workMetaQueue: [HistoryWorkMetaTask]?
+        let deadLetters: [HistoryDeadLetter]?
     }
+
+    private enum PrecheckOutcome {
+        case skipMeta
+        case needSubmit
+        case unsupported
+        case fallback
+    }
+
+    private static let workMetaUnsupportedCodes: Set<Int> = [404, 405, 410, 501]
+    private static let workMetaQuarantineErrors: Set<String> = [
+        "invalid_target", "invalid_payload", historyInvalidPayloadKey, "payload_too_large"
+    ]
+    private static let maxDeadLetters = 200
+    private static let workMetaUnsupportedTTL: TimeInterval = 15 * 60
 
     static let shared = HistoryCloud()
     private(set) var owner: Int64 = 0
@@ -422,18 +572,35 @@ final class HistoryCloud {
     private(set) var syncing = false
     private(set) var issue: Error?
     private(set) var revision = 0
+    private(set) var deadLetters: [HistoryDeadLetter] = []
     private var operations: [HistoryCloudAPI.Operation] = []
+    private var workMetaQueue: [HistoryWorkMetaTask] = []
     private var mutationBase: String?
+    private var workMetaUnsupportedUntil: Date?
     private var task: Task<Void, Never>?
+    private var workMetaTask: Task<Void, Never>?
     private var retryTask: Task<Void, Never>?
     private var generation = 0
     private let api = HistoryCloudAPI.shared
 
-    func activate(_ uid: Int64) {
-        guard owner != uid else { return }
+    func logoutAccount(_ uid: Int64) {
+        guard uid > 0 else { return }
+        let revokedRefreshToken = HistoryCloudAPI.takeAndDeleteLocalSession(owner: uid)
+        if owner == uid {
+            activate(uid, forceReset: true)
+        }
+        if let revokedRefreshToken {
+            Task { await api.notifyRemoteLogout(refreshToken: revokedRefreshToken) }
+        }
+    }
+
+    func activate(_ uid: Int64, forceReset: Bool = false) {
+        guard forceReset || owner != uid else { return }
         generation += 1
         task?.cancel()
         task = nil
+        workMetaTask?.cancel()
+        workMetaTask = nil
         retryTask?.cancel()
         retryTask = nil
         owner = uid
@@ -441,15 +608,20 @@ final class HistoryCloud {
         trusted = false
         syncing = false
         issue = nil
+        workMetaUnsupportedUntil = nil
         enabled = UserDefaults.standard.bool(forKey: "history-cloud-enabled.\(uid)")
         let data = UserDefaults.standard.data(forKey: queueKey)
         let decoder = JSONDecoder()
         if let data, let outbox = try? decoder.decode(Outbox.self, from: data) {
             operations = outbox.operations
             mutationBase = outbox.base
+            workMetaQueue = outbox.workMetaQueue ?? []
+            deadLetters = outbox.deadLetters ?? []
         } else {
             operations = data.flatMap { try? decoder.decode([HistoryCloudAPI.Operation].self, from: $0) } ?? []
             mutationBase = UserDefaults.standard.string(forKey: baseKey)
+            workMetaQueue = []
+            deadLetters = []
             for index in operations.indices where operations[index].kind == "upsert" {
                 operations[index].boundBase = mutationBase
             }
@@ -479,6 +651,7 @@ final class HistoryCloud {
             }
         }
         flush()
+        flushWorkMeta()
     }
 
     func authorize(code: String? = nil, recovery: Bool = false, email: Bool = false) async throws {
@@ -505,6 +678,7 @@ final class HistoryCloud {
         trusted = true
         revision += 1
         flush()
+        flushWorkMeta()
     }
 
     func setEnabled(_ value: Bool) {
@@ -515,10 +689,13 @@ final class HistoryCloud {
             generation += 1
             task?.cancel()
             task = nil
+            workMetaTask?.cancel()
+            workMetaTask = nil
             retryTask?.cancel()
             retryTask = nil
             syncing = false
             operations.removeAll()
+            workMetaQueue.removeAll()
         }
         append(.init("sync_pref", enabled: value))
         revision += 1
@@ -531,25 +708,34 @@ final class HistoryCloud {
 
     func record(_ entries: [HistoryStore.Entry]) {
         guard enabled, owner > 0, owner == plazaCurrentUID() else { return }
-        let batch = entries.compactMap { entry -> HistoryCloudAPI.Operation? in
+        var addedAny = false
+        var quarantinedAny = false
+        for entry in entries {
             var operation = HistoryCloudAPI.Operation("upsert", entry: entry)
-            guard operation.isValid else { return nil }
-            operation.boundBase = mutationBase
-            return operation
+            guard operation.isValid else { continue }
+            switch sanitizeOperation(&operation, stage: "enqueue") {
+            case true:
+                operation.boundBase = mutationBase
+                operations.append(operation)
+                addedAny = true
+            case false:
+                quarantinedAny = true
+            }
         }
-        guard !batch.isEmpty else { return }
-        operations.append(contentsOf: batch)
+        guard addedAny || quarantinedAny else { return }
         persist()
-        flush()
+        if addedAny { flush() }
     }
 
     func delete(_ entry: HistoryStore.Entry) {
         guard enabled, owner > 0, owner == plazaCurrentUID() else { return }
+        workMetaQueue.removeAll { $0.targetType == entry.syncType && $0.targetId == entry.id }
         append(.init("delete_one", entry: entry))
     }
 
     func clearCloud() {
         guard enabled, trusted, !isClearPending else { return }
+        workMetaQueue.removeAll()
         append(.init("clear_all"))
     }
 
@@ -566,15 +752,73 @@ final class HistoryCloud {
         trusted = false
         retryTask?.cancel()
         retryTask = nil
+        workMetaTask?.cancel()
+        workMetaTask = nil
         issue = error
     }
 
     private var queueKey: String { "history-cloud-outbox.\(owner)" }
     private var baseKey: String { "history-cloud-base.\(owner)" }
 
+    private func sanitizeOperation(_ operation: inout HistoryCloudAPI.Operation, stage: String) -> Bool {
+        guard operation.kind == "upsert", let raw = operation.entry?.sourceJSON else { return true }
+        switch cleanHistoryUploadPayload(raw) {
+        case .cleaned(let cleaned):
+            operation.entry?.sourceJSON = cleaned
+            return true
+        case .rejected(let error):
+            recordDeadLetter(
+                viewerUid: owner,
+                operationId: operation.id.uuidString.lowercased(),
+                op: operation.kind,
+                targetType: operation.entry?.syncType,
+                targetId: operation.entry?.id,
+                viewedAt: operation.viewedAtMilliseconds,
+                stage: stage,
+                error: error
+            )
+            return false
+        }
+    }
+
+    private func recordDeadLetter(
+        viewerUid: Int64,
+        operationId: String,
+        op: String,
+        targetType: String?,
+        targetId: Int64?,
+        viewedAt: Int64?,
+        stage: String,
+        error: String
+    ) {
+        if deadLetters.contains(where: { $0.viewerUid == viewerUid && $0.operationId == operationId }) {
+            return
+        }
+        deadLetters.append(
+            HistoryDeadLetter(
+                viewerUid: viewerUid,
+                operationId: operationId,
+                op: op,
+                targetType: targetType,
+                targetId: targetId,
+                viewedAt: viewedAt,
+                stage: stage,
+                error: error,
+                rejectedAt: Int64(Date().timeIntervalSince1970 * 1000)
+            )
+        )
+        if deadLetters.count > Self.maxDeadLetters {
+            deadLetters.removeFirst(deadLetters.count - Self.maxDeadLetters)
+        }
+    }
+
     private func append(_ candidate: HistoryCloudAPI.Operation) {
         guard candidate.isValid else { return }
         var operation = candidate
+        if !sanitizeOperation(&operation, stage: "enqueue") {
+            persist()
+            return
+        }
         if operation.kind == "upsert" { operation.boundBase = mutationBase }
         operations.append(operation)
         persist()
@@ -582,9 +826,53 @@ final class HistoryCloud {
     }
 
     private func persist() {
-        if let data = try? JSONEncoder().encode(Outbox(operations: operations, base: mutationBase)) {
+        let outbox = Outbox(
+            operations: operations,
+            base: mutationBase,
+            workMetaQueue: workMetaQueue,
+            deadLetters: deadLetters
+        )
+        if let data = try? JSONEncoder().encode(outbox) {
             UserDefaults.standard.set(data, forKey: queueKey)
             UserDefaults.standard.removeObject(forKey: baseKey)
+        }
+    }
+
+    private func isWorkMetaUnsupported(now: Date = .now) -> Bool {
+        guard let until = workMetaUnsupportedUntil else { return false }
+        return until > now
+    }
+
+    private func markWorkMetaUnsupported() {
+        workMetaUnsupportedUntil = Date().addingTimeInterval(Self.workMetaUnsupportedTTL)
+    }
+
+    private func precheckWorkMeta(
+        owner uid: Int64,
+        targetType: String,
+        targetId: String,
+        payloadObject: [String: Any]
+    ) async -> PrecheckOutcome {
+        if isWorkMetaUnsupported() { return .unsupported }
+        let hint = HistoryWorkMetadata.hint(targetType: targetType, work: payloadObject)
+        do {
+            let result = try await api.checkWorkMeta(
+                owner: uid,
+                targetType: targetType,
+                targetId: targetId,
+                hint: hint
+            )
+            guard result.ok == true, let needMeta = result.needMeta else { return .fallback }
+            return needMeta ? .needSubmit : .skipMeta
+        } catch let failure as HistoryCloudFailure {
+            if Self.workMetaUnsupportedCodes.contains(failure.status) {
+                markWorkMetaUnsupported()
+                return .unsupported
+            }
+            handleReadFailure(failure, owner: uid)
+            return .fallback
+        } catch {
+            return .fallback
         }
     }
 
@@ -606,20 +894,76 @@ final class HistoryCloud {
                 guard generation == session, !Task.isCancelled else { return }
                 mutationBase = base
                 persist()
-                while !Task.isCancelled && generation == session, let operation = operations.first {
+                while !Task.isCancelled && generation == session, var operation = operations.first {
                     if !operation.isValid || (operation.kind != "sync_pref" && operation.at < Date().addingTimeInterval(-14 * 86_400)) {
                         operations.removeFirst()
                         persist()
                         continue
                     }
+
+                    // Clean rows queued before upgrade; an already-attempted request must replay unchanged (`ea9f5209f`).
+                    var precheck: PrecheckOutcome? = nil
+                    if !operation.attempted {
+                        if !sanitizeOperation(&operation, stage: "prepare") {
+                            operations.removeFirst()
+                            persist()
+                            continue
+                        }
+                        if operation.kind == "upsert",
+                           let entry = operation.entry,
+                           let raw = entry.sourceJSON,
+                           let rawData = raw.data(using: .utf8),
+                           let payloadObj = (try? JSONSerialization.jsonObject(with: rawData)) as? [String: Any] {
+                            let outcome = await precheckWorkMeta(
+                                owner: uid,
+                                targetType: entry.syncType,
+                                targetId: String(entry.id),
+                                payloadObject: payloadObj
+                            )
+                            guard generation == session, !Task.isCancelled, trusted,
+                                  operations.first?.id == operation.id else { return }
+                            precheck = outcome
+                            if outcome == .skipMeta {
+                                if let viewerState = extractHistoryViewerState(payloadObj),
+                                   let viewerData = try? JSONSerialization.data(withJSONObject: viewerState, options: [.sortedKeys]),
+                                   let viewerJSON = String(data: viewerData, encoding: .utf8) {
+                                    operation.entry?.sourceJSON = viewerJSON
+                                } else {
+                                    operation.entry?.sourceJSON = nil
+                                }
+                                operation.payloadMode = "viewer_state"
+                            } else {
+                                operation.payloadMode = nil
+                            }
+                        }
+                        operation.attempted = true
+                        operation.boundBase = operation.boundBase ?? base
+                        operations[0] = operation
+                        persist()
+                    } else if operation.boundBase == nil {
+                        operation.boundBase = base
+                        operations[0] = operation
+                        persist()
+                    }
+
                     let attemptBase = operation.boundBase ?? base
-                    operations[0].boundBase = attemptBase
-                    persist()
                     let reply: HistoryCloudAPI.MutationReply
                     do {
                         reply = try await api.mutate(owner: uid, operation: operation, base: attemptBase)
-                    } catch let error as HistoryCloudFailure where error.status == 413 || (error.status == 400 && error.code == "invalid_mutation") {
+                    } catch let error as HistoryCloudFailure where error.status == 400 || error.status == 413 {
                         guard generation == session, !Task.isCancelled else { return }
+                        if error.status == 400 && (error.code == "invalid_payload_encoding" || error.code == historyInvalidPayloadKey) {
+                            recordDeadLetter(
+                                viewerUid: uid,
+                                operationId: operation.id.uuidString.lowercased(),
+                                op: operation.kind,
+                                targetType: operation.entry?.syncType,
+                                targetId: operation.entry?.id,
+                                viewedAt: operation.viewedAtMilliseconds,
+                                stage: "upload",
+                                error: error.code
+                            )
+                        }
                         operations.removeFirst()
                         persist()
                         continue
@@ -631,6 +975,33 @@ final class HistoryCloud {
                         mutationBase = base
                     }
                     operations.removeFirst()
+
+                    if reply.status == "accepted",
+                       operation.kind == "upsert",
+                       operation.payloadMode == nil,
+                       precheck != .unsupported,
+                       enabled,
+                       let entry = operation.entry,
+                       let viewedAt = operation.viewedAtMilliseconds,
+                       let metaJSON = HistoryWorkMetadata.snapshot(
+                           targetType: entry.syncType,
+                           targetId: entry.id,
+                           rawPayload: entry.sourceJSON
+                       ) {
+                        let metaTask = HistoryWorkMetaTask(
+                            viewerUid: uid,
+                            targetType: entry.syncType,
+                            targetId: entry.id,
+                            operationId: operation.id.uuidString.lowercased(),
+                            createdAt: operation.at,
+                            viewedAt: viewedAt,
+                            payload: metaJSON,
+                            needsSubmit: precheck == .needSubmit
+                        )
+                        workMetaQueue.removeAll { $0.compositeKey == metaTask.compositeKey }
+                        workMetaQueue.append(metaTask)
+                    }
+
                     if reply.status == "accepted", operation.kind == "clear_all" || operation.kind == "delete_one" {
                         for index in operations.indices where operations[index].kind == "upsert" {
                             if operation.kind == "clear_all" || operations[index].entry?.compositeID == operation.entry?.compositeID {
@@ -644,6 +1015,7 @@ final class HistoryCloud {
                         throw HistoryCloudFailure(status: 409, code: reply.status)
                     }
                     persist()
+                    if !workMetaQueue.isEmpty { flushWorkMeta() }
                     if operation.kind == "clear_all", reply.status != "accepted" {
                         throw HistoryCloudFailure(status: 409, code: reply.status)
                     }
@@ -655,8 +1027,9 @@ final class HistoryCloud {
                 issue = error
                 handleReadFailure(error, owner: uid)
                 if trusted && !operations.isEmpty {
+                    let waitSeconds = (error as? HistoryCloudFailure)?.retryAfterSeconds ?? 30
                     retryTask = Task {
-                        do { try await Task.sleep(for: .seconds(30)) }
+                        do { try await Task.sleep(for: .seconds(waitSeconds)) }
                         catch { return }
                         guard generation == session else { return }
                         retryTask = nil
@@ -666,11 +1039,143 @@ final class HistoryCloud {
             }
         }
     }
+
+    func flushWorkMeta() {
+        guard enabled, trusted, owner > 0, workMetaTask == nil, !workMetaQueue.isEmpty else { return }
+        let uid = owner
+        let session = generation
+        workMetaTask = Task {
+            defer {
+                if generation == session { workMetaTask = nil }
+            }
+            while !Task.isCancelled, generation == session, enabled, trusted, owner == uid {
+                let cutoff = Date().addingTimeInterval(-14 * 86_400)
+                let beforeCount = workMetaQueue.count
+                workMetaQueue.removeAll { $0.createdAt < cutoff }
+                if workMetaQueue.count != beforeCount { persist() }
+                guard var next = workMetaQueue.first else { return }
+
+                guard let data = next.payload.data(using: .utf8),
+                      let payloadObject = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                    workMetaQueue.removeFirst()
+                    recordDeadLetter(
+                        viewerUid: uid,
+                        operationId: next.operationId,
+                        op: "upsert",
+                        targetType: next.targetType,
+                        targetId: next.targetId,
+                        viewedAt: next.viewedAt,
+                        stage: "work_meta_prepare",
+                        error: "invalid_payload"
+                    )
+                    persist()
+                    continue
+                }
+
+                let targetIdStr = String(next.targetId)
+                if !next.needsSubmit {
+                    let hint = HistoryWorkMetadata.hint(targetType: next.targetType, work: payloadObject)
+                    do {
+                        let checked = try await api.checkWorkMeta(
+                            owner: uid,
+                            targetType: next.targetType,
+                            targetId: targetIdStr,
+                            hint: hint
+                        )
+                        guard generation == session, !Task.isCancelled,
+                              workMetaQueue.first?.operationId == next.operationId else { return }
+                        guard checked.ok == true, let needMeta = checked.needMeta else {
+                            try? await Task.sleep(for: .seconds(30))
+                            continue
+                        }
+                        if !needMeta {
+                            workMetaQueue.removeFirst()
+                            persist()
+                            continue
+                        }
+                        next.needsSubmit = true
+                        workMetaQueue[0] = next
+                        persist()
+                    } catch {
+                        guard generation == session, !isCancellation(error) else { return }
+                        if let delay = handleWorkMetaError(error, task: next, stage: "work_meta_check", owner: uid) {
+                            try? await Task.sleep(for: .seconds(delay))
+                        }
+                        continue
+                    }
+                }
+
+                do {
+                    let submitted = try await api.submitWorkMeta(
+                        owner: uid,
+                        targetType: next.targetType,
+                        targetId: targetIdStr,
+                        payload: payloadObject
+                    )
+                    guard generation == session, !Task.isCancelled,
+                          workMetaQueue.first?.operationId == next.operationId else { return }
+                    guard submitted.ok == true else {
+                        try? await Task.sleep(for: .seconds(30))
+                        continue
+                    }
+                    workMetaQueue.removeFirst()
+                    persist()
+                } catch {
+                    guard generation == session, !isCancellation(error) else { return }
+                    if let delay = handleWorkMetaError(error, task: next, stage: "work_meta_submit", owner: uid) {
+                        try? await Task.sleep(for: .seconds(delay))
+                    }
+                }
+            }
+        }
+    }
+
+    private func handleWorkMetaError(
+        _ error: Error,
+        task: HistoryWorkMetaTask,
+        stage: String,
+        owner uid: Int64
+    ) -> Int? {
+        if let failure = error as? HistoryCloudFailure {
+            if HistoryCloudFailure.requiresAuthorization(failure) {
+                handleReadFailure(failure, owner: uid)
+                return nil
+            }
+            if failure.status == 400 || failure.status == 413 {
+                workMetaQueue.removeAll { $0.operationId == task.operationId }
+                if Self.workMetaQuarantineErrors.contains(failure.code) {
+                    recordDeadLetter(
+                        viewerUid: uid,
+                        operationId: task.operationId,
+                        op: "upsert",
+                        targetType: task.targetType,
+                        targetId: task.targetId,
+                        viewedAt: task.viewedAt,
+                        stage: stage,
+                        error: failure.code
+                    )
+                }
+                persist()
+                return nil
+            }
+            if Self.workMetaUnsupportedCodes.contains(failure.status) {
+                markWorkMetaUnsupported()
+                workMetaQueue.removeAll()
+                persist()
+                return nil
+            }
+            return failure.retryAfterSeconds ?? 30
+        }
+        return 30
+    }
 }
 
 struct HistoryDeviceAccessView: View {
+    var openEmailRecovery: Bool = false
+
     @State private var cloud = HistoryCloud.shared
     @State private var mode = EntryMode.pair
+    @State private var appliedInitialEmailMode = false
     @State private var code = ""
     @State private var generated: String?
     @State private var pairExpires: Date?
@@ -735,7 +1240,19 @@ struct HistoryDeviceAccessView: View {
         }
         .navigationTitle(copy.text("history_device_access"))
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: owner) { await cloud.prepare(owner) }
+        .task(id: owner) {
+            await cloud.prepare(owner)
+            if openEmailRecovery && !appliedInitialEmailMode && emailAvailable {
+                appliedInitialEmailMode = true
+                mode = .email
+            }
+        }
+        .onChange(of: emailAvailable) { _, available in
+            if openEmailRecovery && !appliedInitialEmailMode && available {
+                appliedInitialEmailMode = true
+                mode = .email
+            }
+        }
         .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {}
         .alert(copy.text("cloud_history_consent_title"), isPresented: $showConsent) {
             Button(l10n.t(.actionCancel), role: .cancel) {}

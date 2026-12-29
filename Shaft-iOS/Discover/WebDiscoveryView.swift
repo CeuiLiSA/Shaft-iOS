@@ -43,18 +43,19 @@ enum WebDiscoverySession {
 
     @MainActor
     static func cookieHeader() async -> String? {
-        await PixivWebCookieBridge.header(for: pixivURL)
+        let uid = KeychainTokenStore.shared.load()?.user?.id ?? 0
+        if uid > 0 {
+            return await PixivWebSessionManager.shared.activeCookie(for: uid)
+        }
+        return await PixivWebCookieBridge.header(for: pixivURL)
     }
 
     static func matchesAccount(cookie: String?, appUid: Int64) -> Bool {
-        guard appUid > 0, let cookie else { return false }
-        let session = cookie.split(separator: ";")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { $0.hasPrefix("PHPSESSID=") }?
-            .dropFirst("PHPSESSID=".count)
-        guard let session, let underscore = session.firstIndex(of: "_"),
-              let webUid = Int64(session[session.startIndex..<underscore]) else { return false }
-        return webUid == appUid
+        PixivWebSessionUtils.matchesAccount(cookie: cookie, appUid: appUid)
+    }
+
+    static func isSameSession(_ first: String?, _ second: String?) -> Bool {
+        PixivWebSessionUtils.isSameSession(first, second)
     }
 
     @MainActor
@@ -63,10 +64,10 @@ enum WebDiscoverySession {
         return matchesAccount(cookie: await cookieHeader(), appUid: uid)
     }
 
-    /// Has any web cookie at all — then re-login must open the real login form.
+    /// Has a logged-in web cookie (`PHPSESSID=<uid>_<hash>`).
     @MainActor
     static func hasWebCookie() async -> Bool {
-        (await cookieHeader())?.contains("PHPSESSID=") == true
+        PixivWebSessionUtils.isLoggedInWebCookie(await cookieHeader())
     }
 }
 
@@ -439,14 +440,7 @@ struct WebDiscoveryView: View {
     }
 
     private func openWebLogin() {
-        Task {
-            // With a stored cookie the web home would just show content; a
-            // re-login must open the real login form.
-            let url = await WebDiscoverySession.hasWebCookie()
-                ? URL(string: "https://accounts.pixiv.net/login")!
-                : URL(string: "https://www.pixiv.net/")!
-            webLogin = WebLoginTarget(url: url)
-        }
+        webLogin = WebLoginTarget(url: PixivWebURLs.loginURL)
     }
 
     /// `discovery_modes`: scrollable start-aligned tabs (min 96pt) in an 8pt-inset

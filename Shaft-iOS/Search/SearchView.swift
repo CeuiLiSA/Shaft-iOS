@@ -913,9 +913,19 @@ final class SearchResultsViewModel {
     @ObservationIgnored private let api: PixivAPI
     @ObservationIgnored private let requests: SearchRequestCoordinator
 
-    init(word: String) {
+    init(
+        word: String,
+        initialSearchTarget: SearchTarget? = nil,
+        initialContentType: IllustContentType? = nil
+    ) {
         self.word = word
-        let illustDefault = SearchFilter.makeDefault()
+        var illustDefault = SearchFilter.makeDefault()
+        if let initialSearchTarget, SearchTarget.forIllust.contains(initialSearchTarget) {
+            illustDefault.target = initialSearchTarget
+        }
+        if let initialContentType {
+            illustDefault.contentType = initialContentType
+        }
         let novelDefault = SearchFilter.makeDefault(forNovel: true)
         self.illustFilter = illustDefault
         self.novelFilter = novelDefault
@@ -1263,9 +1273,20 @@ struct SearchResultsView: View {
     private var searchTerms: [String] { SearchTerms.split(word) }
     private var pinnedMatch: PinnedTag? { pinnedStore.pinnedTag(matching: searchTerms) }
 
-    init(word: String, initialSection: String = "illust") {
+    init(
+        word: String,
+        initialSection: String = "illust",
+        initialSearchTarget: SearchTarget? = nil,
+        initialContentType: IllustContentType? = nil
+    ) {
         self.word = word
-        _vm = State(wrappedValue: SearchResultsViewModel(word: word))
+        _vm = State(
+            wrappedValue: SearchResultsViewModel(
+                word: word,
+                initialSearchTarget: initialSearchTarget,
+                initialContentType: initialContentType
+            )
+        )
         switch initialSection {
         case "novel": _section = State(wrappedValue: .novel)
         case "user":  _section = State(wrappedValue: .user)
@@ -1629,46 +1650,6 @@ private struct SearchNovelList: View {
         }
         .cardMenuHost()
     }
-}
-
-struct PixivWebLoginSheet: View {
-    /// Page to open — the pixiv home by default; the login form when an old
-    /// (possibly stale) cookie would otherwise just show the logged-in home.
-    var url = URL(string: "https://www.pixiv.net/")!
-    var title: String?
-    @Environment(\.dismiss) private var dismiss
-    @Environment(OnboardingStore.self) private var l10n
-
-    var body: some View {
-        NavigationStack {
-            PixivWebLoginView(url: url)
-                .navigationTitle(title ?? l10n.t(.filterWebLogin))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(l10n.t(.actionDone)) { dismiss() }
-                    }
-                }
-        }
-    }
-}
-
-private struct PixivWebLoginView: UIViewRepresentable {
-    let url: URL
-
-    func makeUIView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .default()
-        let view = WKWebView(frame: .zero, configuration: configuration)
-        if #available(iOS 26, *) {
-            view.scrollView.topEdgeEffect.style = .soft
-        }
-        view.allowsBackForwardNavigationGestures = true
-        view.load(URLRequest(url: url))
-        return view
-    }
-
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
 
 struct UserPreviewList: View {

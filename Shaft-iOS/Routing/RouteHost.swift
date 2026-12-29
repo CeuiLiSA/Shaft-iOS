@@ -59,8 +59,13 @@ struct RouteHost: ViewModifier {
                 RankingDetailView(initialMode: mode, kind: kind)
             case .search:
                 SearchView()
-            case .searchResults(let word, let section):
-                SearchResultsView(word: word, initialSection: section)
+            case .searchResults(let word, let section, let searchTargetRaw, let contentTypeRaw):
+                SearchResultsView(
+                    word: word,
+                    initialSection: section,
+                    initialSearchTarget: searchTargetRaw.flatMap(SearchTarget.init(rawValue:)),
+                    initialContentType: contentTypeRaw.flatMap(IllustContentType.init(rawValue:))
+                )
             case .tagResults(let tag):
                 SearchResultsView(word: tag)
             case .relatedIllusts(let id):
@@ -176,6 +181,8 @@ struct RouteHost: ViewModifier {
                 HistoryView()
             case .historyDeviceAccess:
                 HistoryDeviceAccessView()
+            case .historyEmailRecovery:
+                HistoryDeviceAccessView(openEmailRecovery: true)
             case .downloads:
                 DownloadManagerView()
             case .localManga:

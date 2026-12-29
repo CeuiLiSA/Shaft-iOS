@@ -461,13 +461,46 @@ struct ArtworkSnapshotDetail: View {
             if let comments = snapshot.comments {
                 Divider()
                 Text(l10n.t(.snapshotCommentsTitle)).font(.montserratBold(18))
-                if comments.threads.isEmpty { Text(l10n.t(.commentsEmpty)).foregroundStyle(Theme.v3Text2) }
+                if snapshot.artwork.isCommentsDisabled {
+                    HStack(spacing: 8) {
+                        Image(systemName: "bubble.left.and.exclamationmark.bubble.right")
+                            .font(.system(size: 15))
+                            .foregroundStyle(Theme.v3Text2)
+                        Text(Module7Copy(tag: l10n.activeTag)("comments_disabled_by_author"))
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.v3Text2)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .padding(.horizontal, 14)
+                    .background(Theme.v3CardFill, in: .rect(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.v3CardHairline, lineWidth: 1))
+                }
+                if comments.threads.isEmpty && !snapshot.artwork.isCommentsDisabled {
+                    Text(l10n.t(.commentsEmpty)).foregroundStyle(Theme.v3Text2)
+                }
                 ForEach(comments.threads) { thread in
                     comment(thread.comment, assets: snapshot.assets)
                     ForEach(thread.replies) { reply in
                         comment(reply, assets: snapshot.assets).padding(.leading, 26)
                     }
                 }
+            } else if snapshot.artwork.isCommentsDisabled {
+                Divider()
+                Text(l10n.t(.snapshotCommentsTitle)).font(.montserratBold(18))
+                HStack(spacing: 8) {
+                    Image(systemName: "bubble.left.and.exclamationmark.bubble.right")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.v3Text2)
+                    Text(Module7Copy(tag: l10n.activeTag)("comments_disabled_by_author"))
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.v3Text2)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .padding(.horizontal, 14)
+                .background(Theme.v3CardFill, in: .rect(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.v3CardHairline, lineWidth: 1))
             }
         }
         .foregroundStyle(Theme.v3Text1)

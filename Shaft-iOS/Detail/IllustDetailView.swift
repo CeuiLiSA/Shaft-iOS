@@ -29,6 +29,10 @@ final class IllustDetailViewModel {
         guard let user = illust?.user else { return false }
         return interactions.isFollowed(user)
     }
+    /// Author disabled comments (`comment_access_control == 1`, `22e168788`).
+    var isCommentsDisabled: Bool {
+        interactions.isIllustCommentsDisabled(id: illustId, fallback: illust?.commentAccessControl)
+    }
 
     // Lazy section state. Comments / author works / related each fire their
     // request only when that section first scrolls into view (parity with V3
@@ -133,13 +137,24 @@ final class IllustDetailViewModel {
     /// permanent 404 for app-api-blocked works (#592).
     func loadCommentsIfNeeded() async {
         guard !commentsTriggered else { return }
+        if isCommentsDisabled {
+            commentsTriggered = true
+            commentsLoaded = true
+            return
+        }
         commentsTriggered = true
         do {
             let resp = try await api.illustComments(illustId)
+            interactions.updateIllustCommentAccessControl(id: illustId, control: resp.commentAccessControl)
             // Locally-posted comments stay in front, de-duped by id — upstream
             // `ArtworkCommentsItem.withComments`.
-            let known = Set(comments.map(\.id))
-            comments += resp.comments.filter { !known.contains($0.id) }
+            let visible = resp.visibleComments()
+            if resp.isCommentsDisabled {
+                comments = visible
+            } else {
+                let known = Set(comments.map(\.id))
+                comments += visible.filter { !known.contains($0.id) }
+            }
             totalComments = resp.totalComments
             commentsFailedMessage = nil
         } catch {
@@ -151,6 +166,7 @@ final class IllustDetailViewModel {
     /// Post a top-level comment from the detail page's inline composer, then
     /// splice the server's echo (or a local stand-in) into the preview.
     func postComment(_ text: String) async -> Bool {
+        guard !isCommentsDisabled else { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
         guard (try? await api.postIllustComment(illustId, comment: trimmed)) != nil else { return false }
@@ -158,7 +174,8 @@ final class IllustDetailViewModel {
         // the shared client models it as `EmptyResponse`; re-reading page 1 is
         // both cheap and authoritative.
         if let resp = try? await api.illustComments(illustId) {
-            comments = resp.comments
+            interactions.updateIllustCommentAccessControl(id: illustId, control: resp.commentAccessControl)
+            comments = resp.visibleComments()
             totalComments = resp.totalComments
             commentsLoaded = true
         }
@@ -238,6 +255,8 @@ struct IllustDetailView: View {
     @State private var createSnapshot = false
     @State private var showMuteSettings = false
     @State private var showComposer = false
+    @State private var showTitleSearch = false
+    @State private var pendingReaderRoute: AppRoute?
     @State private var translateText: String?
     @State private var showTranslate = false
     @State private var shareItem: ShareTarget?
@@ -269,6 +288,7 @@ struct IllustDetailView: View {
     @Namespace private var viewerZoom
     @Environment(OnboardingStore.self) private var l10n
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.pushRoute) private var pushRoute
 
     init(illustId: Int64) {
         self.illustId = illustId
@@ -631,9 +651,30 @@ struct IllustDetailView: View {
         .navigationDestination(item: $filterTarget) { target in
             ImageFilterView(illust: target.illust, page: target.page)
         }
-        .fullScreenCover(isPresented: $showComicReader) {
+        .fullScreenCover(isPresented: $showComicReader, onDismiss: {
+            if let route = pendingReaderRoute {
+                pendingReaderRoute = nil
+                pushRoute(route)
+            }
+        }) {
             if let illust = vm.illust {
-                ComicReaderView(illust: illust)
+                ComicReaderView(illust: illust) { route in
+                    pendingReaderRoute = route
+                }
+            }
+        }
+        .artworkTitleSearchDialog(
+            illust: vm.illust,
+            isPresented: $showTitleSearch,
+            includeSeriesShortcut: false,
+            copy: Module7Copy(tag: l10n.activeTag),
+            cancelLabel: l10n.t(.actionCancel)
+        ) { action in
+            switch action {
+            case .copyTitle(let text):
+                UIPasteboard.general.string = text
+            case .searchByTitle, .openSeries:
+                if let route = action.route() { pushRoute(route) }
             }
         }
         .sheet(isPresented: $showBookmarkSheet) {
@@ -815,6 +856,13 @@ struct IllustDetailView: View {
             // `ArtworkHeroItem.showTranslate`: the stand-in translate button only
             // appears when the work has no caption block of its own.
             showTranslate: vm.captionPlain.isEmpty,
+            onSearchTitle: {
+                guard TitleSearchQueryResolver.resolve(illust.title) != nil else { return }
+                if AppSettingsStore.shared.hapticControlsEnable {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                }
+                showTitleSearch = true
+            },
             onTranslate: { translate(title: illust.title, caption: nil) }
         )
 
@@ -846,7 +894,10 @@ struct IllustDetailView: View {
             vm: vm,
             illustId: illustId,
             illustAuthorId: illust.user?.id ?? 0,
-            onCompose: { showComposer = true },
+            onCompose: {
+                guard !vm.isCommentsDisabled else { return }
+                showComposer = true
+            },
             onTranslate: { text in translateText = text; showTranslate = true }
         )
         .id(Self.commentsSectionID)
@@ -1138,8 +1189,13 @@ private struct FloatingCollapsePill: View {
 private struct V3HeroSection: View {
     let illust: Illust
     let showTranslate: Bool
+    var onSearchTitle: () -> Void
     var onTranslate: () -> Void
     @Environment(OnboardingStore.self) private var l10n
+
+    private var canSearchTitle: Bool {
+        TitleSearchQueryResolver.resolve(illust.title) != nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -1150,6 +1206,10 @@ private struct V3HeroSection: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .lineSpacing(23 * 0.2)    // lineSpacingMultiplier 1.2
                 .textSelection(.enabled)
+                .contentShape(.rect)
+                .onTapGesture {
+                    if canSearchTitle { onSearchTitle() }
+                }
 
             HStack(spacing: 0) {
                 HStack(spacing: 0) {
@@ -1174,6 +1234,19 @@ private struct V3HeroSection: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
+                if canSearchTitle {
+                    Button(action: onSearchTitle) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(Theme.v3Text2)
+                            .frame(width: 28, height: 28)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.leading, 8)
+                    .accessibilityLabel(Module7Copy(tag: l10n.activeTag)("v3_search_title"))
+                }
+
                 if showTranslate {
                     Button(action: onTranslate) {
                         Image(systemName: "translate")
@@ -1182,6 +1255,7 @@ private struct V3HeroSection: View {
                             .frame(width: 25, height: 25)
                     }
                     .buttonStyle(.plain)
+                    .padding(.leading, 8)
                     .accessibilityLabel(l10n.t(.artworkV3Translate))
                 }
             }
@@ -1684,55 +1758,78 @@ private struct V3CommentsSection: View {
     @Environment(OnboardingStore.self) private var l10n
 
     var body: some View {
+        let comments = CommentSpamFilter.visible(vm.comments)
+        let disabled = vm.isCommentsDisabled
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 V3Label(l10n.t(.commentsTitle))
                 Spacer(minLength: 0)
-                // `comments_more` sits on the right unconditionally — the full
-                // list stays reachable even from the empty state.
-                NavigationLink(value: AppRoute.comments(target: .illust(illustId, authorID: illustAuthorId))) {
-                    Text(l10n.t(.detailSeeMore))
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.v3TextAccent)
+                if !disabled || !comments.isEmpty {
+                    NavigationLink(value: AppRoute.comments(target: .illust(illustId, authorID: illustAuthorId))) {
+                        Text(l10n.t(.detailSeeMore))
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.v3TextAccent)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 14)
 
-            // `add_comment_entry`: a fake input capsule on the settings-card
-            // fill (r=22 + 1dp hairline), avatar 32dp, hint 14sp.
-            Button(action: onCompose) {
-                HStack(spacing: 10) {
-                    // `add_comment_avatar` — the signed-in user's icon.
-                    MyAvatarView(userId: KeychainTokenStore.shared.load()?.user?.id, size: 32)
-                    Text(l10n.t(.artworkV3AddCommentHint))
-                        .font(.system(size: 14))
-                        .foregroundStyle(Theme.v3Text3)
-                    Spacer(minLength: 0)
+            if disabled {
+                // Static read-only banner (`section_v3_comments.xml` `comments_disabled_banner`, `22e168788`).
+                HStack(spacing: 8) {
+                    Image(systemName: "bubble.left.and.exclamationmark.bubble.right")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.v3Text2)
+                        .accessibilityHidden(true)
+                    Text(Module7Copy(tag: l10n.activeTag)("comments_disabled_by_author"))
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.v3Text2)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 11)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 15)
                 .background(Theme.v3CardFill, in: .rect(cornerRadius: 22))
                 .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.v3CardHairline, lineWidth: 1))
+                .padding(.horizontal, 12)
+                .padding(.bottom, 14)
+            } else {
+                // `add_comment_entry`: a fake input capsule on the settings-card
+                // fill (r=22 + 1dp hairline), avatar 32dp, hint 14sp.
+                Button(action: onCompose) {
+                    HStack(spacing: 10) {
+                        // `add_comment_avatar` — the signed-in user's icon.
+                        MyAvatarView(userId: KeychainTokenStore.shared.load()?.user?.id, size: 32)
+                        Text(l10n.t(.artworkV3AddCommentHint))
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.v3Text3)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .background(Theme.v3CardFill, in: .rect(cornerRadius: 22))
+                    .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.v3CardHairline, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 14)
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 12)
-            .padding(.bottom, 14)
 
-            let comments = CommentSpamFilter.visible(vm.comments)
-            if !vm.commentsLoaded {
+            if !vm.commentsLoaded && !disabled {
                 V3CommentSkeletons(style: .preview, count: 3)
             } else if comments.isEmpty {
-                // One label carries both states: "还没有评论" on a successful
-                // empty read, the server message on a conclusive failure (#592).
-                Text(vm.commentsFailedMessage ?? l10n.t(.artworkV3NoCommentsYet))
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.v3Text3)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 48)
-                    .frame(maxWidth: .infinity, minHeight: 160)
+                if !disabled {
+                    // One label carries both states: "还没有评论" on a successful
+                    // empty read, the server message on a conclusive failure (#592).
+                    Text(vm.commentsFailedMessage ?? l10n.t(.artworkV3NoCommentsYet))
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.v3Text3)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 48)
+                        .frame(maxWidth: .infinity, minHeight: 160)
+                }
             } else {
                 V3CommentPreviewRows(
                     comments: comments.prefix(3), authorID: illustAuthorId, onTranslate: onTranslate
@@ -2343,15 +2440,17 @@ private struct BottomActionBar: View {
     // MARK: Jump to comments (#970)
 
     private var commentButton: some View {
-        Button(action: onJumpToComments) {
-            Image(systemName: "bubble.left.fill")
-                .font(.system(size: 24))
+        let disabled = vm.isCommentsDisabled
+        return Button(action: onJumpToComments) {
+            Image(systemName: disabled ? "bubble.left.and.exclamationmark.bubble.right" : "bubble.left.fill")
+                .font(.system(size: disabled ? 20 : 24))
                 .foregroundStyle(Theme.v3FloatingPillContent)
+                .opacity(disabled ? 0.55 : 1.0)
                 .frame(width: 60, height: 40)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(l10n.t(.artworkV3JumpToComments))
+        .accessibilityLabel(disabled ? Module7Copy(tag: l10n.activeTag)("comments_disabled_by_author") : l10n.t(.artworkV3JumpToComments))
     }
 }
 

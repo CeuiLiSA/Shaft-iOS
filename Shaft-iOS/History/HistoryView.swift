@@ -1,6 +1,89 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Preserves in-viewport row ordering when a user revisits an already-displayed
+/// history entry so returning from detail updates the timestamp in place instead
+/// of jumping the card to the top (`fe33da873`, `2cb562212`).
+struct HistoryViewportOrder {
+    private var sortKeys: [String: Date] = [:]
+
+    mutating func reset() {
+        sortKeys.removeAll()
+    }
+
+    /// Freezes initial sort timestamps for items currently visible in the viewport,
+    /// while preserving existing sort keys for revisited items.
+    mutating func ordered(_ entries: [HistoryStore.Entry]) -> [HistoryStore.Entry] {
+        for entry in entries where sortKeys[entry.compositeID] == nil {
+            sortKeys[entry.compositeID] = entry.viewedAt
+        }
+        return entries.sorted { lhs, rhs in
+            let lTime = sortKeys[lhs.compositeID] ?? lhs.viewedAt
+            let rTime = sortKeys[rhs.compositeID] ?? rhs.viewedAt
+            if lTime != rTime { return lTime > rTime }
+            if lhs.kind.rawValue != rhs.kind.rawValue { return lhs.kind.rawValue < rhs.kind.rawValue }
+            return lhs.id > rhs.id
+        }
+    }
+
+    func contains(_ compositeID: String) -> Bool {
+        sortKeys[compositeID] != nil
+    }
+}
+
+/// Non-observable reference box for per-section pinned sort orders so freezing
+/// newly loaded pages during list evaluation never triggers SwiftUI state-write
+/// reentrancy while still persisting across subsequent revisits.
+@MainActor
+final class HistoryViewportOrderCache {
+    private var orders: [HistoryView.Section: HistoryViewportOrder] = [:]
+
+    func ordered(_ entries: [HistoryStore.Entry], for section: HistoryView.Section) -> [HistoryStore.Entry] {
+        var order = orders[section] ?? HistoryViewportOrder()
+        let result = order.ordered(entries)
+        orders[section] = order
+        return result
+    }
+
+    func contains(_ compositeID: String, in section: HistoryView.Section) -> Bool {
+        orders[section]?.contains(compositeID) == true
+    }
+
+    func reset(section: HistoryView.Section) {
+        orders[section] = HistoryViewportOrder()
+    }
+
+    func resetAll() {
+        orders.removeAll()
+    }
+}
+
+enum HistoryNoticeReason: Equatable {
+    case service
+    case permission
+
+    var noticeKey: String {
+        switch self {
+        case .service: return "history_cloud_retry"
+        case .permission: return "history_cloud_permission_required"
+        }
+    }
+
+    var detailKey: String {
+        switch self {
+        case .service: return "history_cloud_retry_details"
+        case .permission: return "history_cloud_permission_details"
+        }
+    }
+
+    var actionKey: String {
+        switch self {
+        case .service: return "history_cloud_retry_action"
+        case .permission: return "history_device_access"
+        }
+    }
+}
+
 /// Local view-history list with All/Illusts/Novels/Users tabs, mirroring
 /// FragmentHistoryV3 from Pixiv-Shaft.
 struct HistoryView: View {
@@ -22,9 +105,21 @@ struct HistoryView: View {
     @State private var showImporter = false
     @State private var exportDoc: HistoryBackupDocument?
     @State private var alertMessage: String?
+    @State private var viewportOrderCache = HistoryViewportOrderCache()
+    @State private var dismissedNoticeReason: HistoryNoticeReason?
+    @State private var explainingNotice: HistoryNoticeReason?
     @Environment(OnboardingStore.self) private var l10n
+    @Environment(\.pushRoute) private var pushRoute
 
     private var copy: PlazaCopy { .init(tag: l10n.activeTag) }
+    private var m7Copy: Module7Copy { .init(tag: l10n.activeTag) }
+
+    private var activeNoticeReason: HistoryNoticeReason? {
+        guard !onlyDevice, store.owner > 0 else { return nil }
+        if cloud.enabled && !cloud.trusted { return .permission }
+        if cloudError || cloud.issue != nil { return .service }
+        return nil
+    }
     private struct Request: Equatable {
         let owner: Int64
         let section: Section
@@ -81,9 +176,72 @@ struct HistoryView: View {
             cloudRequest += 1
             cloudLoading = false
             cloudItems = []; cloudNext = nil; cloudError = false
+            viewportOrderCache.reset(section: section)
+            dismissedNoticeReason = nil
             await loadCloud(reset: true)
         }
+        .onChange(of: store.changeSeq) { _, _ in
+            guard let change = store.lastChange, change.uid == store.owner else { return }
+            if let visitedID = change.visitCompositeID {
+                // Revisit an already-shown card → keep its pinned order in-place.
+                // Brand-new visit not in current viewport → allow fresh top ordering.
+                for sec in Section.allCases where !viewportOrderCache.contains(visitedID, in: sec) {
+                    viewportOrderCache.reset(section: sec)
+                }
+            } else {
+                // Structural change (delete / clear / import): re-sort cleanly.
+                viewportOrderCache.resetAll()
+            }
+        }
         .task(id: store.owner) { await cloud.prepare(store.owner) }
+        .overlay(alignment: .bottom) {
+            if let reason = activeNoticeReason, dismissedNoticeReason != reason {
+                HistoryUnavailableBarView(
+                    reason: reason,
+                    copy: m7Copy,
+                    onExplain: { explainingNotice = reason },
+                    onDismiss: { dismissedNoticeReason = reason }
+                )
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: activeNoticeReason)
+        .animation(.easeInOut(duration: 0.2), value: dismissedNoticeReason)
+        .confirmationDialog(
+            m7Copy("history_cloud_what_happened"),
+            isPresented: Binding(
+                get: { explainingNotice != nil },
+                set: { if !$0 { explainingNotice = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: explainingNotice
+        ) { reason in
+            Button(m7Copy(reason.actionKey)) {
+                explainingNotice = nil
+                dismissedNoticeReason = reason
+                switch reason {
+                case .service:
+                    if cloud.hasPendingOperations {
+                        cloud.flush()
+                    }
+                    Task { await loadCloud(reset: true) }
+                case .permission:
+                    pushRoute(.historyDeviceAccess)
+                }
+            }
+            Button(m7Copy("history_device_restore_by_email")) {
+                explainingNotice = nil
+                dismissedNoticeReason = reason
+                pushRoute(.historyEmailRecovery)
+            }
+            Button(m7Copy("history_device_close"), role: .cancel) {
+                explainingNotice = nil
+            }
+        } message: { reason in
+            Text(m7Copy(reason.detailKey))
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -193,20 +351,10 @@ struct HistoryView: View {
                 }
             }
         }
-        let entries = merged.values.sorted { $0.viewedAt > $1.viewedAt }
+        let unordered = Array(merged.values)
+        let entries = orderedEntries(unordered, for: section)
         return List {
             if importing { ProgressView() }
-            if cloud.enabled && !cloud.trusted && !onlyDevice {
-                NavigationLink(copy.text("history_cloud_permission_required"), value: AppRoute.historyDeviceAccess)
-            } else if cloudError && !onlyDevice {
-                InlineError(message: copy.text("history_cloud_retry")) { Task { await loadCloud(reset: true) } }
-            } else if cloud.issue != nil && !onlyDevice {
-                if cloud.hasPendingOperations {
-                    InlineError(message: copy.text("history_cloud_retry")) { cloud.flush() }
-                } else {
-                    NavigationLink(copy.text("history_cloud_retry"), value: AppRoute.historyDeviceAccess)
-                }
-            }
             if entries.isEmpty && !cloudLoading && !importing {
                 ContentUnavailableView(l10n.t(.nothingHere), systemImage: "clock.arrow.circlepath")
             }
@@ -240,7 +388,17 @@ struct HistoryView: View {
             }
         }
         .listStyle(.plain)
-        .refreshable { if section == self.section { await loadCloud(reset: true) } }
+        .refreshable {
+            if section == self.section {
+                viewportOrderCache.reset(section: section)
+                dismissedNoticeReason = nil
+                await loadCloud(reset: true)
+            }
+        }
+    }
+
+    private func orderedEntries(_ entries: [HistoryStore.Entry], for section: Section) -> [HistoryStore.Entry] {
+        viewportOrderCache.ordered(entries, for: section)
     }
 
     private func filtered(for section: Section) -> [HistoryStore.Entry] {
@@ -322,6 +480,66 @@ private struct HistoryRow: View {
             Spacer()
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// Floating notice bar mirroring Android `HistoryUnavailableBar` (`0501d8f16`),
+/// styled with iOS 26 Liquid Glass where available.
+struct HistoryUnavailableBarView: View {
+    let reason: HistoryNoticeReason
+    let copy: Module7Copy
+    let onExplain: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(copy(reason.noticeKey))
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(Theme.v3Text1)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button(action: onExplain) {
+                Text(copy("history_cloud_what_happened"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.v3TextAccent)
+                    .padding(.horizontal, 6)
+                    .frame(minHeight: 36)
+            }
+            .buttonStyle(.plain)
+
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.v3Text2)
+                    .frame(width: 34, height: 34)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(copy("history_device_close"))
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .padding(.vertical, 8)
+        .modifier(HistoryUnavailableSurfaceModifier())
+    }
+}
+
+private struct HistoryUnavailableSurfaceModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content
+                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+        } else {
+            content
+                .background(Theme.v3CardFill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(Theme.v3CardHairline, lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+        }
     }
 }
 

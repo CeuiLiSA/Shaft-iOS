@@ -99,6 +99,13 @@ struct DownloadItem: Identifiable, Codable, Hashable, Sendable {
     var id: Int64 { info.id }
 }
 
+/// Local downloaded status badge for artwork cards (`930cb5f2e`, `DownloadBadgeState` parity).
+enum DownloadBadgeState: Equatable, Sendable {
+    case none
+    case partial
+    case full
+}
+
 /// A finished download, shown in the Done tab and persisted as history. Deleting
 /// it only forgets the record — the file stays in Photos (we never touch the
 /// user's library after writing).
@@ -217,8 +224,14 @@ enum StorageSpaceGuard {
 final class DownloadManager {
     static let shared = DownloadManager()
 
-    private(set) var queue: [DownloadItem] = []
-    private(set) var done: [DoneRecord] = []
+    private(set) var queue: [DownloadItem] = [] {
+        didSet { rebuildQueuePagesIndex() }
+    }
+    private(set) var done: [DoneRecord] = [] {
+        didSet { rebuildDonePagesIndex() }
+    }
+    @ObservationIgnored private var donePageCountById: [Int64: Int] = [:]
+    @ObservationIgnored private var queuePagesDoneById: [Int64: Int] = [:]
     var isPaused = false {
         didSet {
             guard !isLoading else { return }
@@ -466,10 +479,47 @@ final class DownloadManager {
         appendDone(info: info)
     }
 
+    /// Computes the local download badge state for `illust` in O(1) from
+    /// indexed `done` and `queue` progress (`930cb5f2e`).
+    func downloadBadgeState(for illust: Illust) -> DownloadBadgeState {
+        // Touch observable arrays so SwiftUI views track changes without scanning.
+        _ = done.count
+        _ = queue.count
+        let totalPages = illust.type == "ugoira" ? 1 : max(illust.pageCount ?? 1, 1)
+        if let donePages = donePageCountById[illust.id] {
+            return donePages >= totalPages ? .full : .partial
+        }
+        if let activePages = queuePagesDoneById[illust.id], activePages > 0 {
+            return activePages >= totalPages ? .full : .partial
+        }
+        return .none
+    }
+
+    private func rebuildDonePagesIndex() {
+        var map: [Int64: Int] = [:]
+        map.reserveCapacity(done.count)
+        for record in done {
+            map[record.id] = max(map[record.id] ?? 0, record.pageCount)
+        }
+        donePageCountById = map
+    }
+
+    private func rebuildQueuePagesIndex() {
+        var map: [Int64: Int] = [:]
+        map.reserveCapacity(queue.count)
+        for item in queue where item.pagesDone > 0 {
+            map[item.id] = max(map[item.id] ?? 0, item.pagesDone)
+        }
+        queuePagesDoneById = map
+    }
+
     // MARK: Drain loop
 
     private func pump() {
-        let limit = max(1, min(AppSettingsStore.shared.maxConcurrentDownloads, 5))
+        let limit = DownloadConcurrencyPolicy.effectiveConcurrency(
+            configured: AppSettingsStore.shared.maxConcurrentDownloads,
+            currentTier: RankEntitlements.shared.effectiveTier()
+        )
         while runningTasks.count < limit,
               let next = queue.first(where: { $0.status == .pending && runningTasks[$0.id] == nil && mayStart($0.id) }) {
             start(next.id)

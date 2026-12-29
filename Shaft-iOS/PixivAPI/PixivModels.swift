@@ -1,5 +1,14 @@
 import Foundation
 
+/// Pixiv `comment_access_control` constants and official notice user ID (`22e168788`).
+enum PixivCommentAccessControl {
+    static let enabled = 0
+    static let disabled = 1
+    /// `pixiv事務局` — server inserts a Japanese compatibility placeholder comment
+    /// from this UID when `comment_access_control == 1`.
+    static let officialUserID: Int64 = 11
+}
+
 struct EmptyResponse: Codable, Sendable {
     init() {}
     init(from decoder: Decoder) throws {} // tolerate empty / unknown JSON
@@ -145,6 +154,12 @@ struct Illust: Codable, Hashable, Sendable, Identifiable {
     var sanityLevel: Int? = nil
     var restrict: Int? = nil
     var isMypixivOnly: Bool? = nil
+    /// Detail endpoint returns 0 = enabled, 1 = author disabled comments; list endpoints omit it (`nil`).
+    var commentAccessControl: Int? = nil
+
+    var isCommentsDisabled: Bool {
+        commentAccessControl == PixivCommentAccessControl.disabled
+    }
 
     /// Non-persisted decoration (NOT in the pixiv payload / not Codable): the
     /// shaft-api-v2 trending score / bookmark count, rendered as a "▲ N" pill on
@@ -171,6 +186,7 @@ struct Illust: Codable, Hashable, Sendable, Identifiable {
         case visible
         case isMuted = "is_muted"
         case sanityLevel = "sanity_level"
+        case commentAccessControl = "comment_access_control"
     }
 }
 
@@ -356,6 +372,12 @@ struct CommentItem: Codable, Hashable, Sendable, Identifiable {
         let user: PixivUser?
         let comment: String?
     }
+
+    /// Identifies the `pixiv事務局` (uid=11) Japanese compatibility placeholder sent
+    /// to older clients when `comment_access_control == 1` (`22e168788`).
+    var isCommentsDisabledPlaceholder: Bool {
+        user?.id == PixivCommentAccessControl.officialUserID && stamp == nil && hasReplies != true
+    }
 }
 
 struct CommentsResponse: Codable, Sendable {
@@ -369,6 +391,16 @@ struct CommentsResponse: Codable, Sendable {
         case comments
         case nextUrl = "next_url"
         case commentAccessControl = "comment_access_control"
+    }
+
+    var isCommentsDisabled: Bool {
+        commentAccessControl == PixivCommentAccessControl.disabled
+    }
+
+    /// Strips the server's `pixiv事務局` compatibility placeholder when comments are disabled.
+    func visibleComments() -> [CommentItem] {
+        guard isCommentsDisabled else { return comments }
+        return comments.filter { !$0.isCommentsDisabledPlaceholder }
     }
 }
 
@@ -413,6 +445,12 @@ struct Novel: Codable, Hashable, Sendable, Identifiable {
     /// See `Illust.visible` — kept for the bookmark mirror's 「已失效」 filter.
     var visible: Bool? = nil
     var isMuted: Bool? = nil
+    /// `comment_access_control == 1` means the author disabled comments (`22e168788`).
+    var commentAccessControl: Int? = nil
+
+    var isCommentsDisabled: Bool {
+        commentAccessControl == PixivCommentAccessControl.disabled
+    }
 
     /// Non-persisted trending-score decoration — see `Illust.trendingScore`.
     var trendingScore: Double? = nil
@@ -432,6 +470,7 @@ struct Novel: Codable, Hashable, Sendable, Identifiable {
         case novelAIType = "novel_ai_type"
         case visible
         case isMuted = "is_muted"
+        case commentAccessControl = "comment_access_control"
     }
 }
 

@@ -256,11 +256,15 @@ actor ArtworkSnapshotStore {
             paths[avatar.absoluteString] = try await saveImage(avatar, path: "avatars/author", source: source,
                                                              folder: staging, bytes: &bytes)
         }
+        var resolvedArtwork = artwork
         if options.comments {
             await onProgress(.comments)
             let response = try await source.comments(artwork.id)
+            if let control = response.commentAccessControl {
+                resolvedArtwork.commentAccessControl = control
+            }
             var threads: [ArtworkSnapshot.Thread] = []
-            for comment in response.comments {
+            for comment in response.visibleComments() {
                 var replies: [CommentItem] = []
                 if comment.hasReplies == true {
                     do { replies = try await source.replies(comment.id).comments }
@@ -278,7 +282,7 @@ actor ArtworkSnapshotStore {
             try write(JSONEncoder().encode(ArtworkSnapshot.Threads(threads: threads)), to: "comments.json", in: staging, bytes: &bytes)
         }
         await onProgress(.writing)
-        try write(JSONEncoder().encode(artwork), to: "illust.json", in: staging, bytes: &bytes)
+        try write(JSONEncoder().encode(resolvedArtwork), to: "illust.json", in: staging, bytes: &bytes)
         try write(JSONEncoder().encode(AssetPaths(assets: paths)), to: "assets.json", in: staging, bytes: &bytes)
         let coverURL = try cover.map { try file($0, in: staging) }
         let dimensions = coverURL.flatMap(Self.dimensions)

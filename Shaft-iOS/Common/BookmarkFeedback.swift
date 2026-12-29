@@ -1,77 +1,95 @@
+import CoreHaptics
 import SwiftUI
 import UIKit
 
-/// Two-stage haptics for every bookmark heart in the app, modelled on the
-/// Mac trackpad's Force Touch click: one crisp tick when the finger lands,
-/// a second, stronger one when it lifts and the bookmark commits.
+/// Trackpad-style two-stage "press → release" haptics for bookmark & follow toggles
+/// (`f879525a9`, 1:1 with `WitHaptics.pressRelease`).
 ///
-/// Stage 1 (`pressDown`) — `.rigid` at 0.7: the "click down".
-/// Stage 2 (`commit`)    — `.heavy` full strength when bookmarking, `.medium`
-///                          when un-bookmarking, so adding feels weightier than
-///                          removing. This is the "click up".
-/// `failed`              — `.error` notification when the optimistic flip is
-///                          reverted by a network error.
-///
-/// Generators are kept alive and `prepare()`d ahead of time so both stages
-/// fire with no Taptic Engine spin-up latency (Apple's recommended pattern):
-/// the press generator on appear / after each commit, the release generators
-/// on press-down.
+/// - `on == true` (bookmark / follow): crisp `0.80` press → **110ms silence gap** → `0.34` light release.
+/// - `on == false` (unbookmark / unfollow): softer `0.36` press → **110ms silence gap** → `0.22` light release.
+/// - Rapid taps increment `rhythmSerial`, cancelling any pending release beat so it never
+///   truncates the newly triggered press beat.
+/// - Controlled by `AppSettingsStore.shared.likeHapticEnable`（「收藏与关注」）.
 @MainActor
 enum BookmarkHaptics {
-    private static let press   = UIImpactFeedbackGenerator(style: .rigid)
-    private static let heavy   = UIImpactFeedbackGenerator(style: .heavy)
-    private static let medium  = UIImpactFeedbackGenerator(style: .medium)
-    private static let note    = UINotificationFeedbackGenerator()
+    struct RhythmParameters: Equatable, Sendable {
+        let pressIntensity: Float
+        let releaseIntensity: Float
+        let gapMilliseconds: UInt64
 
-    /// 设置 · 收藏与互动「收藏按钮振动反馈」(upstream `isLikeHapticEnabled()`)。
-    /// 收藏与取消收藏共用这一个开关；每次现读，关掉立即生效。
+        static let activate = RhythmParameters(pressIntensity: 0.80, releaseIntensity: 0.34, gapMilliseconds: 110)
+        static let deactivate = RhythmParameters(pressIntensity: 0.36, releaseIntensity: 0.22, gapMilliseconds: 110)
+    }
+
+    private static let pressGenerator = UIImpactFeedbackGenerator(style: .rigid)
+    private static let releaseGenerator = UIImpactFeedbackGenerator(style: .light)
+    private static let notificationGenerator = UINotificationFeedbackGenerator()
+    private static var rhythmSerial: UInt64 = 0
+    private static var pendingReleaseTask: Task<Void, Never>?
+
     private static var enabled: Bool { AppSettingsStore.shared.likeHapticEnable }
 
-    /// Warm the engine so the first press-down is not late.
-    static func warmUp() {
-        press.prepare()
+    static func parameters(for on: Bool) -> RhythmParameters {
+        on ? .activate : .deactivate
     }
 
-    /// Finger lands on the heart.
+    /// Warm the Taptic Engine ahead of user interaction.
+    static func warmUp() {
+        pressGenerator.prepare()
+        releaseGenerator.prepare()
+    }
+
+    /// Kept for legacy press-down call sites — prepares the engine without
+    /// playing a conflicting beat before `pressRelease(on:)` fires on tap commit.
     static func pressDown() {
         guard enabled else { return }
-        press.impactOccurred(intensity: 0.7)
-        // Warm up both possible release generators; the engine stays ready
-        // for a couple of seconds, long enough to cover the release.
-        heavy.prepare()
-        medium.prepare()
+        pressGenerator.prepare()
+        releaseGenerator.prepare()
     }
 
-    /// Finger lifts and the toggle is issued.
-    static func commit(bookmarking: Bool) {
+    /// Unified two-stage trackpad rhythm for bookmark and follow toggles (`f879525a9`).
+    static func pressRelease(on: Bool) {
         guard enabled else { return }
-        if bookmarking {
-            heavy.impactOccurred(intensity: 1.0)
-        } else {
-            medium.impactOccurred(intensity: 0.9)
+        let params = parameters(for: on)
+        rhythmSerial &+= 1
+        let serial = rhythmSerial
+        pendingReleaseTask?.cancel()
+        pendingReleaseTask = nil
+
+        pressGenerator.impactOccurred(intensity: CGFloat(params.pressIntensity))
+        releaseGenerator.prepare()
+
+        pendingReleaseTask = Task { @MainActor in
+            do {
+                try await Task.sleep(for: .milliseconds(params.gapMilliseconds))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, serial == rhythmSerial, enabled else { return }
+            releaseGenerator.impactOccurred(intensity: CGFloat(params.releaseIntensity))
+            pressGenerator.prepare()
+            notificationGenerator.prepare()
         }
-        note.prepare()
-        press.prepare()
     }
 
-    /// The optimistic state was rolled back.
+    /// Bookmark / follow toggle entry point.
+    static func commit(bookmarking: Bool) {
+        pressRelease(on: bookmarking)
+    }
+
+    /// The optimistic state was rolled back due to a network error.
     static func failed() {
         guard enabled else { return }
-        note.notificationOccurred(.error)
+        pendingReleaseTask?.cancel()
+        pendingReleaseTask = nil
+        rhythmSerial &+= 1
+        notificationGenerator.notificationOccurred(.error)
     }
 }
 
-/// Button style for bookmark hearts: scales down while pressed and plays the
-/// stage-1 haptic when the press registers. The stage-2 haptic lives in the
-/// button's action (via `BookmarkHaptics.commit`) so it only fires on a real
-/// tap — never when a context menu steals the touch or the finger slides off.
-///
-/// Press-down is read from `isPressed` only. An earlier version also attached a
-/// never-completing `simultaneousGesture(LongPressGesture(minimumDuration:
-/// .infinity))` to catch touch-down before a ScrollView's scroll-vs-tap delay;
-/// on iOS 27 that gesture swallows the button's own tap, so the heart never
-/// toggled. Inside a ScrollView a quick tap now plays both stages close
-/// together — a fair price for a heart that works.
+/// Button style for bookmark hearts and follow buttons: scales down smoothly while
+/// pressed and warms the Taptic Engine; the unified two-stage `pressRelease(on:)`
+/// fires on commit so rapid taps stay crisp and cancelled touches never buzz.
 struct BookmarkButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         PressTracked(label: configuration.label, isPressed: configuration.isPressed)
@@ -99,7 +117,7 @@ extension ButtonStyle where Self == BookmarkButtonStyle {
 
 extension View {
     /// SF Symbol bounce on the heart whenever the bookmark state flips —
-    /// the visual counterpart of the stage-2 click.
+    /// the visual counterpart of the two-stage click.
     func bookmarkBounce(_ bookmarked: Bool) -> some View {
         symbolEffect(.bounce.up.byLayer, value: bookmarked)
     }

@@ -49,6 +49,8 @@ final class AppSettingsStore {
     }
     /// Permutations of 推荐/发现/动态 — string_343…348
     var bottomBarOrder = 0 { didSet { save(bottomBarOrder, "st_bottomBarOrder") } }
+    /// Hide bottom tab bar titles, icon-only (#1491, `e6a92aed4`).
+    var bottomBarHideLabels = false { didSet { save(bottomBarHideLabels, "st_bottomBarHideLabels") } }
     var filterComment = false { didSet { save(filterComment, "st_filterComment") } }
     var novelFilterMinTextLength = 0 { didSet { save(novelFilterMinTextLength, "st_novelFilterMinTextLength") } }
     var novelFilterMaxTextLength = 0 { didSet { save(novelFilterMaxTextLength, "st_novelFilterMaxTextLength") } }
@@ -197,6 +199,7 @@ final class AppSettingsStore {
         searchFilterIndex = int("st_searchFilter", 0)
         searchSortIndex = SearchDefaults.index(of: SearchDefaults.sort)
         bottomBarOrder = int("st_bottomBarOrder", 0)
+        bottomBarHideLabels = bool("st_bottomBarHideLabels", false)
         filterComment = bool("st_filterComment", false)
         let restoredLimits = NovelLimits(minimumLength: int("st_novelFilterMinTextLength", 0),
                                          maximumLength: int("st_novelFilterMaxTextLength", 0),

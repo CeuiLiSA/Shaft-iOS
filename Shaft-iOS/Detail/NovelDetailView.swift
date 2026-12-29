@@ -17,6 +17,10 @@ final class NovelDetailViewModel {
     var errorMessage: String?
     var isBookmarking = false
 
+    var isCommentsDisabled: Bool {
+        interactions.isNovelCommentsDisabled(id: novelId, fallback: novel?.commentAccessControl)
+    }
+
     @ObservationIgnored private let api: PixivAPI
     @ObservationIgnored private let interactions: InteractionStore
 
@@ -45,6 +49,7 @@ final class NovelDetailViewModel {
         do {
             let resp = try await api.novelDetail(novelId)
             novel = resp.novel
+            interactions.ingest(novel: resp.novel)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -53,7 +58,8 @@ final class NovelDetailViewModel {
     private func loadComments() async {
         let resp = try? await api.novelComments(novelId)
         guard !Task.isCancelled else { return }
-        comments = resp?.comments ?? []
+        interactions.updateNovelCommentAccessControl(id: novelId, control: resp?.commentAccessControl)
+        comments = resp?.visibleComments() ?? []
         totalComments = resp?.totalComments
         commentsLoaded = true
     }
@@ -251,29 +257,54 @@ struct NovelDetailView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 0) {
+                            let comments = CommentSpamFilter.visible(vm.comments)
+                            let disabled = vm.isCommentsDisabled
                             HStack {
                                 Text(l10n.t(.commentsTitle).uppercased())
                                     .font(.system(size: 12, weight: .bold))
                                     .tracking(1.44)
                                     .foregroundStyle(Theme.v3Text3)
                                 Spacer()
-                                NavigationLink(value: AppRoute.comments(target: .novel(novelId, authorID: novel.user?.id))) {
-                                    Text(l10n.t(.detailSeeMore))
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(PlazaPalette.accent)
+                                if !disabled || !comments.isEmpty {
+                                    NavigationLink(value: AppRoute.comments(target: .novel(novelId, authorID: novel.user?.id))) {
+                                        Text(l10n.t(.detailSeeMore))
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(PlazaPalette.accent)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
                             }
                             .padding(.horizontal, 12)
                             .padding(.bottom, 14)
-                            let comments = CommentSpamFilter.visible(vm.comments)
-                            if !vm.commentsLoaded {
+
+                            if disabled {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "bubble.left.and.exclamationmark.bubble.right")
+                                        .font(.system(size: 15))
+                                        .foregroundStyle(Theme.v3Text2)
+                                        .accessibilityHidden(true)
+                                    Text(Module7Copy(tag: l10n.activeTag)("comments_disabled_by_author"))
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(Theme.v3Text2)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 15)
+                                .background(Theme.v3CardFill, in: .rect(cornerRadius: 22))
+                                .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.v3CardHairline, lineWidth: 1))
+                                .padding(.horizontal, 12)
+                                .padding(.bottom, 14)
+                            }
+
+                            if !vm.commentsLoaded && !disabled {
                                 V3CommentSkeletons(style: .preview, count: 3)
                             } else if comments.isEmpty {
-                                Text(l10n.t(.artworkV3NoCommentsYet))
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(Theme.v3Text3)
-                                    .frame(maxWidth: .infinity, minHeight: 160)
+                                if !disabled {
+                                    Text(l10n.t(.artworkV3NoCommentsYet))
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(Theme.v3Text3)
+                                        .frame(maxWidth: .infinity, minHeight: 160)
+                                }
                             } else {
                                 V3CommentPreviewRows(comments: comments.prefix(3), authorID: novel.user?.id)
                             }

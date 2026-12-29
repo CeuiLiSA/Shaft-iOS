@@ -8,6 +8,8 @@ final class CommentsViewModel {
     private(set) var postedTopLevelID: Int64?
     var totalComments: Int?
     var nextUrl: String?
+    /// Author disabled comments (`comment_access_control == 1`, `22e168788`).
+    var isCommentsDisabled: Bool
     var isLoading = false
     var isLoadingMore = false
     var errorMessage: String?
@@ -30,6 +32,12 @@ final class CommentsViewModel {
 
     init(target: AppRoute.CommentTarget, fetchPage: (@MainActor (String?) async throws -> CommentsResponse)? = nil) {
         self.target = target
+        switch target {
+        case .illust(let id, _):
+            self.isCommentsDisabled = InteractionStore.shared.isIllustCommentsDisabled(id: id)
+        case .novel(let id, _):
+            self.isCommentsDisabled = InteractionStore.shared.isNovelCommentsDisabled(id: id)
+        }
         let api = PixivAPI.make(tokenProvider: AuthTokenProvider.shared)
         self.api = api
         self.fetchPage = fetchPage ?? { cursor in
@@ -56,7 +64,8 @@ final class CommentsViewModel {
         do {
             let resp = try await fetchPage(nil)
             guard !Task.isCancelled, pageGeneration == generation else { return }
-            comments = resp.comments
+            applyCommentAccessControl(resp.commentAccessControl)
+            comments = resp.visibleComments()
             totalComments = resp.totalComments
             nextUrl = resp.nextUrl
             replies.removeAll()
@@ -77,8 +86,9 @@ final class CommentsViewModel {
         do {
             let r = try await fetchPage(url)
             guard !Task.isCancelled, pageGeneration == generation else { return }
+            applyCommentAccessControl(r.commentAccessControl)
             var seen = Set(comments.map(\.id))
-            comments.append(contentsOf: r.comments.filter { seen.insert($0.id).inserted })
+            comments.append(contentsOf: r.visibleComments().filter { seen.insert($0.id).inserted })
             nextUrl = r.nextUrl == url ? nil : r.nextUrl
         } catch {
             if !Task.isCancelled, pageGeneration == generation {
@@ -111,7 +121,14 @@ final class CommentsViewModel {
         }
     }
 
+    func applyCommentAccessControl(_ control: Int?) {
+        guard let control else { return }
+        isCommentsDisabled = control == PixivCommentAccessControl.disabled
+        InteractionStore.shared.updateCommentAccessControl(for: target, control: control)
+    }
+
     func post(_ text: String, stampID: Int64? = nil, parentId: Int64? = nil) async -> Bool {
+        guard !isCommentsDisabled else { return false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty || stampID != nil else { return false }
         do {
@@ -233,14 +250,28 @@ struct CommentsView: View {
     }
 
     var body: some View {
+        let visibleComments = CommentSpamFilter.visible(vm.comments)
         VStack(spacing: 0) {
             toolbar
             commentList
-            composer
+            if vm.isCommentsDisabled {
+                if !visibleComments.isEmpty {
+                    commentsDisabledBottomBar
+                }
+            } else {
+                composer
+            }
         }
         .background(Theme.v3Bg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .task { await vm.loadIfNeeded() }
+        .onChange(of: vm.isCommentsDisabled) { _, disabled in
+            if disabled {
+                replyTarget = nil
+                showEmojiPanel = false
+                inputFocused = false
+            }
+        }
         .onChange(of: showEmojiPanel) { _, shown in
             if !shown { selectedStampID = nil }
         }
@@ -326,9 +357,23 @@ struct CommentsView: View {
                 } else if vm.comments.isEmpty, let error = vm.errorMessage {
                     InlineError(message: error) { Task { await vm.load() } }.padding()
                 } else if comments.isEmpty && vm.nextUrl == nil {
-                    Text(l10n.t(.commentsEmpty))
-                        .font(.system(size: 14))
-                        .foregroundStyle(Theme.v3Text3)
+                    if vm.isCommentsDisabled {
+                        VStack(spacing: 14) {
+                            Image(systemName: "bubble.left.and.exclamationmark.bubble.right")
+                                .font(.system(size: 48, weight: .light))
+                                .foregroundStyle(Theme.brand.opacity(0.60))
+                                .accessibilityHidden(true)
+                            Text(Module7Copy(tag: l10n.activeTag)("comments_disabled_by_author"))
+                                .font(.system(size: 14))
+                                .foregroundStyle(Theme.v3Text2)
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(.horizontal, 24)
+                    } else {
+                        Text(l10n.t(.commentsEmpty))
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.v3Text3)
+                    }
                 }
             }
             .refreshable { await vm.load() }
@@ -380,7 +425,7 @@ struct CommentsView: View {
                 .padding(.top, 8)
         }
         HStack(spacing: 8) {
-            if !isMine(comment) {
+            if !isMine(comment) && !vm.isCommentsDisabled {
                 commentPill(l10n.t(.commentReply), icon: "arrowshape.turn.up.left.fill", style: style) {
                     startReply(comment, parentID: parentID)
                 }
@@ -403,9 +448,32 @@ struct CommentsView: View {
     }
 
     private func startReply(_ comment: CommentItem, parentID: Int64?) {
+        guard !vm.isCommentsDisabled else { return }
         replyTarget = ReplyTarget(comment: comment, threadID: parentID ?? comment.id)
         showEmojiPanel = false
         inputFocused = true
+    }
+
+    /// Read-only bottom bar shown when the author disabled comments but older comments remain (`22e168788`).
+    private var commentsDisabledBottomBar: some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(Theme.v3CardHairline)
+                .frame(height: 0.5)
+            HStack(spacing: 8) {
+                Image(systemName: "bubble.left.and.exclamationmark.bubble.right")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.v3Text2)
+                    .accessibilityHidden(true)
+                Text(Module7Copy(tag: l10n.activeTag)("comments_disabled_by_author"))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.v3Text2)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+        }
+        .background(Theme.v3Bg)
     }
 
     private func commentPill(
@@ -460,7 +528,7 @@ struct CommentsView: View {
                 .disabled(translating.contains(comment.id))
             }
         }
-        if !isMine(comment) {
+        if !isMine(comment) && !vm.isCommentsDisabled {
             Button { startReply(comment, parentID: parentID) } label: {
                 Label(l10n.t(.commentReply), systemImage: "arrowshape.turn.up.left")
             }

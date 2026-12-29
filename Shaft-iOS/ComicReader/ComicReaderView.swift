@@ -10,16 +10,19 @@ import UIKit
 struct ComicReaderView: View {
     @State private var currentIllustId: Int64
     private let rootIllust: Illust?
+    private let onNavigateRoute: ((AppRoute) -> Void)?
 
     /// Preferred entry from the detail screen — the full Illust is already loaded.
-    init(illust: Illust) {
+    init(illust: Illust, onNavigateRoute: ((AppRoute) -> Void)? = nil) {
         rootIllust = illust
+        self.onNavigateRoute = onNavigateRoute
         _currentIllustId = State(initialValue: illust.id)
     }
 
     /// Entry by id (series navigation target) — the reader fetches it.
-    init(illustId: Int64) {
+    init(illustId: Int64, onNavigateRoute: ((AppRoute) -> Void)? = nil) {
         rootIllust = nil
+        self.onNavigateRoute = onNavigateRoute
         _currentIllustId = State(initialValue: illustId)
     }
 
@@ -27,7 +30,8 @@ struct ComicReaderView: View {
         // Series navigation swaps the whole reader for the target work.
         ComicReaderScreen(
             illustId: currentIllustId,
-            initialIllust: (rootIllust?.id == currentIllustId) ? rootIllust : nil
+            initialIllust: (rootIllust?.id == currentIllustId) ? rootIllust : nil,
+            onNavigateRoute: onNavigateRoute
         ) { nextId in
             currentIllustId = nextId
         }
@@ -53,6 +57,7 @@ private enum ComicSheet: Identifiable {
 private struct ComicReaderScreen: View {
     let illustId: Int64
     let initialIllust: Illust?
+    let onNavigateRoute: ((AppRoute) -> Void)?
     let openReader: (Int64) -> Void
 
     @State private var vm: ComicReaderViewModel
@@ -60,6 +65,7 @@ private struct ComicReaderScreen: View {
     @State private var chromeVisible = true
     @State private var activeSheet: ComicSheet?
     @State private var showOverflow = false
+    @State private var showTitleSearch = false
     @State private var showLongPressMenu = false
     @State private var longPressPage = 0
     @State private var savedBrightness: CGFloat?
@@ -68,11 +74,25 @@ private struct ComicReaderScreen: View {
     @Environment(OnboardingStore.self) private var l10n
     @Environment(\.dismiss) private var dismiss
 
-    init(illustId: Int64, initialIllust: Illust?, openReader: @escaping (Int64) -> Void) {
+    init(
+        illustId: Int64,
+        initialIllust: Illust?,
+        onNavigateRoute: ((AppRoute) -> Void)? = nil,
+        openReader: @escaping (Int64) -> Void
+    ) {
         self.illustId = illustId
         self.initialIllust = initialIllust
+        self.onNavigateRoute = onNavigateRoute
         self.openReader = openReader
         _vm = State(wrappedValue: ComicReaderViewModel(illustId: illustId, illust: initialIllust))
+    }
+
+    private var currentIllust: Illust? {
+        vm.illust ?? initialIllust
+    }
+
+    private var canSearchTitle: Bool {
+        currentIllust.flatMap { TitleSearchQueryResolver.resolve($0.title) } != nil
     }
 
     @State private var scrollEdges = NativeScrollEdgeBinding()
@@ -137,8 +157,28 @@ private struct ComicReaderScreen: View {
         .sheet(item: $activeSheet, content: sheetContent)
         .confirmationDialog("", isPresented: $showOverflow, titleVisibility: .hidden) {
             Button(l10n.t(.crBookmarksButton)) { activeSheet = .bookmarks }
+            if canSearchTitle {
+                Button(Module7Copy(tag: l10n.activeTag)("v3_search_title")) { showTitleSearch = true }
+            }
             Button(l10n.t(.actionShare)) { activeSheet = .share(pixivURL) }
             Button(l10n.t(.viewAllComments)) { activeSheet = .comments }
+        }
+        .artworkTitleSearchDialog(
+            illust: currentIllust,
+            isPresented: $showTitleSearch,
+            includeSeriesShortcut: true,
+            copy: Module7Copy(tag: l10n.activeTag),
+            cancelLabel: l10n.t(.actionCancel)
+        ) { action in
+            switch action {
+            case .copyTitle(let text):
+                UIPasteboard.general.string = text
+            case .searchByTitle, .openSeries:
+                if let route = action.route() {
+                    dismiss()
+                    onNavigateRoute?(route)
+                }
+            }
         }
         .confirmationDialog("", isPresented: $showLongPressMenu, titleVisibility: .hidden) {
             Button(l10n.t(.crLongPressSave)) { Task { await savePage(longPressPage) } }
@@ -268,12 +308,23 @@ private struct ComicReaderScreen: View {
     private var topBar: some View {
         HStack(spacing: 4) {
             barButton("xmark") { dismiss() }
-            Text(vm.title)
-                .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(chromeInk)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 4)
+            Button {
+                guard canSearchTitle else { return }
+                if AppSettingsStore.shared.hapticControlsEnable {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                }
+                showTitleSearch = true
+            } label: {
+                Text(vm.title)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(chromeInk)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .padding(.horizontal, 6)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSearchTitle)
             ShareLink(item: pixivURL) {
                 Image(systemName: "square.and.arrow.up")
                     .font(.system(size: 18))

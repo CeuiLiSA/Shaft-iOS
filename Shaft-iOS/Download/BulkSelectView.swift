@@ -19,6 +19,7 @@ struct BulkSelectView: View {
     @State private var selected: Set<Int64>
     @State private var toast: String?
     @State private var artlistSelection: ArtlistSelection?
+    @State private var downloads = DownloadManager.shared
 
     init(illusts: [Illust]) {
         // Dedupe by id (a list can repeat across pages) while keeping order.
@@ -38,7 +39,12 @@ struct BulkSelectView: View {
             ScrollView {
                 LazyVGrid(columns: columns, spacing: 6) {
                     ForEach(illusts) { illust in
-                        BulkCell(illust: illust, selected: selected.contains(illust.id)) {
+                        BulkCell(
+                            illust: illust,
+                            selected: selected.contains(illust.id),
+                            downloadState: downloads.downloadBadgeState(for: illust),
+                            copy: Module7Copy(tag: l10n.activeTag)
+                        ) {
                             toggle(illust.id)
                         }
                     }
@@ -140,6 +146,8 @@ struct BulkSelectView: View {
 private struct BulkCell: View {
     let illust: Illust
     let selected: Bool
+    let downloadState: DownloadBadgeState
+    let copy: Module7Copy
     let onTap: () -> Void
 
     private var thumbURL: URL? {
@@ -154,7 +162,8 @@ private struct BulkCell: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 118)
                 .clipShape(.rect(cornerRadius: 10))
-                .overlay(alignment: .topTrailing) { badges }
+                .overlay(alignment: .topTrailing) { topBadges }
+                .overlay(alignment: .bottomLeading) { bottomBadges }
                 .overlay {
                     RoundedRectangle(cornerRadius: 10)
                         .strokeBorder(selected ? Theme.brand : Color.clear, lineWidth: 3)
@@ -173,23 +182,44 @@ private struct BulkCell: View {
     }
 
     @ViewBuilder
-    private var badges: some View {
-        HStack(spacing: 4) {
-            if illust.type == "ugoira" {
-                Text("GIF")
-                    .font(.system(size: 9, weight: .bold))
-                    .padding(.horizontal, 4).padding(.vertical, 1)
-                    .background(.purple.opacity(0.85), in: .capsule)
-                    .foregroundStyle(.white)
-            }
-            if (illust.pageCount ?? 1) > 1 {
-                Text("\(illust.pageCount ?? 1)P")
-                    .font(.system(size: 9, weight: .bold))
-                    .padding(.horizontal, 4).padding(.vertical, 1)
-                    .background(.black.opacity(0.6), in: .capsule)
-                    .foregroundStyle(.white)
-            }
+    private var topBadges: some View {
+        if (illust.pageCount ?? 1) > 1 {
+            Text("\(illust.pageCount ?? 1)P")
+                .font(.system(size: 9, weight: .bold))
+                .padding(.horizontal, 5).padding(.vertical, 2)
+                .background(.black.opacity(0.6), in: .capsule)
+                .foregroundStyle(.white)
+                .padding(5)
         }
-        .padding(5)
+    }
+
+    /// Bottom-left badge stack (`cell_bulk_select_v3.xml`, `930cb5f2e`):
+    /// GIF badge on top, downloaded / partially-downloaded pill below — stays clear
+    /// of the top-right page count and bottom-right checkmark badge.
+    @ViewBuilder
+    private var bottomBadges: some View {
+        let showGif = illust.type == "ugoira"
+        let showDownload = downloadState != .none
+        if showGif || showDownload {
+            VStack(alignment: .leading, spacing: 4) {
+                if showGif {
+                    Text("GIF")
+                        .font(.system(size: 9, weight: .bold))
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(.black.opacity(0.68), in: .capsule)
+                        .foregroundStyle(Color(hex: 0xFFB454))
+                }
+                if showDownload {
+                    Text(copy(downloadState == .full ? "illust_badge_downloaded" : "illust_badge_partially_downloaded"))
+                        .font(.system(size: 10, weight: .bold))
+                        .lineLimit(1)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(Theme.brand, in: .capsule)
+                        .foregroundStyle(.white)
+                }
+            }
+            .padding(6)
+            .padding(.trailing, 28)
+        }
     }
 }

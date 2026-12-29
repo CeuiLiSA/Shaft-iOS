@@ -497,7 +497,7 @@ actor BookmarkMirrorService {
 
         let finished: FinishReason?
         if run.cursor == nil {
-            finished = .reachedEnd
+            finished = page.truncated ? .truncated : .reachedEnd
         } else if job.mode == .maintain, run.knownStreak >= Self.knownStreakStop {
             // 增量只碰表头：连着撞到足够多条已知的就收工（几秒钟的事，不是几十分钟）
             finished = .knownStreak
@@ -661,16 +661,23 @@ actor BookmarkMirrorService {
         next.consecutiveFailures = 0
         next.lastError = nil
         next.updatedAt = now
-        let justCompletedFirstSync = state.firstCompletedAt == 0 && mode == .backfill && reason == .reachedEnd
+        // 被服务端截断也算补齐：能拿到的都拿到了，再等下去不会有更多 (#1487)。
+        let exhausted = reason == .reachedEnd || reason == .truncated
+        let justCompletedFirstSync = state.firstCompletedAt == 0 && mode == .backfill && exhausted
         if justCompletedFirstSync {
             next.firstCompletedAt = now
         }
 
         // 只有**走到底**的全量才有资格删失联行：半路收工（增量、预算用尽）时
         // 「本轮没见过」根本不代表「服务端没有了」，照删会把镜像削掉一大块。
-        let isCompleteSweep = reason == .reachedEnd && (mode == .sweep || mode == .backfill)
+        let isCompleteSweep = exhausted && (mode == .sweep || mode == .backfill)
         if isCompleteSweep {
-            let removed = try await db.deleteStaleRows(shelfKey: shelf.key, generation: state.generation)
+            let removed: Int
+            if reason == .truncated {
+                removed = try await db.deleteStaleRowsWithinReach(shelfKey: shelf.key, generation: state.generation)
+            } else {
+                removed = try await db.deleteStaleRows(shelfKey: shelf.key, generation: state.generation)
+            }
             var orphanTags = 0
             if removed > 0 { orphanTags = try await db.deleteOrphanTags(shelfKey: shelf.key) }
             next.lastFullSweepAt = now
@@ -898,7 +905,7 @@ actor BookmarkMirrorService {
 
     private enum MirrorMode: String { case backfill = "BACKFILL", maintain = "MAINTAIN", sweep = "SWEEP" }
 
-    private enum FinishReason: String { case reachedEnd = "REACHED_END", knownStreak = "KNOWN_STREAK", pageBudget = "PAGE_BUDGET" }
+    private enum FinishReason: String { case reachedEnd = "REACHED_END", truncated = "TRUNCATED", knownStreak = "KNOWN_STREAK", pageBudget = "PAGE_BUDGET" }
 
     private struct MirrorJob {
         let shelf: BookmarkShelf
