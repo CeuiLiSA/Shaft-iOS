@@ -75,6 +75,7 @@ final class NativeScrollEdgesUITests: XCTestCase {
         // 2. IllustDetailPagerView (Artlist + waterfalls): left-edge swipe pops directly without flipping to Work 1.
         app.buttons["DetailPager"].tap()
         XCTAssertTrue(app.staticTexts["Pager Work 2"].waitForExistence(timeout: 5))
+        capture("detail-pager-idle")
         edgeStart.press(forDuration: 0.01, thenDragTo: edgeEnd)
         XCTAssertTrue(app.buttons["DetailPager"].waitForExistence(timeout: 4), "Left-edge swipe on IllustDetailPagerView must pop back")
 
@@ -86,6 +87,7 @@ final class NativeScrollEdgesUITests: XCTestCase {
 
         midRightStart.press(forDuration: 0.01, thenDragTo: midRightEnd)
         XCTAssertTrue(app.staticTexts["Pager Work 1"].waitForExistence(timeout: 4), "Mid-screen swipe right must flip to previous artwork")
+        capture("detail-pager-after-swipe")
 
         midLeftStart.press(forDuration: 0.01, thenDragTo: midLeftEnd)
         XCTAssertTrue(app.staticTexts["Pager Work 2"].waitForExistence(timeout: 4), "Mid-screen swipe left must flip back to Work 2")

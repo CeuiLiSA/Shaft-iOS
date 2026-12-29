@@ -31,13 +31,15 @@ struct IllustDetailPagerRoute: Hashable, Sendable {
 
 /// 一级详情页多风格 Metal Shader 左右翻页容器（1:1 对应 Android `VActivity` + `IllustDetailPageTransformer`）。
 ///
-/// - 使用单一 `ForEach` 槽位与 `.layerEffect(..., isEnabled:)`，保证静止 ↔ 拖拽 ↔ 结算全程
-///   **不销毁/重建** `IllustDetailView` 与其 `@State` / 滚动位置，且静止态零 Metal 着色开销；
-/// - 使用 `.onGeometryChange` 监听视口尺寸，不包裹 `GeometryReader`，完整保留状态栏与底栏沉浸安全区；
+/// - **静止态零离屏、零 `.layerEffect` / `.compositingGroup()`**：直接渲染原生 `IllustDetailView`，
+///   完整保留 UIKit `ScrollView`、`Menu` 与 iOS 26 Liquid Glass 控件（避免 `.layerEffect` 导致
+///   平台视图空白或出现黄色禁用符号）；
+/// - **Metal 翻页态使用纯 SwiftUI 位图快照层叠加**：拖拽开始时截取当前页真实画面作为离场纹理，
+///   相邻页使用已缓存大图构建纯 SwiftUI 预览纹理喂给 `.detailTransitionShader(...)`，底层活页面保持挂载不丢 `@State`；
+/// - `NONE` 模式使用原生水平平移；系统「减少动态效果」自动切换为原位 smoothstep 交叉融解；
 /// - 通过原生 `UIPanGestureRecognizer`（`UIGestureRecognizerRepresentable`）在 `gestureRecognizerShouldBegin`
 ///   阶段决定是否接管手势：左边缘右滑、首张右滑、竖向滚动、横向子滚动条均在识别前直接返回 `false`，
-///   并且显式要求 `interactivePopGestureRecognizer` 失败后再触发，彻底避免拦截 iOS 系统左边缘返回手势；
-/// - `NONE` 模式使用原生水平平移；系统「减少动态效果」自动切换为原位 smoothstep 交叉融解。
+///   并且显式要求 `interactivePopGestureRecognizer` 失败后再触发，彻底避免拦截 iOS 系统左边缘返回手势。
 struct IllustDetailPagerView: View {
     let illusts: [Illust]
     let initialIndex: Int
@@ -56,6 +58,8 @@ struct IllustDetailPagerView: View {
     @State private var viewportSize: CGSize = .zero
     @State private var startDate = Date()
     @State private var settings = AppSettingsStore.shared
+    @State private var outgoingSnapshot: UIImage?
+    @State private var outgoingSnapshotSize: CGSize = .zero
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -93,14 +97,12 @@ struct IllustDetailPagerView: View {
         return max(0, min(illusts.count - 1, currentIndex))
     }
 
-    private struct PageSlot: Identifiable {
+    private struct LivePageSlot: Identifiable {
         let index: Int
         let illust: Illust
-        let progress: Float
-        let role: Float
-        let phase: Float
-        let zIndex: Double
         let xOffset: CGFloat
+        let opacity: Double
+        let zIndex: Double
         let interactive: Bool
         var id: Int64 { illust.id }
     }
@@ -111,30 +113,43 @@ struct IllustDetailPagerView: View {
         } else {
             let activeIndex = resolvedCurrentIndex
             let width = max(viewportSize.width, 1)
-            let slots = buildPageSlots(activeIndex: activeIndex, width: width)
+            let pair = activeTransitionPair(activeIndex: activeIndex, width: width)
+            let usesShaderOverlay = pair != nil && style.usesShader && !reduceMotion && outgoingSnapshot != nil
+            let liveSlots = buildLivePageSlots(
+                activeIndex: activeIndex,
+                pair: pair,
+                width: width,
+                usesShaderOverlay: usesShaderOverlay
+            )
             let isDark = colorScheme == .dark
-            let transitioning = slots.count > 1
+            let transitioning = pair != nil
 
             ZStack {
-                ForEach(slots) { slot in
+                // Live `IllustDetailView` instances NEVER receive `.layerEffect` or
+                // `.compositingGroup()`, so UIKit `ScrollView` / `Menu` / Liquid Glass
+                // always render natively at full sharpness.
+                ForEach(liveSlots) { slot in
                     IllustDetailView(illust: slot.illust, onOpenAuthor: onOpenAuthor)
                         .offset(x: slot.xOffset)
-                        .detailTransitionShader(
-                            style: style,
-                            size: viewportSize,
-                            progress: slot.progress,
-                            role: slot.role,
-                            phase: slot.phase,
-                            isDark: isDark,
-                            reduceMotion: reduceMotion
-                        )
+                        .opacity(slot.opacity)
                         .zIndex(slot.zIndex)
                         .allowsHitTesting(slot.interactive)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
             .background(Theme.v3Bg.ignoresSafeArea())
+            .overlay {
+                if usesShaderOverlay, let pair, let snapshot = outgoingSnapshot {
+                    metalTransitionOverlay(
+                        pair: pair,
+                        activeIndex: activeIndex,
+                        outgoingSnapshot: snapshot,
+                        isDark: isDark
+                    )
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                }
+            }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { newSize in
                 if newSize != viewportSize { viewportSize = newSize }
             }
@@ -145,8 +160,15 @@ struct IllustDetailPagerView: View {
                     canGoNext: activeIndex < illusts.count - 1,
                     isRTL: layoutDirection == .rightToLeft,
                     edgeYieldWidth: Self.leadingEdgeYieldWidth,
-                    onBegan: { direction, dx in
+                    onBegan: { direction, dx, snapshot, snapshotSize in
                         guard !isSettling, width >= 2 else { return }
+                        if style.usesShader && !reduceMotion {
+                            outgoingSnapshot = snapshot
+                            outgoingSnapshotSize = snapshotSize
+                        } else {
+                            outgoingSnapshot = nil
+                            outgoingSnapshotSize = .zero
+                        }
                         activeDirection = direction
                         updateDragOffset(dx: dx, width: width)
                     },
@@ -171,9 +193,80 @@ struct IllustDetailPagerView: View {
                 if !isSettling && activeDirection != 0 {
                     dragOffset = 0
                     activeDirection = 0
+                    outgoingSnapshot = nil
+                    outgoingSnapshotSize = .zero
                 }
             }
             .accessibilityElement(children: transitioning ? .ignore : .contain)
+        }
+    }
+
+    @ViewBuilder
+    private func metalTransitionOverlay(
+        pair: TransitionPair,
+        activeIndex: Int,
+        outgoingSnapshot: UIImage,
+        isDark: Bool
+    ) -> some View {
+        let stageSize = outgoingSnapshotSize.width >= 2 && outgoingSnapshotSize.height >= 2
+            ? outgoingSnapshotSize
+            : viewportSize
+        let elapsed = Float(Date().timeIntervalSince(startDate))
+        let phase = DetailTransitionMath.computePhase(pairIndex: pair.leftIndex, elapsedSeconds: elapsed)
+        let roles = DetailTransitionMath.layerRoles(style: style)
+
+        ZStack {
+            shaderStagePage(
+                index: pair.leftIndex,
+                activeIndex: activeIndex,
+                outgoingSnapshot: outgoingSnapshot,
+                stageSize: stageSize
+            )
+            .detailTransitionShader(
+                style: style,
+                size: stageSize,
+                progress: pair.progress,
+                role: roles.leftRole,
+                phase: phase,
+                isDark: isDark,
+                reduceMotion: false
+            )
+            .zIndex(roles.leftOnTop ? 2 : 1)
+
+            shaderStagePage(
+                index: pair.rightIndex,
+                activeIndex: activeIndex,
+                outgoingSnapshot: outgoingSnapshot,
+                stageSize: stageSize
+            )
+            .detailTransitionShader(
+                style: style,
+                size: stageSize,
+                progress: pair.progress,
+                role: roles.rightRole,
+                phase: phase,
+                isDark: isDark,
+                reduceMotion: false
+            )
+            .zIndex(roles.leftOnTop ? 1 : 2)
+        }
+        .frame(width: stageSize.width, height: stageSize.height)
+        .clipped()
+    }
+
+    @ViewBuilder
+    private func shaderStagePage(
+        index: Int,
+        activeIndex: Int,
+        outgoingSnapshot: UIImage,
+        stageSize: CGSize
+    ) -> some View {
+        if index == activeIndex {
+            Image(uiImage: outgoingSnapshot)
+                .resizable()
+                .frame(width: stageSize.width, height: stageSize.height)
+        } else {
+            DetailTransitionIncomingPreview(illust: illusts[index], size: stageSize)
         }
     }
 
@@ -217,69 +310,88 @@ struct IllustDetailPagerView: View {
         return nil
     }
 
-    private func buildPageSlots(activeIndex: Int, width: CGFloat) -> [PageSlot] {
-        guard let pair = activeTransitionPair(activeIndex: activeIndex, width: width) else {
+    private func buildLivePageSlots(
+        activeIndex: Int,
+        pair: TransitionPair?,
+        width: CGFloat,
+        usesShaderOverlay: Bool
+    ) -> [LivePageSlot] {
+        guard let pair else {
             return [
-                PageSlot(
+                LivePageSlot(
                     index: activeIndex,
                     illust: illusts[activeIndex],
-                    progress: 0,
-                    role: 0,
-                    phase: 0,
-                    zIndex: 1,
                     xOffset: 0,
+                    opacity: 1,
+                    zIndex: 1,
                     interactive: true
                 ),
             ]
         }
 
-        if style == .none {
+        if usesShaderOverlay {
+            // Keep outgoing mounted untouched (preserves scroll/state on cancel)
+            // and pre-mount incoming underneath so it's live the instant settle finishes.
+            let incomingIndex = pair.leftIndex == activeIndex ? pair.rightIndex : pair.leftIndex
             return [
-                PageSlot(
-                    index: pair.leftIndex,
-                    illust: illusts[pair.leftIndex],
-                    progress: 0,
-                    role: 0,
-                    phase: 0,
+                LivePageSlot(
+                    index: incomingIndex,
+                    illust: illusts[incomingIndex],
+                    xOffset: 0,
+                    opacity: 1,
                     zIndex: 1,
-                    xOffset: -CGFloat(pair.progress) * width,
                     interactive: false
                 ),
-                PageSlot(
-                    index: pair.rightIndex,
-                    illust: illusts[pair.rightIndex],
-                    progress: 0,
-                    role: 0,
-                    phase: 0,
+                LivePageSlot(
+                    index: activeIndex,
+                    illust: illusts[activeIndex],
+                    xOffset: 0,
+                    opacity: 1,
                     zIndex: 2,
-                    xOffset: (1 - CGFloat(pair.progress)) * width,
                     interactive: false
                 ),
             ]
         }
 
-        let elapsed = Float(Date().timeIntervalSince(startDate))
-        let phase = DetailTransitionMath.computePhase(pairIndex: pair.leftIndex, elapsedSeconds: elapsed)
-        let roles = DetailTransitionMath.layerRoles(style: style)
+        if reduceMotion {
+            let alphas = DetailTransitionMath.reducedMotionAlphas(style: style, progress: pair.progress)
+            let roles = DetailTransitionMath.layerRoles(style: style)
+            return [
+                LivePageSlot(
+                    index: pair.leftIndex,
+                    illust: illusts[pair.leftIndex],
+                    xOffset: 0,
+                    opacity: alphas.left,
+                    zIndex: roles.leftOnTop ? 2 : 1,
+                    interactive: false
+                ),
+                LivePageSlot(
+                    index: pair.rightIndex,
+                    illust: illusts[pair.rightIndex],
+                    xOffset: 0,
+                    opacity: alphas.right,
+                    zIndex: roles.leftOnTop ? 1 : 2,
+                    interactive: false
+                ),
+            ]
+        }
+
+        // Native slide (`style == .none`, or fallback if snapshot wasn't captured).
         return [
-            PageSlot(
+            LivePageSlot(
                 index: pair.leftIndex,
                 illust: illusts[pair.leftIndex],
-                progress: pair.progress,
-                role: roles.leftRole,
-                phase: phase,
-                zIndex: roles.leftOnTop ? 2 : 1,
-                xOffset: 0,
+                xOffset: -CGFloat(pair.progress) * width,
+                opacity: 1,
+                zIndex: 1,
                 interactive: false
             ),
-            PageSlot(
+            LivePageSlot(
                 index: pair.rightIndex,
                 illust: illusts[pair.rightIndex],
-                progress: pair.progress,
-                role: roles.rightRole,
-                phase: phase,
-                zIndex: roles.leftOnTop ? 1 : 2,
-                xOffset: 0,
+                xOffset: (1 - CGFloat(pair.progress)) * width,
+                opacity: 1,
+                zIndex: 2,
                 interactive: false
             ),
         ]
@@ -293,6 +405,8 @@ struct IllustDetailPagerView: View {
         } completion: {
             dragOffset = 0
             activeDirection = 0
+            outgoingSnapshot = nil
+            outgoingSnapshotSize = .zero
             isSettling = false
         }
     }
@@ -320,8 +434,73 @@ struct IllustDetailPagerView: View {
             }
             dragOffset = 0
             activeDirection = 0
+            outgoingSnapshot = nil
+            outgoingSnapshotSize = .zero
             isSettling = false
         }
+    }
+}
+
+/// Pure SwiftUI preview of an incoming artwork rendered exclusively inside the
+/// Metal `.layerEffect` transition overlay (no UIKit `ScrollView` / `Menu`),
+/// hydrated synchronously from `PixivImageCache` so frame 0 has real artwork pixels.
+private struct DetailTransitionIncomingPreview: View {
+    let illust: Illust
+    let size: CGSize
+
+    private var cachedImage: UIImage? {
+        let candidates = [
+            illust.imageUrls?.large,
+            illust.imageUrls?.medium,
+            illust.imageUrls?.squareMedium,
+        ].compactMap { $0.flatMap(URL.init(string:)) }
+        for url in candidates {
+            if let img = PixivImageCache.shared.image(for: url) {
+                return img
+            }
+        }
+        return nil
+    }
+
+    private var heroHeight: CGFloat {
+        let aspect = max(CGFloat(illust.imageAspectRatio), 0.1)
+        return min(size.height * 0.78, size.width / aspect)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack {
+                Rectangle().fill(Color(.secondarySystemBackground))
+                if let image = cachedImage {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                }
+            }
+            .frame(width: size.width, height: heroHeight)
+            .clipped()
+
+            VStack(alignment: .leading, spacing: 6) {
+                if let title = illust.title, !title.isEmpty {
+                    Text(title)
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(Theme.v3Text1)
+                        .lineLimit(2)
+                }
+                if let author = illust.user?.name, !author.isEmpty {
+                    Text(author)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.v3Text2)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+
+            Spacer(minLength: 0)
+        }
+        .frame(width: size.width, height: size.height, alignment: .top)
+        .background(Theme.v3Bg)
     }
 }
 
@@ -341,7 +520,7 @@ private struct HorizontalPagingPanGesture: UIGestureRecognizerRepresentable {
     let canGoNext: Bool
     let isRTL: Bool
     let edgeYieldWidth: CGFloat
-    let onBegan: (Int, CGFloat) -> Void
+    let onBegan: (Int, CGFloat, UIImage?, CGSize) -> Void
     let onChanged: (CGFloat) -> Void
     let onEnded: (CGFloat, CGFloat) -> Void
     let onCancelled: () -> Void
@@ -372,7 +551,9 @@ private struct HorizontalPagingPanGesture: UIGestureRecognizerRepresentable {
             let vx = recognizer.velocity(in: view).x
             let effective = dx != 0 ? dx : vx
             let direction = effective < 0 ? 1 : -1
-            onBegan(direction, dx)
+            let targetView = context.coordinator.enclosingViewController(for: view)?.view ?? view
+            let snapshot = Self.captureSnapshot(of: targetView)
+            onBegan(direction, dx, snapshot, targetView.bounds.size)
         case .changed:
             onChanged(dx)
         case .ended:
@@ -383,6 +564,18 @@ private struct HorizontalPagingPanGesture: UIGestureRecognizerRepresentable {
             onCancelled()
         default:
             break
+        }
+    }
+
+    private static func captureSnapshot(of view: UIView) -> UIImage? {
+        let bounds = view.bounds
+        guard bounds.width >= 2, bounds.height >= 2 else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = view.window?.screen.scale ?? UIScreen.main.scale
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(bounds: bounds, format: format)
+        return renderer.image { _ in
+            view.drawHierarchy(in: bounds, afterScreenUpdates: false)
         }
     }
 
@@ -470,6 +663,15 @@ private struct HorizontalPagingPanGesture: UIGestureRecognizerRepresentable {
                 current = view.superview
             }
             return false
+        }
+
+        func enclosingViewController(for view: UIView?) -> UIViewController? {
+            var responder: UIResponder? = view
+            while let current = responder {
+                if let vc = current as? UIViewController { return vc }
+                responder = current.next
+            }
+            return nil
         }
 
         private func enclosingNavigationController(for view: UIView?) -> UINavigationController? {
