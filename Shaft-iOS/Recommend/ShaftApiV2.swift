@@ -219,16 +219,21 @@ actor ShaftApiV2Client {
     }
 
     func corpusWorks(tag: String, cursor: String? = nil, limit: Int = 30, r18: Int = 0,
-                     byKeyword: Bool = false, sort: String? = nil, excludeAI: Bool = false) async throws -> CorpusWorksPage {
+                     byKeyword: Bool = false, sort: String? = nil, excludeAI: Bool = false,
+                     secondTag: String? = nil) async throws -> CorpusWorksPage {
         var query = [
             URLQueryItem(name: byKeyword ? "keyword" : "tag", value: tag),
             URLQueryItem(name: "limit", value: String(limit)),
             URLQueryItem(name: "r18", value: String(r18)),
         ]
         if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+        if let secondTag {
+            query.append(.init(name: "tag2", value: secondTag))
+            query.append(.init(name: "kind", value: "illust"))
+        }
         if let sort { query.append(.init(name: "sort", value: sort)) }
         if excludeAI { query.append(.init(name: "ai", value: "exclude")) }
-        let data = try await getCorpusData(path: "/v1/corpus/works", query: query)
+        let data = try await getCorpusData(path: "/v1/corpus/works", query: query, timeout: secondTag == nil ? 15 : 4.5)
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw ShaftApiError.decode
         }
@@ -254,13 +259,14 @@ actor ShaftApiV2Client {
         return try JSONDecoder().decode(CorpusTopicAuthors.self, from: data)
     }
 
-    func corpusTopicUpdates(tags: [String], r18: Int, excludeAI: Bool = false, seed: Int? = nil) async throws -> CorpusTopicUpdates {
+    func corpusTopicUpdates(tags: [String], r18: Int, excludeAI: Bool = false, seed: Int? = nil,
+                            limit: Int = 60) async throws -> CorpusTopicUpdates {
         let url = corpusBase.appendingPathComponent("/v1/corpus/topic-updates")
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(CorpusTopicUpdatesQuery(tags: tags, r18: r18, limit: 60, excludeAi: excludeAI ? true : nil, seed: seed))
+        request.httpBody = try JSONEncoder().encode(CorpusTopicUpdatesQuery(tags: tags, r18: r18, limit: limit, excludeAi: excludeAI ? true : nil, seed: seed))
         let data = try await rankData(request, required: .max)
         return try JSONDecoder().decode(CorpusTopicUpdates.self, from: data)
     }
@@ -280,9 +286,9 @@ actor ShaftApiV2Client {
         guard let url = comps.url else { throw ShaftApiError.badURL }
         return try await getData(url: url)
     }
-    func getData(url: URL) async throws -> Data {
+    func getData(url: URL, timeout: TimeInterval = 15) async throws -> Data {
         var req = URLRequest(url: url)
-        req.timeoutInterval = 15
+        req.timeoutInterval = timeout
         if let required = Self.requiredRankTier(url) { return try await rankData(req, required: required) }
         let (data, resp) = try await session.data(for: req)
         guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
@@ -298,9 +304,12 @@ actor ShaftApiV2Client {
     static func requiredRankTier(_ url: URL) -> RankMembership? {
         guard url.user == nil, url.password == nil else { return nil }
         if url.scheme == "https", url.host == "pixshaft.com", (url.port ?? 443) == 443 {
-            let paths = ["/v1/artists/directory", "/v1/artists/search",
+            if url.path == "/v1/tags/suggest" { return .pro }
+            let paths = ["/v1/tags/related", "/v1/artists/directory", "/v1/artists/search",
                          "/v1/corpus/tags", "/v1/corpus/works", "/v1/corpus/topic-authors", "/v1/corpus/topic-updates",
                          "/v1/discover/tag-rank", "/v1/discover/consistent-artists", "/v1/discover/conversion-works",
+                         "/v1/discover/ugoira-works", "/v1/discover/series-works", "/v1/discover/novel-works",
+                         "/v1/discover/rising-works",
                          "/v1/discover/single-works", "/v1/discover/gallery-works"]
             return paths.contains(url.path) ? .max : nil
         }
@@ -348,11 +357,11 @@ actor ShaftApiV2Client {
         throw ShaftApiError.decode
     }
 
-    func getCorpusData(path: String, query: [URLQueryItem]) async throws -> Data {
+    func getCorpusData(path: String, query: [URLQueryItem], timeout: TimeInterval = 15) async throws -> Data {
         var comps = URLComponents(url: corpusBase.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         comps.queryItems = query
         guard let url = comps.url else { throw ShaftApiError.badURL }
-        return try await getData(url: url)
+        return try await getData(url: url, timeout: timeout)
     }
 
     private static func signHex(_ data: Data, secret: String) -> String {

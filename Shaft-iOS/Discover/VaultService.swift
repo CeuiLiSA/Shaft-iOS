@@ -21,9 +21,17 @@ struct VaultCopy {
 
 enum DiscoveryRank: String, Codable, Sendable, Hashable, CaseIterable {
     case conversion = "conversion_works", single = "single_works", gallery = "gallery_works", consistent = "consistent_artists"
+    case rising = "rising_works", ugoira = "ugoira_works", series = "series_works", novel = "novel_works"
+
+    var supportsSort: Bool { self == .series || self == .novel }
+    var hasHero: Bool { supportsSort || self == .rising || self == .ugoira }
 
     var options: [String] {
         switch self {
+        case .rising: ["30d", "90d"]
+        case .ugoira: ["all", "recent"]
+        case .series: ["manga", "novel"]
+        case .novel: ["all", "short", "medium", "long"]
         case .conversion: ["all", "gem"]
         case .single: ["all", "original", "recent"]
         case .gallery: ["8p", "15p", "story"]
@@ -108,14 +116,14 @@ enum VaultQuery: Hashable {
     case corpus(VaultSelector, VaultFilters)
     case works(String, VaultSearchFilters)
     case artists(String, average: Bool)
-    case rank(DiscoveryRank, String)
+    case rank(DiscoveryRank, String, sort: String = "popular")
 
     var path: String {
         switch self {
         case .corpus: "/v1/corpus/works"
         case .works: "/api/v1/discover/most-bookmarked"
         case .artists: "/api/v1/discover/artists"
-        case .rank(let rank, _): "/v1/discover/" + rank.rawValue.replacingOccurrences(of: "_", with: "-")
+        case .rank(let rank, _, _): "/v1/discover/" + rank.rawValue.replacingOccurrences(of: "_", with: "-")
         }
     }
 
@@ -145,8 +153,11 @@ enum VaultQuery: Hashable {
             if r18 == 0 { params["restrict"] = "sfw" }
         case let .artists(q, average):
             params = ["q": q, "sort": average ? "avg" : "total", "limit": "30"]
-        case let .rank(board, option):
+        case let .rank(board, option, sort):
             switch board {
+            case .rising: params["window"] = option
+            case .series: params["kind"] = option; params["sort"] = sort
+            case .novel: params["length"] = option; params["sort"] = sort
             case .consistent:
                 params["sort"] = option
                 params["kind"] = "illust"
@@ -174,7 +185,28 @@ enum VaultQuery: Hashable {
     }
 }
 
+enum VaultPreview {
+    static func url(_ text: String?) -> URL? {
+        guard let text, let url = URL(string: text), url.scheme == "https", url.host != nil,
+              url.user == nil, url.password == nil, !text.contains("limit_") else { return nil }
+        return url
+    }
+}
+
+struct HarvestSeries: Identifiable, HasMuteAttributes {
+    let item: SeriesRankItem
+    let novel: Bool
+    let workID: Int64?
+    let muteTags: Set<String>?
+    let muteXRestrict: Int?
+    let muteAIType: Int?
+    var muteUserID: Int64? { item.userId }
+    var id: Int64 { item.id }
+}
+
 struct VaultPage {
+    var series: [HarvestSeries] = []
+    var total: Int64?
     var illusts: [Illust] = []
     var novels: [Novel] = []
     var artists: [ArtistRankItem] = []
@@ -182,13 +214,16 @@ struct VaultPage {
     var next: String?
     var incomplete = false
     var preview = false
-    var count: Int { illusts.count + novels.count + artists.count }
+    var count: Int { illusts.count + novels.count + artists.count + series.count }
 
     mutating func append(_ page: Self) {
         var works = Set(illusts.map(\.id)), books = Set(novels.map(\.id)), users = Set(artists.map(\.id))
         illusts += page.illusts.filter { $0.id > 0 && works.insert($0.id).inserted }
         novels += page.novels.filter { $0.id > 0 && books.insert($0.id).inserted }
         artists += page.artists.filter { $0.id > 0 && users.insert($0.id).inserted }
+        var ids = Set(series.map(\.id))
+        series += page.series.filter { ids.insert($0.id).inserted }
+        if let total = page.total, total > 0 { self.total = total }
         badges.merge(page.badges) { _, new in new }
         next = page.next
         incomplete = incomplete || page.incomplete
@@ -229,11 +264,52 @@ extension ShaftApiV2Client {
 
     static func decodeVault(_ data: Data, query: VaultQuery) throws -> VaultPage {
         let root = try jsonObject(data)
-        var page = VaultPage(next: nonEmptyString(root["next_cursor"]), incomplete: !complete(root),
+        var page = VaultPage(total: int64(root["total"]), next: nonEmptyString(root["next_cursor"]), incomplete: !complete(root),
                              preview: root["preview"] as? Bool == true)
         let decoder = JSONDecoder()
         switch query {
-        case .artists, .rank(.consistent, _):
+        case .rank(.novel, _, _):
+            for row in objects(root["items"]) {
+                guard let novel = decodeBean(row["bean"], as: Novel.self, dec: decoder), novel.id > 0 else { continue }
+                page.novels.append(novel)
+            }
+        case .rank(.series, let kind, _):
+            for (index, row) in objects(root["items"]).enumerated() {
+                guard let id = int64(row["series_id"]), id > 0 else { continue }
+                let bean = row["bean"] as? [String: Any] ?? [:]
+                let urls = bean["image_urls"] as? [String: Any] ?? [:]
+                let user = row["user"] as? [String: Any] ?? [:]
+                let avatars = user["profile_image_urls"] as? [String: Any]
+                let cover = ["medium", "large", "square_medium"].compactMap { nonEmptyString(urls[$0]) }.first
+                let rank = Int(int64(row["position"]) ?? 0)
+                let item = SeriesRankItem(
+                    seriesId: id, title: nonEmptyString(row["title"]) ?? "",
+                    workCount: Int(int64(row["work_count"]) ?? 0), totalBookmarks: Int(int64(row["total_bookmarks"]) ?? 0),
+                    userId: int64(user["id"]) ?? 0, userName: nonEmptyString(user["name"]) ?? "",
+                    userAvatarUrl: nonEmptyString(avatars?["medium"]), coverUrl: cover, rank: rank > 0 ? rank : index + 1)
+                let tags = Set(objects(bean["tags"]).compactMap { tag -> String? in
+                    guard let name = nonEmptyString(tag["name"])?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+                    switch name.uppercased() {
+                    case "R-18", "R-18G": return name.uppercased()
+                    default: return name
+                    }
+                })
+                // Only a numeric zero may qualify a cover for the hero. A rating
+                // received as text can still disqualify a row in all-ages mode.
+                let rating: Int?
+                if let number = bean["x_restrict"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
+                    rating = Int(exactly: number.doubleValue)
+                } else if let value = bean["x_restrict"] as? String, let parsed = Int(value), parsed > 0 {
+                    rating = parsed
+                } else {
+                    rating = nil
+                }
+                page.series.append(HarvestSeries(item: item, novel: (nonEmptyString(row["kind"]) ?? kind) == "novel",
+                    workID: int64(bean["id"] ?? row["cover_work_id"]), muteTags: tags,
+                    muteXRestrict: rating,
+                    muteAIType: int64(bean["illust_ai_type"] ?? bean["novel_ai_type"]).map(Int.init)))
+            }
+        case .artists, .rank(.consistent, _, _):
             let artists = try decodeArtists(data)
             page.artists = artists.items
             if case .artists = query { page.next = query.validNext(artists.nextUrl) }

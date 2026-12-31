@@ -240,6 +240,36 @@ final class VaultFeed {
     }
 }
 
+extension VaultPage {
+    @MainActor func visible(limit: Int) -> Self {
+        let mute = MuteStore.shared
+        var result = self
+        result.illusts = mute.filter(Array(illusts.prefix(limit))).filter { !mute.isIllustMuted($0.id) }
+        result.novels = mute.filter(Array(novels.prefix(limit))).filter { !mute.isNovelMuted($0.id) }
+        result.artists = artists.prefix(limit).filter { !mute.isUserMuted($0.id) }
+        result.series = mute.filter(Array(series.prefix(limit))).filter {
+            guard let id = $0.workID else { return true }
+            return $0.novel ? !mute.isNovelMuted(id) : !mute.isIllustMuted(id)
+        }
+        return result
+    }
+
+    var safeCover: URL? {
+        func safe(_ work: some HasMuteAttributes) -> Bool {
+            work.muteXRestrict == 0 && !(work.muteTags ?? []).contains {
+                ["r-18", "r-18g"].contains($0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+            }
+        }
+        func url(_ urls: ImageUrls?) -> URL? {
+            VaultPreview.url(urls?.medium ?? urls?.large ?? urls?.squareMedium)
+        }
+        for work in illusts where safe(work) { if let cover = url(work.imageUrls) { return cover } }
+        for book in novels where safe(book) { if let cover = url(book.imageUrls) { return cover } }
+        for row in series where safe(row) { if let cover = VaultPreview.url(row.item.coverUrl) { return cover } }
+        return nil
+    }
+}
+
 struct VaultResults: View {
     let query: VaultQuery
     @Environment(OnboardingStore.self) private var language
@@ -248,14 +278,13 @@ struct VaultResults: View {
     @State private var mute = MuteStore.shared
     private var copy: VaultCopy { .init(tag: language.activeTag) }
     private var r18: Int { mute.hideR18 ? 0 : 2 }
-    private var works: [Illust] { mute.filter(Array(feed.page.illusts.prefix(preview.limit))).filter { !mute.isIllustMuted($0.id) } }
-    private var novels: [Novel] { mute.filter(Array(feed.page.novels.prefix(preview.limit))).filter { !mute.isNovelMuted($0.id) } }
-    private var artists: [ArtistRankItem] { feed.page.artists.prefix(preview.limit).filter { !mute.isUserMuted($0.id) } }
+    @Environment(\.pushRoute) private var push
     var body: some View {
         let matched = feed.matches(request)
-        let images = matched ? works : []
-        let books = matched ? novels : []
-        let users = matched ? artists : []
+        let visible = matched ? feed.page.visible(limit: preview.limit) : VaultPage()
+        let images = visible.illusts
+        let books = visible.novels
+        let users = visible.artists
         LazyVStack(spacing: 10) {
             if matched && feed.page.incomplete {
                 Text(copy("corpus_search_incomplete_banner")).font(.footnote).foregroundStyle(.secondary).padding(12)
@@ -275,6 +304,19 @@ struct VaultResults: View {
                 }.padding(.horizontal, 8)
             }
             if !books.isEmpty { NovelListContent(novels: books, hasMore: false, onLoadMore: nil) }
+            ForEach(visible.series) { entry in
+                let item = entry.item
+                SeriesCard(model: SeriesCardModel(
+                    title: item.title, coverUrl: item.coverUrl,
+                    countText: language.t(.seriesEpisodeCount, String(item.workCount)),
+                    subtitle: language.t(.seriesTotalBookmarks, RankCountFormat.compact(item.totalBookmarks)),
+                    subtitleAccent: true, authorName: item.userName, authorAvatarUrl: item.userAvatarUrl, rank: item.rank
+                ), onAuthorTap: {
+                    if item.userId > 0 { push(.userProfile(item.userId)) }
+                }).onTapGesture {
+                    push(entry.novel ? .novelSeries(seriesId: entry.id) : .illustSeries(seriesId: entry.id))
+                }.padding(.horizontal, 12)
+            }
             ForEach(users) { artist in
                 ArtistPreviewRow(user: artist.user, illusts: mute.filter(artist.illusts).filter { !mute.isIllustMuted($0.id) },
                                  subtitle: subtitle(artist), requireKnownFollowState: true)
@@ -289,7 +331,7 @@ struct VaultResults: View {
                 InlineError(message: error) { Task { await load(reset: feed.page.count == 0) } }
             } else if !matched || (feed.busy && feed.page.count == 0) {
                 WaterfallSkeleton(columns: mute.waterfallColumns)
-            } else if images.isEmpty && books.isEmpty && users.isEmpty && feed.page.next == nil {
+            } else if visible.count == 0 && feed.page.next == nil {
                 ContentUnavailableView(emptyTitle, systemImage: "rectangle.stack")
             }
             if matched {
@@ -468,6 +510,7 @@ struct VaultHub: View {
             }
             if case .tag(let tag) = selector {
                 FlowLayout(spacing: 8) {
+                    heroLink(copy("tag_constellation_open_from_tag"), "sparkles") { push(.tagConstellation(tag: tag)) }
                     heroLink(copy("corpus_tag_detail_pixiv_search"), "magnifyingglass") { push(.searchResults(word: tag)) }
                     heroLink(copy("corpus_tag_detail_save_channel"), "plus") { channels.reload(); addingTag = tag }
                     heroLink(language.t(.corpusTopicAuthors), "person.2") { openAuthors(tag) }
@@ -490,16 +533,27 @@ struct VaultHub: View {
                             .background(.white.opacity(0.19), in: Capsule())
                             .overlay { Capsule().strokeBorder(.white.opacity(0.28), lineWidth: 0.5) }
                     }.padding(.top, 16)
-                    if let week = stats?.windows["week"] {
-                        Button { tab = 3 } label: {
-                            HStack(spacing: 7) {
-                                Circle().fill(Color(hex: 0x4ADE80)).frame(width: 6, height: 6)
-                                Text(copy("corpus_hub_hero_pulse_line", vaultCount(week.total_events), vaultCount(week.active_clients)))
-                                Image(systemName: "chevron.right")
-                            }.font(.caption.weight(.medium)).padding(.horizontal, 11).padding(.vertical, 5)
-                                .background(.white.opacity(0.15), in: Capsule())
-                        }.padding(.top, 12)
-                    }
+                    FlowLayout(spacing: 8) {
+                        Button { push(.tagConstellation()) } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "sparkles").font(.system(size: 13)).foregroundStyle(Color(hex: 0xFEF08A))
+                                Text(copy("tag_constellation_entry_pill")).font(.montserratBold(11.5, relativeTo: .caption))
+                            }.padding(.horizontal, 12).padding(.vertical, 5)
+                                .background(Color(hex: 0x7DD3FC).opacity(0.2), in: Capsule())
+                                .overlay { Capsule().strokeBorder(Color(hex: 0x7DD3FC).opacity(0.4), lineWidth: 0.5) }
+                                .frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        if let week = stats?.windows["week"] {
+                            Button { tab = 3 } label: {
+                                HStack(spacing: 7) {
+                                    Circle().fill(Color(hex: 0x4ADE80)).frame(width: 6, height: 6)
+                                    Text(copy("corpus_hub_hero_pulse_line", vaultCount(week.total_events), vaultCount(week.active_clients)))
+                                    Image(systemName: "chevron.right")
+                                }.font(.caption.weight(.medium)).padding(.horizontal, 11).padding(.vertical, 5)
+                                    .background(.white.opacity(0.15), in: Capsule())
+                            }.frame(minHeight: 44)
+                        }
+                    }.padding(.top, 4)
                 }
             }
         }.buttonStyle(PlazaPressStyle()).foregroundStyle(.white)

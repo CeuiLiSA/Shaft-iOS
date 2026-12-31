@@ -20,6 +20,7 @@ struct RankAccessSpec: Equatable {
         case .ugoiraRank: self.init(.ugoiraRank, .pro, "ugoira")
         case .novelLengthRank: self.init(.novelLengthRank, .pro, "novel_length")
         case .trendingArtists: self.init(.trendingArtistsTitle, .pro, "trending_artists")
+        case .tagConstellation: self.init(.tagRank, .max, "tag_constellation")
         case .tagRank: self.init(.tagRank, .max, "tag")
         case .vaultSearch: self.init(.corpusLibrary, .pro, "corpus_search")
         case .artistHub: self.init(.artistRank, .max, "artist_hub")
@@ -36,6 +37,7 @@ struct RankAccessSpec: Equatable {
     @MainActor func displayTitle(_ l10n: OnboardingStore) -> String {
         let copy = VaultCopy(tag: l10n.activeTag)
         if benefit == "corpus_search" { return copy("corpus_search_gate_title") }
+        if benefit == "tag_constellation" { return copy("tag_constellation_title") }
         if benefit == "artist_hub" { return copy("artist_hub_title") }
         return DiscoveryRank(rawValue: benefit) == nil ? l10n.t(title) : copy(benefit + "_rank_title")
     }
@@ -145,7 +147,7 @@ struct RankAccessHost: ViewModifier {
 
     private var requiresFullAccess: Bool {
         switch route {
-        case .vaultChannel, .corpusTopicUpdates, .corpusTopicAuthors: true
+        case .tagConstellation, .vaultChannel, .corpusTopicUpdates, .corpusTopicAuthors: true
         default: false
         }
     }
@@ -160,7 +162,7 @@ struct RankAccessHost: ViewModifier {
                     ContentUnavailableView {
                         Label(spec.displayTitle(l10n), systemImage: "lock")
                     } description: {
-                        Text(copy("rank_gate_benefit_corpus_library"))
+                        Text(copy(spec.benefit == "tag_constellation" ? "tag_constellation_max_gate_desc" : "rank_gate_benefit_corpus_library"))
                     } actions: {
                         Button(copy("rank_gate_footer_cta_max")) { reason = .topic }
                             .buttonStyle(.borderedProminent)

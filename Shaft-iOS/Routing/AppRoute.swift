@@ -117,6 +117,7 @@ enum AppRoute: Hashable, Codable, Sendable {
     case artlists(mine: Bool)
     case artlistCatalog(ArtlistScope)
     case artlistDetail(Int64)
+    case tagConstellation(tag: String? = nil)
     case corpusTagDetail(tag: String)
     case corpusTopicAuthors(tag: String)
     case corpusTopicUpdates(tags: [String])

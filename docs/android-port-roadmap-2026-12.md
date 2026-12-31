@@ -2,7 +2,7 @@
 
 > **同步基线**
 > - **Shaft-iOS 基线提交**：`fdc4477`（2026-12-16，`feat(port): 移植发现榜单与 Shaft珍藏库 V3、画单分组及白名单标签`）
-> - **Pixiv-Shaft 参考 HEAD**：`cba3661c6`（2026-12-28，Android `classic` 分支）
+> - **Pixiv-Shaft 参考 HEAD**：`c07be57b2`（2026-12-31，Android `classic` 分支）
 > - **移植原则**：业务逻辑、API 契约、数据结构、交互状态与 UI 排版按 Pixiv-Shaft **1:1 像素级还原**；在导航栏、浮层胶囊、滚动边缘、分段控件等适合发挥 iOS 平台特性的位置保留 **iOS 原生特效**（iOS 26+ 液态玻璃 `glassEffect` / `GlassEffectContainer` / `nativeScrollEdges(.soft)` / 原生触控与系统控件）。
 > - **推进方式**：每次会话只完整实现、编译验证并单测验收 **1 个大模块**，完成后勾选下方进度并记录提交/验证结果。
 
@@ -17,8 +17,10 @@
 | 3 | **Pixiv V3 插画 / 漫画投稿工作台与一级详情预览** | `68b0fc4d4`, `7e92bf4e5`, `bd8c1b335` | 超大（~11.5k LOC） | ✅ 已完成（2026-12-28） |
 | 4 | **首页侧边栏重做与自定义增减 / 固定 / 排序** | `8effa3f29`, `8ffcc07d2` | 中（~2.7k LOC） | ✅ 已完成（2026-12-29） |
 | 5 | **一级详情页多风格 Metal Shader 翻页动画（AGSL → Metal）** | `8267a2ada`, `1dcf9e37d`, `1b54a7105` | 中（~2k LOC） | ✅ 已完成（2026-12-29） |
-| 6 | **可拖拽交互的 Shaft 3D 开发者工牌页（关于页联动主题色挂绳）** | `8b38986d0`, `367240391` | 中大（~3.8k LOC） | ⬜ 待开始 |
+| 6 | **可拖拽交互的 Shaft 3D 开发者工牌页（关于页联动主题色挂绳）** | `8b38986d0`, `367240391` | 中大（~3.8k LOC） | ⏸ 暂缓，未接入应用 |
 | 7 | **网页登录两段式校验 + 云历史同步加固与邮箱恢复 + 近期体验细节集群** | `62477ab10..8bbacce69`, `9cc72ac67`, `d6b326f74`, `4ff452591..ea9f5209f`, `e6a92aed4`, `22e168788`, `a975385fa`, `1f69fc5e2`, `f879525a9`, `930cb5f2e`, `70ce8b3f8` | 中大（多点整合） | ✅ 已完成（2026-12-29） |
+| 8 | **发现页精选动图、精选连载、精选小说与新锐黑马榜** | `9658519ce`、`ac28e8769`、`b60c6e55c`、`c53cf56a6` | 中 | ✅ 已接入（2026-12-31） |
+| 9 | **审美引力星图、迷雾探索与双星融合** | `38018a711`、`a6b2465b8`、`50b5d8c70` | 大 | ✅ 已接入（2026-12-31） |
 
 ---
 
@@ -158,3 +160,29 @@
 - **落地文件**：
   - 新增：`Shaft-iOS/Account/PixivWebSession.swift`、`Shaft-iOS/History/HistoryUploadPayload.swift`、`Shaft-iOS/Download/DownloadConcurrencyPolicy.swift`、`Shaft-iOS/Detail/ArtworkTitleSearch.swift`、`Shaft-iOS/Localization/Module7Strings.swift`、`Shaft-iOS/Localization/module7-strings.json`、`scripts/sync-module7-strings.py`、`Shaft-iOSTests/Module7Tests.swift`
   - 更新：`Shaft-iOS/Discover/WebDiscoveryView.swift`、`Shaft-iOS/More/MoreView.swift`、`Shaft-iOS/More/SettingsView.swift`、`Shaft-iOS/More/AppSettingsStore.swift`、`Shaft-iOS/Backup/BackupPreferenceSchema.swift`、`Shaft-iOS/Home/HomeView.swift`、`Shaft-iOS/History/HistoryCloud.swift`、`Shaft-iOS/History/HistoryStore.swift`、`Shaft-iOS/History/HistoryView.swift`、`Shaft-iOS/LoginView.swift`、`Shaft-iOS/Routing/AppRoute.swift`、`Shaft-iOS/Routing/RouteHost.swift`、`Shaft-iOS/Search/SearchView.swift`、`Shaft-iOS/PixivAPI/PixivModels.swift`、`Shaft-iOS/Common/InteractionStore.swift`、`Shaft-iOS/Common/BookmarkFeedback.swift`、`Shaft-iOS/Detail/IllustDetailView.swift`、`Shaft-iOS/Detail/NovelDetailView.swift`、`Shaft-iOS/Detail/CommentsView.swift`、`Shaft-iOS/Detail/UserListsViews.swift`、`Shaft-iOS/ComicReader/ComicReaderView.swift`、`Shaft-iOS/Snapshot/ArtworkSnapshotStore.swift`、`Shaft-iOS/Snapshot/ArtworkSnapshotViews.swift`、`Shaft-iOS/Download/DownloadManager.swift`、`Shaft-iOS/Download/BulkSelectView.swift`、`Shaft-iOS/BookmarkLibrary/BookmarkShelfFetcher.swift`、`Shaft-iOS/BookmarkLibrary/BookmarkMirrorDatabase.swift`、`Shaft-iOS/BookmarkLibrary/BookmarkMirrorService.swift`、`Shaft-iOS.xcodeproj/project.pbxproj`
+
+### 模块 8　发现页新增榜单
+
+发现页五栏分别保留 4、5、5、5、3 个入口。「精选」按高收藏率、精选动图、精选连载、精选小说排序。「时间」首项是新锐黑马榜。单图和图集移至「标签」，「作品」中的原榜单继续独立提供。
+
+| 榜单 | 接口 | 筛选 | 排序 |
+|---|---|---|---|
+| 精选动图 | `/v1/discover/ugoira-works` | `scope=all/recent` | 服务端默认 |
+| 精选连载 | `/v1/discover/series-works` | `kind=manga/novel` | `sort=popular/recent` |
+| 精选小说 | `/v1/discover/novel-works` | `length=all/short/medium/long` | `sort=popular/recent` |
+| 新锐黑马 | `/v1/discover/rising-works` | `window=30d/90d` | 服务端默认 |
+
+- 四榜复用 `VaultFeed` 和 `RankAccessHost`。启用权益限制时默认页可预览，切换非默认筛选、排序和继续翻页需要 MAX。
+- 首屏显示总数与安全封面，筛选条随滚动吸顶。连载卡按类型打开漫画或小说系列，头像进入作者页。
+- 在 iOS 26.5 模拟器以全年龄条件验证 16 种筛选组合和四榜默认页的第二页，使用 `DiscoveryV3Tests` 覆盖路径、权益、数据类型、系列去重和封面分级。
+
+### 模块 9　审美引力星图
+
+- 从「发现 → 标签」、珍藏库首页或标签详情进入。星图受 MAX 权益控制。`/v1/tags/related` 提供共现关系，`/v1/tags/suggest` 提供双语搜索和缩略图。
+- iOS 使用近 30 天的浏览记录、收藏镜像及固定和搜索过的标签计算个人星域。迷雾记录按账号保留。网络不可用时可从本机共现记录生成星图。
+- `Discover/Constellation` 使用 MTKView 和 Metal 批量绘制轨道、星体与标签，缓存星云背景、文字和缩略图。拖动、缩放与跃迁时请求屏幕最高刷新率。支持雷达、双星磁吸、翻牌和交集作品流。
+- 珍藏库双标签交集与 Pixiv 搜索各自保留翻页位置，合并时过滤和去重。可以保存兴趣频道或进入 Pixiv 深度搜索。
+- `ConstellationTests` 覆盖共现图、账号隔离、手势物理、双来源分页、频道保存和界面渲染。以「星空 × 風景」验证真实交集首屏与翻牌。七种语言由 `scripts/sync-discovery-v3.py` 同步。
+- `testOrbitFramePacingDuringDrag` 在包含 16 颗卫星的样例星图上回放 3 秒拖动。iPhone 15 Pro Max 真机 Debug 构建通过 Metal `presentedTime` 记录到 343 帧，首尾相隔 2.984 秒，平均 114.6 fps，帧间隔 P95 为 8.34 毫秒，最长 58.35 毫秒。这组数据只覆盖样例星图的拖动，不包含在线加载和缩略图解码。
+
+**2026-12-31 回归记录**　iPhone 17 Pro 模拟器（iOS 26.5）运行 `Shaft-iOSTests`，344 项通过，0 项失败，0 项跳过。两个新增 Android 字符串文件共 78 个键，七种语言均已覆盖。视觉检查使用 iOS 模拟器截图，尚未进行双端截图的逐像素差异比较。

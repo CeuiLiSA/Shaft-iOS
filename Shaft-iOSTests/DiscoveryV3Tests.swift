@@ -148,8 +148,9 @@ final class DiscoveryV3Tests: XCTestCase {
         XCTAssertEqual(result["a"], candidates[0].url)
         XCTAssertEqual(result["b"], candidates[1].url)
         XCTAssertNil(result["c"])
-        XCTAssertEqual(DiscoveryRanks.catalog.map(\.count), [4, 5, 5, 2, 2])
-        XCTAssertEqual(Set(DiscoveryRanks.catalog.flatMap { $0.map(\.id) }).count, 17)
+        XCTAssertEqual(DiscoveryRanks.catalog.map(\.count), [4, 5, 5, 5, 3])
+        XCTAssertEqual(Set(DiscoveryRanks.catalog.flatMap { $0.map(\.id) }).count, 22)
+        XCTAssertEqual(DiscoveryRanks.catalog[3].first?.route, .tagConstellation())
         XCTAssertEqual(DiscoveryRanks.catalog[2].first?.id, "artist_hub")
     }
 
@@ -178,6 +179,8 @@ final class DiscoveryV3Tests: XCTestCase {
         let language = OnboardingStore()
         language.chosenTag = "zh-Hans"
         let screens: [(String, AnyView)] = [
+            ("rank-novel", AnyView(DiscoveryRankPage(rank: .novel))),
+            ("rank-series", AnyView(DiscoveryRankPage(rank: .series))),
             ("vault", AnyView(VaultHub())),
             ("vaultsearch", AnyView(VaultSearch(initial: "", artists: false))),
             ("vaultstats", AnyView(VaultPanorama(stats: VaultStats(windows: [
@@ -192,17 +195,17 @@ final class DiscoveryV3Tests: XCTestCase {
                                                    suggestions: ["光", "山", "海", "夜景"])))
         ]
         for (name, content) in screens {
-            let width: CGFloat = name == "artist" ? 320 : 390
+            let width: CGFloat = ["artist", "rank-novel"].contains(name) ? 320 : 390
             let height: CGFloat = 844
             let view = NavigationStack { content }.environment(language)
-                .environment(\.colorScheme, name == "artist" || name == "channel" ? .dark : .light)
+                .environment(\.colorScheme, ["artist", "channel", "rank-series"].contains(name) ? .dark : .light)
             let host = UIHostingController(rootView: view)
             let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: height))
             window.rootViewController = host
             window.isHidden = false
             defer { window.isHidden = true }
             host.view.layoutIfNeeded()
-            try await Task.sleep(for: .milliseconds(name == "vault" ? 2200 : 1000))
+            try await Task.sleep(for: .milliseconds(name == "vault" || name.hasPrefix("rank-") ? 2400 : 1000))
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
             let image = UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { _ in
@@ -243,6 +246,110 @@ final class DiscoveryV3Tests: XCTestCase {
             attachment.name = "discovery-\(Int(width))"
             attachment.lifetime = .keepAlways
             add(attachment)
+        }
+    }
+}
+
+extension DiscoveryV3Tests {
+    func testHarvestCatalogAndFilters() throws {
+        XCTAssertEqual(DiscoveryRanks.catalog[0].map(\.route), [
+            .discoveryRank(.conversion), .discoveryRank(.ugoira), .discoveryRank(.series), .discoveryRank(.novel)
+        ])
+        XCTAssertEqual(DiscoveryRanks.catalog[3].suffix(2).map(\.route), [.discoveryRank(.single), .discoveryRank(.gallery)])
+        XCTAssertEqual(DiscoveryRanks.catalog[4].first?.route, .discoveryRank(.rising))
+        let cases: [(DiscoveryRank, String, String, [String])] = [
+            (.rising, "rising-works", "window", ["30d", "90d"]),
+            (.ugoira, "ugoira-works", "scope", ["all", "recent"]),
+            (.series, "series-works", "kind", ["manga", "novel"]),
+            (.novel, "novel-works", "length", ["all", "short", "medium", "long"])
+        ]
+        for (board, path, key, options) in cases {
+            XCTAssertEqual(board.options, options)
+            XCTAssertTrue(board.hasHero)
+            for option in options {
+                for sort in ["popular", "recent"] {
+                    let query = VaultQuery.rank(board, option, sort: sort)
+                    XCTAssertEqual(query.path, "/v1/discover/" + path)
+                    let url = try XCTUnwrap(URL(string: "https://pixshaft.com" + query.path))
+                    XCTAssertEqual(ShaftApiV2Client.requiredRankTier(url), .max)
+                    var expected = ["limit":"30", "r18":"2", "cursor":"a+b", key:option]
+                    if board == .series || board == .novel { expected["sort"] = sort }
+                    XCTAssertEqual(query.parameters(r18: 2, cursor: "a+b"), expected)
+                }
+            }
+        }
+        for language in ["zh-Hans","zh-Hant","en","ja","ko","ru","tr"] {
+            let copy = VaultCopy(tag: language)
+            XCTAssertTrue(copy("harvest_rank_total_count", "55").contains("55"))
+            XCTAssertTrue(copy("tag_constellation_hud_telemetry", "1", "2", "3").contains("1/2"))
+            for rank in DiscoveryRank.allCases where rank.hasHero {
+                for key in [rank.rawValue + "_rank", "discover_rank_desc_" + rank.rawValue, "rank_gate_benefit_" + rank.rawValue] {
+                    XCTAssertNotEqual(copy(key), key)
+                }
+            }
+        }
+    }
+
+    func testHarvestSeriesAndSafeHero() throws {
+        let data = Data(#"""
+        {"total":121,"preview":true,"items":[
+          {"series_id":0},
+          {"series_id":1,"bean":{"image_urls":{"medium":"https://example.org/missing"}}},
+          {"series_id":2,"bean":{"x_restrict":1,"image_urls":{"medium":"https://example.org/adult"}}},
+          {"series_id":3,"bean":{"x_restrict":0,"tags":[{"name":"r-18g"}],"image_urls":{"large":"https://example.org/hidden"}}},
+          {"series_id":4,"bean":{"x_restrict":false,"image_urls":{"medium":"https://example.org/boolean"}}},
+          {"series_id":"12345678910","kind":"novel","title":"N","position":9,"work_count":12,"total_bookmarks":875,
+           "user":{"id":11,"name":"A","profile_image_urls":{"medium":"https://example.org/author"}},
+           "bean":{"x_restrict":0,"image_urls":{"medium":"https://example.org/safe","large":"https://example.org/large"}}}
+        ]}
+        """#.utf8)
+        let page = try ShaftApiV2Client.decodeVault(data, query: .rank(.series, "manga"))
+        XCTAssertEqual(page.count, 5)
+        XCTAssertEqual(page.safeCover?.absoluteString, "https://example.org/safe")
+        XCTAssertTrue(page.preview)
+        let last = try XCTUnwrap(page.series.last)
+        XCTAssertTrue(last.novel)
+        XCTAssertEqual(last.item.rank, 9)
+        XCTAssertEqual(last.item.userId, 11)
+        XCTAssertEqual(last.item.workCount, 12)
+        XCTAssertEqual(last.item.totalBookmarks, 875)
+        var merged = VaultPage()
+        merged.append(page)
+        merged.append(page)
+        XCTAssertEqual(merged.count, 5)
+        XCTAssertEqual(merged.total, 121)
+    }
+
+    func testSeriesHeroRejectsMalformedRatingsAndPaddedAdultTags() throws {
+        let data = Data(#"""
+        {"items":[
+          {"series_id":1,"bean":{"x_restrict":0.5,"image_urls":{"medium":"https://example.org/bad-rating"}}},
+          {"series_id":2,"bean":{"x_restrict":0,"tags":[{"name":" R-18G "}],"image_urls":{"medium":"https://example.org/adult"}}},
+          {"series_id":3,"bean":{"x_restrict":"1","image_urls":{"medium":"https://example.org/adult-2"}}}
+        ]}
+        """#.utf8)
+        let page = try ShaftApiV2Client.decodeVault(data, query: .rank(.series, "manga"))
+        XCTAssertNil(page.safeCover)
+        XCTAssertEqual(page.series.last?.muteXRestrict, 1)
+        XCTAssertTrue(page.series[1].muteTags?.contains("R-18G") == true)
+    }
+
+    func testHarvestWorkTypesAndBookmarks() throws {
+        let data = Data(#"""
+        {"next_cursor":"next","items":[{"bean":null},{"badge_text":"rank",
+          "bean":{"id":19,"type":"ugoira","is_bookmarked":true,"x_restrict":0,"image_urls":{"medium":"https://example.org/work"}}}]}
+        """#.utf8)
+        let novels = try ShaftApiV2Client.decodeVault(data, query: .rank(.novel, "short"))
+        XCTAssertEqual(novels.novels.map(\.id), [19])
+        XCTAssertEqual(novels.novels.first?.isBookmarked, false)
+        XCTAssertTrue(novels.illusts.isEmpty)
+        for board in [DiscoveryRank.rising, .ugoira] {
+            let page = try ShaftApiV2Client.decodeVault(data, query: .rank(board, board.options[0]))
+            XCTAssertEqual(page.illusts.map(\.id), [19])
+            XCTAssertEqual(page.illusts.first?.isBookmarked, false)
+            XCTAssertEqual(page.badges[19], "rank")
+            XCTAssertEqual(page.next, "next")
+            XCTAssertEqual(page.safeCover, novels.safeCover)
         }
     }
 }

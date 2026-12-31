@@ -68,8 +68,9 @@ struct DiscoveryRanks: View {
     private static let consistent = Entry("consistent_artists", nil, "consistent_artists", "person.badge.shield.checkmark", .discoveryRank(.consistent))
     static let catalog: [[Entry]] = [
         [.init("conversion_works", nil, "conversion", "sparkles", .discoveryRank(.conversion)),
-         .init("single_works", nil, "single", "photo", .discoveryRank(.single)),
-         .init("gallery_works", nil, "gallery", "square.grid.2x2.fill", .discoveryRank(.gallery)), consistent],
+         .init("ugoira_works", nil, "ugoira_works", "play.fill", .discoveryRank(.ugoira)),
+         .init("series_works", nil, "series_works", "list.bullet", .discoveryRank(.series)),
+         .init("novel_works", nil, "novel_works", "book.fill", .discoveryRank(.novel))],
         [.init("wallpaper_rank", .wallpaperRank, "wallpaper", "iphone", .wallpaperRank),
          .init("ugoira_rank", .ugoiraRank, "ugoira", "play.fill", .ugoiraRank),
          .init("series_rank", .seriesRank, "series", "books.vertical.fill", .seriesRank),
@@ -79,9 +80,13 @@ struct DiscoveryRanks: View {
          .init("artist_rank", .artistRank, "artist", "person.fill", .artistRank(mode: "total")),
          .init("trending_artists", .trendingArtists, "trending_artists", "flame.fill", .trendingArtists),
          .init("artist_avg_rank", .artistAvgRank, "artist_avg", "star.fill", .artistRank(mode: "avg")), consistent],
-        [.init("tag_rank", .tagRank, "tag", "tag.fill", .tagRank),
-         .init("corpus_library", .corpusLibrary, "corpus", "magnifyingglass", .corpusLibrary)],
-        [.init("month_rank", .monthRank, "month", "calendar", .monthRank),
+        [.init("tag_constellation", nil, "tag_constellation", "sparkles", .tagConstellation()),
+         .init("tag_rank", .tagRank, "tag", "tag.fill", .tagRank),
+         .init("corpus_library", .corpusLibrary, "corpus", "magnifyingglass", .corpusLibrary),
+         .init("single_works", nil, "single", "photo", .discoveryRank(.single)),
+         .init("gallery_works", nil, "gallery", "square.grid.2x2.fill", .discoveryRank(.gallery))],
+        [.init("rising_works", nil, "rising_works", "flame.fill", .discoveryRank(.rising)),
+         .init("month_rank", .monthRank, "month", "calendar", .monthRank),
          .init("year_rank", .yearRank, "year", "calendar.circle", .yearRank)]
     ]
 
@@ -196,7 +201,7 @@ struct DiscoveryRanks: View {
                         }.frame(width: 60, height: 60).clipShape(.rect(cornerRadius: 14))
                         VStack(alignment: .leading, spacing: 4) {
                             let heading = item.title.map { language.t($0) }
-                                ?? (item.id == "artist_hub" ? copy("artist_hub_title") : copy(item.id + "_rank"))
+                                ?? copy(item.id + (["artist_hub", "tag_constellation"].contains(item.id) ? "_title" : "_rank"))
                             PlazaText(value: heading, size: 16, weight: 600)
                             PlazaText(value: copy("discover_rank_desc_" + item.subtitle), size: 12.5, color: Theme.v3Text2)
                         }.padding(.leading, 14).padding(.trailing, 10).frame(maxWidth: .infinity, alignment: .leading)
@@ -213,21 +218,137 @@ struct DiscoveryRankPage: View {
     let rank: DiscoveryRank
     @State private var feed = VaultFeed()
     @State private var index = 0
+    @State private var sort = "popular"
+    @State private var collapsed = false
     @Environment(\.rankPreview) private var preview
     @Environment(OnboardingStore.self) private var language
+    private var copy: VaultCopy { .init(tag: language.activeTag) }
+    private var title: String { copy(rank.rawValue + "_rank_title") }
+    private var query: VaultQuery {
+        .rank(rank, rank.options[preview.gated ? 0 : index], sort: preview.gated ? "popular" : sort)
+    }
+    private var titles: [String] { rank.options.map { copy(rank.rawValue + "_tab_" + $0) } }
 
     var body: some View {
-        let copy = VaultCopy(tag: language.activeTag)
-        VStack(spacing: 0) {
-            VaultTabs(titles: rank.options.map { copy(rank.rawValue + "_tab_" + $0) },
-                      index: Binding(get: { index }, set: { value in
-                          if preview.gated && value != 0 { preview.open(.picker) } else { index = value }
-                      }))
-            ScrollView { VaultResults(query: .rank(rank, rank.options[index]), feed: feed) }
+        Group {
+            if rank.hasHero {
+                ScrollView {
+                    LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
+                        header
+                        Section {
+                            VaultResults(query: query, feed: feed)
+                        } header: {
+                            filters
+                        }
+                    }
+                }
+                .nativeScrollEdges()
                 .refreshable { await feed.refresh() }
-        }.background(Theme.v3Bg).navigationTitle(copy(rank.rawValue + "_rank_title"))
-            .navigationBarTitleDisplayMode(.inline)
-            .onChange(of: preview.gated) { _, locked in if locked { index = 0 } }
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 104 }
+                    action: { _, flag in collapsed = flag }
+                .navigationTitle(collapsed ? title : "")
+                .toolbarBackground(collapsed ? .automatic : .hidden, for: .navigationBar)
+                .toolbarColorScheme(collapsed ? nil : .dark, for: .navigationBar)
+            } else {
+                VStack(spacing: 0) {
+                    VaultTabs(titles: titles, index: Binding(get: { index }, set: choose))
+                    ScrollView { VaultResults(query: query, feed: feed) }
+                        .refreshable { await feed.refresh() }
+                }.navigationTitle(title)
+            }
+        }
+        .background(Theme.v3Bg).navigationBarTitleDisplayMode(.inline)
+        .onChange(of: preview.gated) { _, locked in
+            if locked { index = 0; sort = "popular" }
+        }
+    }
+
+    private func choose(_ value: Int) {
+        if preview.gated && value != 0 { preview.open(.picker) } else { index = value }
+    }
+
+    private var header: some View {
+        let current = feed.matches(.init(query: query, r18: MuteStore.shared.hideR18 ? 0 : 2,
+                                         gated: preview.gated, uid: RankEntitlements.shared.owner))
+        let page = current ? feed.page.visible(limit: preview.limit) : VaultPage()
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                eyebrow(copy("harvest_rank_eyebrow_max"), brand: true)
+                if let total = page.total, total > 0 {
+                    eyebrow(copy("harvest_rank_total_count", total.formatted())).transition(.opacity)
+                }
+            }.animation(.easeInOut(duration: 0.22), value: page.total)
+            PlazaText(value: title, size: 24, weight: 700, color: .white).shadow(radius: 3, y: 1).padding(.top, 8)
+            PlazaText(value: copy("discover_rank_desc_" + rank.rawValue), size: 13, weight: 500, color: .white.opacity(0.87))
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 5)
+        }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 38)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                GeometryReader { geometry in
+                    ArtlistStage(url: page.safeCover, hero: true)
+                        .padding(.top, -max(0, geometry.frame(in: .global).minY))
+                }
+            }.padding(.bottom, -18)
+    }
+
+    private func eyebrow(_ text: String, brand: Bool = false) -> some View {
+        PlazaText(value: text, size: 10.5, weight: 700, color: .white.opacity(0.94))
+            .tracking(brand ? 0.84 : 0).padding(.horizontal, 9).padding(.vertical, 3)
+            .background(.white.opacity(brand ? 0.2 : 0.15), in: Capsule())
+            .overlay { Capsule().strokeBorder(.white.opacity(brand ? 0.30 : 0.24), lineWidth: 0.5) }
+    }
+
+    private var filters: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                ScrollView(.horizontal) { options }.scrollIndicators(.hidden)
+                    .frame(minWidth: 114, idealWidth: 114, maxWidth: .infinity)
+                sorting
+            }
+            VStack(alignment: .trailing, spacing: 0) {
+                ScrollView(.horizontal) { options }.scrollIndicators(.hidden)
+                ScrollView(.horizontal) { sorting }.scrollIndicators(.hidden)
+            }
+        }
+        .padding(.horizontal, 14).padding(.top, 7).padding(.bottom, 5)
+        .background(Theme.v3Bg, in: .rect(topLeadingRadius: 18, topTrailingRadius: 18))
+        .overlay(alignment: .bottom) { Divider() }
+        .sensoryFeedback(.selection, trigger: query) { _, _ in AppSettingsStore.shared.hapticControlsEnable }
+    }
+
+    private var options: some View {
+        HStack(spacing: 8) {
+            ForEach(rank.options.indices, id: \.self) { i in
+                let selected = i == index
+                Button { choose(i) } label: {
+                    PlazaText(value: titles[i], size: 12.5, weight: 600, color: selected ? .white : Theme.v3Text2)
+                        .fixedSize().padding(.horizontal, 14).padding(.vertical, 6).frame(minHeight: 34)
+                        .background(selected ? Theme.brand : Theme.v3Surface2, in: Capsule())
+                        .overlay { Capsule().strokeBorder(selected ? .clear : ArtlistPalette.hairline, lineWidth: 0.5) }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }.fixedSize()
+    }
+
+    @ViewBuilder private var sorting: some View {
+        if rank.supportsSort {
+            HStack(spacing: 0) {
+                ForEach(["popular", "recent"], id: \.self) { key in
+                    let selected = sort == key
+                    Button {
+                        if preview.gated && key != "popular" { preview.open(.picker) } else { sort = key }
+                    } label: {
+                        PlazaText(value: copy("series_works_sort_" + key), size: 11.5, weight: 600,
+                                  color: selected ? Theme.brand : Theme.v3Text2)
+                            .fixedSize().padding(.horizontal, 10).padding(.vertical, 4).frame(minHeight: 28)
+                            .background(selected ? Theme.v3Bg : .clear, in: Capsule())
+                            .contentShape(Rectangle().inset(by: -5))
+                    }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }.fixedSize().padding(3).background(Theme.v3Surface2, in: Capsule())
+                .overlay { Capsule().strokeBorder(ArtlistPalette.hairline, lineWidth: 0.5) }.frame(minHeight: 44)
+        }
     }
 }
 
@@ -241,14 +362,16 @@ private struct RankBadgeArt: View {
         case "gallery": (Color(light: 0x6C4CE0, dark: 0x522FD0), Color(light: 0xA855F7, dark: 0x8217E8), Color(hex: 0xE9D5FF))
         case "consistent_artists": (Color(light: 0x0F766E, dark: 0x136861), Color(light: 0x10B981, dark: 0x15986C), Color(hex: 0xA7F3D0))
         case "wallpaper": (Color(light: 0x1D4ED8, dark: 0x2147B2), Color(light: 0x0EA5E9, dark: 0x158ABF), Color(hex: 0xBAE6FD))
-        case "ugoira": (Color(light: 0x9333EA, dark: 0x7F21D4), Color(light: 0xEC4899, dark: 0xDD227E), Color(hex: 0xFBCFE8))
-        case "series": (Color(light: 0xD97706, dark: 0xAF6511), Color(light: 0xEA580C, dark: 0xC04F14), Color(hex: 0xFDE68A))
-        case "novel_length": (Color(light: 0x3730A3, dark: 0x342E87), Color(light: 0x4F46E5, dark: 0x3329D6), Color(hex: 0xC7D2FE))
+        case "ugoira", "ugoira_works": (Color(light: 0x9333EA, dark: 0x7F21D4), Color(light: 0xEC4899, dark: 0xDD227E), Color(hex: 0xFBCFE8))
+        case "series", "series_works": (Color(light: 0xD97706, dark: 0xAF6511), Color(light: 0xEA580C, dark: 0xC04F14), Color(hex: 0xFDE68A))
+        case "novel_length", "novel_works": (Color(light: 0x3730A3, dark: 0x342E87), Color(light: 0x4F46E5, dark: 0x3329D6), Color(hex: 0xC7D2FE))
         case "ai": (Color(light: 0x4338CA, dark: 0x3E35A9), Color(light: 0x06B6D4, dark: 0x1194AB), Color(hex: 0xA5F3FC))
         case "artist_hub": (Color(light: 0x9D174D, dark: 0x8A1E4A), Color(light: 0x7C3AED, dark: 0x6A34CC), Color(hex: 0xFBCFE8))
         case "artist": (Color(light: 0x6D28D9, dark: 0x5F29B4), Color(light: 0x8B5CF6, dark: 0x5719E6), Color(hex: 0xDDD6FE))
+        case "rising_works": (Color(hex: 0xE11D48), Color(hex: 0xF97316), Color(hex: 0xFDE68A))
         case "trending_artists": (Color(light: 0xDC2626, dark: 0xB72727), Color(light: 0xF97316, dark: 0xD46315), Color(hex: 0xFED7AA))
         case "artist_avg": (Color(light: 0xB45309, dark: 0x93480F), Color(light: 0xEAB308, dark: 0xBD9413), Color(hex: 0xFEF08A))
+        case "tag_constellation": (Color(hex: 0x1E1B4B), Color(hex: 0x4F46E5), Color(hex: 0x7DD3FC))
         case "tag": (Color(light: 0x0E7490, dark: 0x126176), Color(light: 0x14B8A6, dark: 0x189789), Color(hex: 0x99F6E4))
         case "corpus": (Color(light: 0xBE185D, dark: 0x9C1C51), Color(light: 0xF43F5E, dark: 0xE6193C), Color(hex: 0xFECDD3))
         case "month": (Color(light: 0x047857, dark: 0x0B6F53), Color(light: 0x34D399, dark: 0x30B383), Color(hex: 0xA7F3D0))
@@ -264,13 +387,26 @@ private struct RankBadgeArt: View {
             switch style {
             case "single", "wallpaper":
                 Image(systemName: "viewfinder").font(.system(size: 46, weight: .thin)).opacity(0.4)
-            case "gallery", "series":
+            case "gallery", "series", "series_works":
                 RoundedRectangle(cornerRadius: 7).frame(width: 34, height: 36).offset(x: -3, y: -4).rotationEffect(.degrees(-10)).opacity(0.1)
                 RoundedRectangle(cornerRadius: 7).frame(width: 36, height: 38).offset(x: 4, y: 3).rotationEffect(.degrees(8)).opacity(0.1)
-            case "consistent_artists", "trending_artists":
+            case "consistent_artists", "trending_artists", "rising_works":
                 HStack(alignment: .bottom, spacing: 5) {
                     ForEach([14,22,28,36], id: \.self) { h in Capsule().frame(width: 6, height: CGFloat(h + 4)) }
                 }.offset(y: 14).opacity(0.11)
+            case "tag_constellation":
+                Canvas { context, size in
+                    let points = [CGPoint(x: 13.2, y: 43.2), CGPoint(x: 28.8, y: 27.6),
+                                  CGPoint(x: 46.8, y: 15.6), CGPoint(x: 45.6, y: 42)]
+                    let ink = GraphicsContext.Shading.color(Color(hex: 0xBAE6FD).opacity(0.6))
+                    for (point, radius) in zip(points, [2.2, 3.2, 2.6, 2.0] as [CGFloat]) {
+                        var line = Path()
+                        line.move(to: points[1])
+                        line.addLine(to: point)
+                        context.stroke(line, with: ink, lineWidth: 1)
+                        context.fill(Path(ellipseIn: CGRect(origin: point, size: .zero).insetBy(dx: -radius, dy: -radius)), with: ink)
+                    }
+                }
             case "artist_hub":
                 Ellipse().stroke(.white.opacity(0.16), lineWidth: 1.2).frame(width: 52, height: 28).rotationEffect(.degrees(-24))
                 Circle().frame(width: 4.5, height: 4.5).offset(x: 18, y: -17)

@@ -374,6 +374,15 @@
 		M7000000000000000000B005 /* DownloadConcurrencyPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = M7000000000000000000F005 /* DownloadConcurrencyPolicy.swift */; };
 		M7000000000000000000B006 /* ArtworkTitleSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = M7000000000000000000F006 /* ArtworkTitleSearch.swift */; };
 		M7000000000000000000B007 /* Module7Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = M7000000000000000000F007 /* Module7Tests.swift */; };
+		DAA42257457E4CAFAE34D69C /* Constellation.metal in Sources */ = {isa = PBXBuildFile; fileRef = 27C1C30B7EFB4F44827E2BBC /* Constellation.metal */; };
+		7D6F790FBF4D402F84F2D5A4 /* ConstellationCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7FA9ADDCA8D1473E8120695A /* ConstellationCanvas.swift */; };
+		C552D1EB1B8B4D7B94928F2D /* ConstellationGraph.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1358B888CEEB419EA660A1E8 /* ConstellationGraph.swift */; };
+		BCD52E93E9E8409F897DC845 /* ConstellationPhysics.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE0E637FDF6F4EC08578BBC8 /* ConstellationPhysics.swift */; };
+		4A8F7398ABD94DFE903C3C1E /* ConstellationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D5FCA3452FA4B5BA716D1D9 /* ConstellationStore.swift */; };
+		5788868C351E4C2382C25A0A /* FusionViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D820E883E9E1479EABFEECE1 /* FusionViews.swift */; };
+		F4F79A64113E4000B2BB7CBE /* StarFusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83C6EDEF0BD34A42AA961D50 /* StarFusion.swift */; };
+		88F89727448D4E4681AD1871 /* TagConstellationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E7694DBD99B47B6A4C02299 /* TagConstellationView.swift */; };
+		BC9D21242ADD404091A8C649 /* ConstellationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21B08F46322247DD895FCD60 /* ConstellationTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -739,6 +748,15 @@
 		M7000000000000000000F005 /* DownloadConcurrencyPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadConcurrencyPolicy.swift; sourceTree = "<group>"; };
 		M7000000000000000000F006 /* ArtworkTitleSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtworkTitleSearch.swift; sourceTree = "<group>"; };
 		M7000000000000000000F007 /* Module7Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Module7Tests.swift; path = "Shaft-iOSTests/Module7Tests.swift"; sourceTree = "<group>"; };
+		27C1C30B7EFB4F44827E2BBC /* Constellation.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = Constellation.metal; sourceTree = "<group>"; };
+		7FA9ADDCA8D1473E8120695A /* ConstellationCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConstellationCanvas.swift; sourceTree = "<group>"; };
+		1358B888CEEB419EA660A1E8 /* ConstellationGraph.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConstellationGraph.swift; sourceTree = "<group>"; };
+		CE0E637FDF6F4EC08578BBC8 /* ConstellationPhysics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConstellationPhysics.swift; sourceTree = "<group>"; };
+		2D5FCA3452FA4B5BA716D1D9 /* ConstellationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConstellationStore.swift; sourceTree = "<group>"; };
+		D820E883E9E1479EABFEECE1 /* FusionViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FusionViews.swift; sourceTree = "<group>"; };
+		83C6EDEF0BD34A42AA961D50 /* StarFusion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StarFusion.swift; sourceTree = "<group>"; };
+		3E7694DBD99B47B6A4C02299 /* TagConstellationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TagConstellationView.swift; sourceTree = "<group>"; };
+		21B08F46322247DD895FCD60 /* ConstellationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Shaft-iOSTests/ConstellationTests.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -764,6 +782,7 @@
 				AE49CC689D3FBF8536C90641 /* PublishWorkbenchTests.swift */,
 				B1A2C3D4E5F6001200000001 /* QrLoginTests.swift */,
 				B4EE5EBCBEABD6EA7DC32D62 /* DiscoveryV3Tests.swift */,
+				21B08F46322247DD895FCD60 /* ConstellationTests.swift */,
 				C1F58530B804CB72361CBF89 /* ArtistHubAndRoamTests.swift */,
 				76DBB35CB1315B6DA9E5B45E /* CloudSyncV2Tests.swift */,
 				4A3418A9FACCE2D94A44B4DC /* ImageFilterFixtures */,
@@ -1115,6 +1134,7 @@
 				982DF6D0C730DCFFDE5EDD8D /* ArtistHubSearchSheet.swift */,
 				F67D735D0A6A11A4E8AEC629 /* ArtistHubViews.swift */,
 				D292EFE35310FB5238D7AA7F /* ArtistHubCard.swift */,
+				7FF7B69D3BE54A68B46057C1 /* Constellation */,
 				508029FEEBE688DC56569DDF /* ArtistHubService.swift */,
 				6FAD924F540DFAE8927857BF /* VaultViews.swift */,
 				FA5EE31DB8C9CF9B8A745F4B /* VaultChannels.swift */,
@@ -1336,6 +1356,21 @@
 				A1000000000000000000F910 /* ShaftChatGateway.swift */,
 			);
 			path = Chat;
+			sourceTree = "<group>";
+		};
+		7FF7B69D3BE54A68B46057C1 /* Constellation */ = {
+			isa = PBXGroup;
+			children = (
+				27C1C30B7EFB4F44827E2BBC /* Constellation.metal */,
+				7FA9ADDCA8D1473E8120695A /* ConstellationCanvas.swift */,
+				1358B888CEEB419EA660A1E8 /* ConstellationGraph.swift */,
+				CE0E637FDF6F4EC08578BBC8 /* ConstellationPhysics.swift */,
+				2D5FCA3452FA4B5BA716D1D9 /* ConstellationStore.swift */,
+				D820E883E9E1479EABFEECE1 /* FusionViews.swift */,
+				83C6EDEF0BD34A42AA961D50 /* StarFusion.swift */,
+				3E7694DBD99B47B6A4C02299 /* TagConstellationView.swift */,
+			);
+			path = Constellation;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -1708,6 +1743,14 @@
 				D876ED44DF39AC40410B6EBA /* ArtistHubSearchSheet.swift in Sources */,
 				66B3914C3D4617C432719B90 /* ArtistHubViews.swift in Sources */,
 				935FDBEDB08D5BE6DF69A878 /* ArtistHubCard.swift in Sources */,
+				DAA42257457E4CAFAE34D69C /* Constellation.metal in Sources */,
+				7D6F790FBF4D402F84F2D5A4 /* ConstellationCanvas.swift in Sources */,
+				C552D1EB1B8B4D7B94928F2D /* ConstellationGraph.swift in Sources */,
+				BCD52E93E9E8409F897DC845 /* ConstellationPhysics.swift in Sources */,
+				4A8F7398ABD94DFE903C3C1E /* ConstellationStore.swift in Sources */,
+				5788868C351E4C2382C25A0A /* FusionViews.swift in Sources */,
+				F4F79A64113E4000B2BB7CBE /* StarFusion.swift in Sources */,
+				88F89727448D4E4681AD1871 /* TagConstellationView.swift in Sources */,
 				3943889E6D2136DC89DAB12A /* ArtistHubService.swift in Sources */,
 				4832F682FD52DDF23C77F028 /* VaultViews.swift in Sources */,
 				4E2B924DA29986236B2FB6EB /* VaultChannels.swift in Sources */,
@@ -1739,7 +1782,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		715CEB466C368648489445F5 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (M7000000000000000000B007 /* Module7Tests.swift in Sources */, 651A625D8BAE4F03BAECEF3E,B7CBAB88DCFC4E8E941776B8,C24C0AF485BD8D0A74A8A004,B1A2C3D4E5F6001100000001,4E2275654425564750EF933A,D738451376EF183137F22C23,8724F81AE207F110AB4F2CC0,9D054BB7C6883967A0BBC0B0,F51ED4DD73470AB72436BE21,69A408E7DAD36A78C642FC6E,E0220AAE5FF54AA1BCD11938,E0C5B5D4EF1970635D440892,93C62E112E61A21023862818,13D298676A47CE1BB10E6D14,50BF7DD48D0477E72BB2ACDD,4047A3F94C81191CBED645DA,D435906D1174CF1F609A99D1,DAE58E4B3CA387D74052BD59,1775786A93906E1914C6E2D1,9F4B9D7C3A8E4E2B8A5F1C60,D3C46192FB90706A8F0A869F,77DFBC336C0918E8F92DB333,CED7F99A19BA076297B02BF6,C72C29D7D73334F1DC62F4A0,914987C45FFEA7183388C86A,); runOnlyForDeploymentPostprocessing = 0; };
+		715CEB466C368648489445F5 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (BC9D21242ADD404091A8C649 /* ConstellationTests.swift in Sources */, M7000000000000000000B007 /* Module7Tests.swift in Sources */, 651A625D8BAE4F03BAECEF3E,B7CBAB88DCFC4E8E941776B8,C24C0AF485BD8D0A74A8A004,B1A2C3D4E5F6001100000001,4E2275654425564750EF933A,D738451376EF183137F22C23,8724F81AE207F110AB4F2CC0,9D054BB7C6883967A0BBC0B0,F51ED4DD73470AB72436BE21,69A408E7DAD36A78C642FC6E,E0220AAE5FF54AA1BCD11938,E0C5B5D4EF1970635D440892,93C62E112E61A21023862818,13D298676A47CE1BB10E6D14,50BF7DD48D0477E72BB2ACDD,4047A3F94C81191CBED645DA,D435906D1174CF1F609A99D1,DAE58E4B3CA387D74052BD59,1775786A93906E1914C6E2D1,9F4B9D7C3A8E4E2B8A5F1C60,D3C46192FB90706A8F0A869F,77DFBC336C0918E8F92DB333,CED7F99A19BA076297B02BF6,C72C29D7D73334F1DC62F4A0,914987C45FFEA7183388C86A,); runOnlyForDeploymentPostprocessing = 0; };
 		2D339A82CA9C4D373BA23634 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (352006898A7A9C876D799232,B669B1D8C99FD8302912B05C,4FCEBBEE279B651725FF8E35,B33DAB836B9C4AB3B04FF480,0289A63C6CC846D5AAE723ED,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 

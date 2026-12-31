@@ -13,7 +13,7 @@ catalog = {}
 art = json.loads((dest / "artlist-strings.json").read_text())
 for tag, suffix in locales.items():
     strings = catalog[tag] = {}
-    for filename in ("strings", "strings_corpus_v3", "strings_discover_rankings", "strings_rank_gate", "strings_artlist", "strings_artist_hub"):
+    for filename in ("strings", "strings_corpus_v3", "strings_discover_rankings", "strings_rank_gate", "strings_artlist", "strings_artist_hub", "strings_constellation", "strings_harvest_discover"):
         xml = res / ("values" + suffix) / (filename + ".xml")
         if not xml.exists():
             continue

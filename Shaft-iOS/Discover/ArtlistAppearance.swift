@@ -143,7 +143,7 @@ struct ArtlistStage: View {
                      saturation: 2 * (1 - lightness / value), brightness: value)
     }
 
-    private static func imageAccent(_ image: CGImage?) -> UIColor? {
+    static func imageAccent(_ image: CGImage?) -> UIColor? {
         guard let image else { return nil }
         let side = 24
         var bytes = [UInt8](repeating: 0, count: side * side * 4)

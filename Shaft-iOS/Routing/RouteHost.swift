@@ -305,6 +305,9 @@ struct RouteHost: ViewModifier {
                 ArtlistCatalogView(isMine: false, initialScope: scope)
             case .artlistDetail(let id):
                 ArtlistDetailView(id: id)
+            case .tagConstellation(let tag):
+                TagConstellationView(initialTag: tag)
+                    .environment(\.trustWorkFollowField, false)
             case .corpusTagDetail(let tag):
                 VaultHub(selector: .tag(tag))
                     .environment(\.trustWorkFollowField, false)
